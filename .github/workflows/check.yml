@@ -43,8 +43,9 @@ jobs:
       # Arch has glibc and Alpine has musl.
       image: ${{ matrix.image || 'archlinux:base-devel' }}
       # LeakSanitizer needs ptrace. The thread and memory sanitizers need
-      # personality(), which the default seccomp profile blocks.
-      options: --cap-add SYS_PTRACE --security-opt seccomp=unconfined
+      # personality(), which the default seccomp profile blocks. Realtime
+      # scheduling needs nice.
+      options: --cap-add SYS_PTRACE --cap-add SYS_NICE --security-opt seccomp=unconfined
     steps:
       # Without Git, checkout would download an archive with no history.
       - name: Install Git
@@ -132,7 +133,7 @@ jobs:
           INSTALL: ${{ matrix.install }}
           PACKAGES: tools/${{ matrix.packages }}-packages.txt
         run: |
-          docker run --rm --env CI --env INSTALL --env PACKAGES --env PYTHONUNBUFFERED=1 \
+          docker run --rm --cap-add SYS_NICE --env CI --env INSTALL --env PACKAGES --env PYTHONUNBUFFERED=1 \
             --volume "$PWD:/src" --workdir /src "$IMAGE" sh -ec '
               $INSTALL $(cat "$PACKAGES")
               git config --global --add safe.directory "*"
