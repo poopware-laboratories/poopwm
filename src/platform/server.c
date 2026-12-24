@@ -1,6 +1,7 @@
 #include "poopwm/platform/server.h"
 
 #include "poopwm/core/error.h"
+#include "poopwm/core/sync.h"
 
 #include <wayland-server-core.h>
 #include <wayland-util.h>
@@ -8,7 +9,9 @@
 #include <wlr/backend/multi.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
+#include <wlr/types/wlr_linux_drm_syncobj_v1.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/util/log.h>
 
 #include <fcntl.h>
 #include <signal.h>
@@ -20,7 +23,10 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-enum { BACKLOG = 128 }; // as in libwayland
+enum {
+	BACKLOG = 128, // as in libwayland
+	SYNCOBJ_VERSION = 1,
+};
 
 struct poop_server {
 	struct wl_display *display;
@@ -109,6 +115,21 @@ static void destroy_backend(struct poop_server *server) {
 	}
 }
 
+// Lets clients say when a buffer is ready, instead of the driver guessing. The
+// scene graph honors it. Everything also works without, so this cannot fail.
+static void offer_explicit_sync(const struct poop_server *server) {
+	const struct poop_sync_caps caps = {
+		.renderer = server->renderer->features.timeline,
+		.backend = server->backend->features.timeline,
+		.drm_fd = wlr_renderer_get_drm_fd(server->renderer),
+	};
+	// The display owns the global.
+	bool offered = poop_sync_supported(&caps) &&
+		wlr_linux_drm_syncobj_manager_v1_create(
+			server->display, SYNCOBJ_VERSION, caps.drm_fd) != NULL;
+	wlr_log(WLR_INFO, "Explicit sync: %s", offered ? "on" : "not available");
+}
+
 // Fills in an empty server. On error, the caller releases what exists so far.
 static enum poop_error init(struct poop_server *server) {
 	wl_list_init(&server->parts);
@@ -135,6 +156,7 @@ static enum poop_error init(struct poop_server *server) {
 	server->renderer = wlr_renderer_autocreate(server->backend);
 	if (server->renderer == NULL)
 		return POOP_ERR_RENDERER;
+	offer_explicit_sync(server);
 	server->allocator =
 		wlr_allocator_autocreate(server->backend, server->renderer);
 	if (server->allocator == NULL)
