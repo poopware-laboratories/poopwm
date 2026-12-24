@@ -13,10 +13,6 @@ core_dep = declare_dependency(
 	include_directories: poopwm_inc,
 )
 
-if not have_platform
-	subdir_done()
-endif
-
 # Everything that touches Wayland or wlroots.
 platform_dep = declare_dependency(
 	link_with: static_library(

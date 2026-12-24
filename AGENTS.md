@@ -29,7 +29,7 @@ Use `tools/dev` for everything. Don't call Meson or Ninja directly.
 | `src/main.c`, `src/session.c` | The programs `poopwm` and `poopwm-session` |
 | `tests/unit/`, `tests/headless/` | Tests without and with a running compositor |
 | `tools/` | `dev` and its helpers |
-| `subprojects/` | Pinned wlroots and mimalloc |
+| `subprojects/` | Pinned wlroots and mimalloc, and libraries for the memory sanitizer |
 
 Put logic in `core` whenever it can be expressed without a wlroots type. See
 [docs/architecture.md](docs/architecture.md).

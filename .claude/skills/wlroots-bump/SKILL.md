@@ -22,5 +22,8 @@ description: Use when updating the pinned wlroots commit, or when a wlroots API 
 In the message, name the upstream changes that affected us. Keep a bump in its own
 pull request.
 
+If the memory sanitizer build says that a library is too old, raise that library's
+version in `subprojects/<name>.wrap`, in a `build:` commit before the bump.
+
 If wlroots itself doesn't build with its own `-Werror`, don't turn that off. Pin the
 newest commit that builds, and tell the user.

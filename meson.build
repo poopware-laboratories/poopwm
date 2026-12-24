@@ -62,21 +62,24 @@ if get_option('buildtype') == 'release'
 	endif
 endif
 
-# MemorySanitizer reports false errors unless every library is built with it, and
-# the system's Wayland libraries are not. It covers core only.
-have_platform = 'memory' not in get_option('b_sanitize')
-if have_platform
-	# subproject(), not dependency(): a system copy must never be picked up silently.
-	wlroots_dep = subproject(
-		'wlroots',
-		default_options: [
-			'c_std=c11',
-			'default_library=static',
-			'examples=false',
-			'tests=false',
-		],
-	).get_variable('wlroots').as_system()
+wlroots_options = ['c_std=c11', 'default_library=static', 'examples=false', 'tests=false']
+if 'memory' in get_option('b_sanitize')
+	# MemorySanitizer takes memory that other libraries write for uninitialized, so
+	# they must be built with it too. That is practical for the few that the headless
+	# backend uses (see tools/building.py), but not for GPU drivers.
+	wlroots_options += [
+		'allocators=',
+		'backends=',
+		'icc-profile=disabled',
+		'libliftoff=disabled',
+		'renderers=',
+		'session=disabled',
+		'xcb-errors=disabled',
+		'xwayland=disabled',
+	]
 endif
+# subproject(), not dependency(): a system copy must never be picked up silently.
+wlroots_dep = subproject('wlroots', default_options: wlroots_options).get_variable('wlroots').as_system()
 
 mimalloc_dep = []
 if get_option('mimalloc')

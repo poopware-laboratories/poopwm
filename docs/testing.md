@@ -53,10 +53,14 @@ Delete its tests in a `test:` commit whose message ends with
 | `address` | Overflows, use after free, leaks | Everything |
 | `undefined` | Undefined behavior | Everything |
 | `thread` | Data races | Everything |
-| `memory` | Uninitialized reads | `core` only |
+| `memory` | Uninitialized reads | All of our code, and the parts of wlroots that need no GPU |
 
-The memory sanitizer needs every library instrumented, and the system's Wayland
-libraries are not. PoopWM is single-threaded so far, so `thread` mostly guards
+The memory sanitizer takes whatever other libraries write for uninitialized, unless
+they are built with it too. So this build brings its own libwayland, libdrm,
+libxkbcommon and pixman, pinned in `subprojects/`, and expat to generate Wayland code.
+It leaves out the DRM, libinput, X11, GLES and Vulkan parts of wlroots. If a test fails
+in it, cmocka itself may trigger a report while it prints the failure, because cmocka
+is not instrumented: look at the failure first. PoopWM is single-threaded so far, so `thread` mostly guards
 against future mistakes. Sanitizer builds are not optimized and don't use mimalloc.
 
 ## What the checks can't do
