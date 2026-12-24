@@ -131,10 +131,18 @@ class HistoryTest(unittest.TestCase):
         self.green()
         self.assert_problem("old__edge__works")
 
-    def test_red_commit_without_new_tests(self):
-        self.commit("test: nothing", {"notes": "x"})
+    def test_maintenance_of_tests_is_accepted(self):
+        self.commit("test: tidy", {"tests/a.c": declare("old") + "// tidy\n"})
+        self.assertEqual(self.check(), [])
+
+    def test_maintenance_that_breaks_tests(self):
+        self.commit("test: tidy", {"results": "old__edge__works fail\n"})
+        self.assert_problem("old__edge__works")
+
+    def test_maintenance_does_not_count_as_a_red_commit(self):
+        self.commit("test: tidy", {"notes": "x"})
         self.green()
-        self.assert_problem("adds no tests", count=2)
+        self.assert_problem("adds tests")
 
     def test_red_commit_without_green(self):
         self.red()

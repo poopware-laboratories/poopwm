@@ -2,7 +2,9 @@
 
 Every feature starts with a red commit (test:) whose new tests fail, followed by
 a green commit (feat: or fix:) that makes them pass without touching tests.
-Each behavior needs a normal, an edge and a failure test.
+Each behavior needs a normal, an edge and a failure test. A test: commit that adds
+no tests is maintenance: everything must still pass, and its edits are printed
+for review.
 
 This proves that tests failed before the code existed. It cannot tell whether an
 assertion is meaningful: that is what review is for.
@@ -196,10 +198,8 @@ def _replay(repo, base, run, tree, commits):
             problems.append(f"{red}: not followed by a feat: or fix: commit")
         if kind in ("feat", "fix"):
             if not red:
-                found.append("must directly follow a test: commit")
+                found.append("must directly follow a test: commit that adds tests")
             found += _missing_kinds(tests)
-        if kind == "test" and not new and not removed:
-            found.append("adds no tests")
 
         try:
             results = run(tree)
@@ -213,7 +213,7 @@ def _replay(repo, base, run, tree, commits):
 
         if kind == "test":
             for path in _edited_tests(repo, sha):
-                print(f"      review: {label} edits existing tests in {path}")
+                print(f"      review: {label} edits existing lines in {path}")
         red = label if kind == "test" and new else None
         before = tests
         problems += [f"{label}: {problem}" for problem in found]
@@ -225,6 +225,6 @@ def _replay(repo, base, run, tree, commits):
 
 
 def _edited_tests(repo, sha):
-    """Test files in which the commit changed or deleted existing lines."""
+    """Files under tests/ in which the commit changed or deleted existing lines."""
     rows = (line.split("\t") for line in _lines(repo, "diff-tree", "--no-commit-id", "--numstat", "-r", sha))
-    return [path for _, deleted, path in rows if path.startswith(TESTS) and path.endswith(".c") and deleted != "0"]
+    return [path for _, deleted, path in rows if path.startswith(TESTS) and deleted != "0"]
