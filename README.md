@@ -28,8 +28,8 @@ start on a bare TTY, because without input handling you could not get out.
 ## Install
 
 `make install` builds an optimized version for your CPU and adds PoopWM to the login
-screen. See [installing](docs/installing.md). There are no windows yet, so this is only
-useful for testing.
+screen. See [installing](docs/installing.md). Choosing it there does nothing useful yet:
+without input handling it refuses to start on a real screen.
 
 ## Documentation
 

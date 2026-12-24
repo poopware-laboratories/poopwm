@@ -10,8 +10,10 @@ files. You need the packages in [CONTRIBUTING.md](../CONTRIBUTING.md#set-up).
 
 The build is tuned for the CPU it runs on and may not start on another one.
 
-**There are no windows and no input handling yet.** If you log in to it, you can only get
-out from another TTY, with `pkill -TERM poopwm-session`.
+**You can't log in to it yet.** PoopWM has no input handling, so it refuses to start on a
+real screen, and the login manager shows its login screen again at once. Its log has the
+reason. To try an installed session, log in to a TTY and run
+`WLR_BACKENDS=headless poopwm-session`. It draws nothing, and Ctrl+C ends it.
 
 ## What goes where
 
@@ -27,8 +29,10 @@ is, because login managers such as Ly look nowhere else.
 
 ## Update and remove
 
-- **Update:** `git pull`, then `make install` again. A running session keeps the old
-  version until you log out. If something fails before the end, nothing has changed.
+- **Update:** `git pull`, then `make install` again. Do it outside a PoopWM session, or log
+  out soon: a running session goes on, but would start the new `poopwm` after a crash.
+- **If it fails** while building or copying, the old version stays as it was. If it is
+  killed while swapping the files, run `make install` or `make uninstall` again.
 - **Remove:** `make uninstall`, with the same `PREFIX`. It removes exactly what was
   installed.
 
@@ -38,6 +42,8 @@ It never replaces a file that something else has installed, such as a package.
 
 ```sh
 tools/dev install --universal --prefix /usr --destdir "$pkgdir"
+rm "$pkgdir/usr/share/poopwm/manifest"
 ```
 
-`--universal` builds for any CPU of the architecture. This doesn't need root.
+`--universal` builds for any CPU of the architecture. This doesn't need root. Leave the
+manifest out, because `make install` takes the files listed in it for its own.

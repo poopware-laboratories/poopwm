@@ -30,11 +30,29 @@ class File:
     template: bool = False  # replace @bindir@
 
 
+def clean_prefix(prefix):
+    top = str(prefix).rstrip("/")  # completion in a shell adds one
+    if not PREFIX.fullmatch(top) or ".." in PurePosixPath(top).parts:
+        raise InstallError(f"PREFIX has to be a plain absolute path, not '{prefix}'")
+    return PurePosixPath(top)
+
+
+def prepare_destdir(text):
+    """Makes the directory that stands for the root of the system. Fails before a build
+    rather than after it."""
+    path = Path(text).expanduser().resolve()  # not every shell expands DESTDIR=~/x
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        raise InstallError(f"DESTDIR: {error}") from None
+    if not os.access(path, os.W_OK):
+        raise InstallError(f"DESTDIR: {path} is not writable")
+    return path
+
+
 def plan(prefix, programs):
     """What to install. Programs is the directory with the finished ones."""
-    if not PREFIX.fullmatch(prefix) or ".." in PurePosixPath(prefix).parts:
-        raise InstallError(f"PREFIX has to be a plain absolute path, not '{prefix}'")
-    top = PurePosixPath(prefix)
+    top = clean_prefix(prefix)
     data = ROOT / "data"
     return [
         File(programs / "poopwm", top / "bin/poopwm", 0o755),
@@ -50,7 +68,7 @@ def below(top, path):
 
 
 def manifest_path(prefix):
-    return PurePosixPath(prefix) / "share/poopwm/manifest"
+    return clean_prefix(prefix) / "share/poopwm/manifest"
 
 
 def read_manifest(destdir, prefix):
@@ -59,7 +77,7 @@ def read_manifest(destdir, prefix):
     if not path.exists():
         return set(), set()
     files, folders = set(), set()
-    tops = (PurePosixPath(prefix), SESSIONS)
+    tops = (clean_prefix(prefix), SESSIONS)
     for line in path.read_text().splitlines():
         entry = PurePosixPath(line)
         inside = any(entry.is_relative_to(top) for top in tops)
@@ -74,6 +92,9 @@ def read_manifest(destdir, prefix):
 def check_conflicts(targets, destdir, prefix):
     """Refuses to replace files that something else has installed."""
     ours, _ = read_manifest(destdir, prefix)
+    for path in (below(destdir, target) for target in targets):
+        if path.is_dir():
+            raise InstallError(f"{path} is a folder, but a file has to go there")
     foreign = [
         str(path)
         for target in targets
@@ -88,7 +109,7 @@ def check_conflicts(targets, destdir, prefix):
 
 def stage(files, prefix, folder):
     """Collects the files under folder, as they will be in the system."""
-    bindir = str(PurePosixPath(prefix) / "bin")
+    bindir = str(clean_prefix(prefix) / "bin")
     for file in files:
         path = below(folder, file.target)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -111,10 +132,12 @@ def make_folder(destdir, folder, made):
     made.append(folder)
 
 
+def new_name(path):
+    return path.with_name(path.name + ".new")
+
+
 def write_new(path, data, mode):
-    """Writes next to the final place. Never follows a link that is already there."""
-    if os.path.lexists(path):
-        path.unlink()
+    """Never follows a link: the file must not exist yet."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with open(fd, "wb") as file:  # noqa: PTH123, there is no path to open
         file.write(data)
@@ -131,50 +154,78 @@ def remove_folders(destdir, folders):
 
 
 def apply(folder, destdir, prefix):
-    """Copies everything next to its final place first, then renames. So a failure changes
-    nothing, and a program that is running keeps its file."""
+    """Copies everything next to its final place first, then renames. So a failure while
+    copying changes nothing, and a program that is running keeps its file."""
     staged = {
         PurePosixPath("/") / path.relative_to(folder).as_posix(): path
         for path in sorted(Path(folder).rglob("*"))
         if path.is_file()
     }
     manifest = manifest_path(prefix)
-    check_conflicts([*staged, manifest], destdir, prefix)
+    ours = {*staged, manifest}
+    check_conflicts(sorted(ours), destdir, prefix)
     old_files, old_folders = read_manifest(destdir, prefix)
     made, renames = [], []
-    try:
-        for target in [*staged, manifest]:
-            make_folder(destdir, target.parent, made)
-        lines = [str(path) for path in [*staged, manifest]]
+
+    def prepare(target, data, mode=0o644):
+        final = below(destdir, target)
+        new = new_name(final)
+        if os.path.lexists(new):
+            new.unlink()  # left by an attempt that was killed
+        renames.append((new, final))
+        write_new(new, data, mode)
+
+    def swap():
+        while renames:
+            new, final = renames[0]
+            new.replace(final)
+            renames.pop(0)
+
+    def listing(files):
+        lines = [str(path) for path in sorted(files)]
         lines += [f"{path}/" for path in sorted({*made, *old_folders})]
-        contents = [
-            (target, path.read_bytes(), path.stat().st_mode & 0o777)
-            for target, path in staged.items()
-        ]
-        contents.append((manifest, "".join(f"{line}\n" for line in lines).encode(), 0o644))
-        for target, data, mode in contents:
-            final = below(destdir, target)
-            new = final.with_name(final.name + ".new")
-            write_new(new, data, mode)
-            renames.append((new, final))
+        return "".join(f"{line}\n" for line in lines).encode()
+
+    try:
+        for target in sorted(ours):
+            make_folder(destdir, target.parent, made)
+        # First comes a list of the old and the new files. If we are killed after that,
+        # the installation can still be repeated or undone.
+        prepare(manifest, listing(ours | old_files))
+        swap()
+        for target, path in staged.items():
+            prepare(target, path.read_bytes(), path.stat().st_mode & 0o777)
     except BaseException:
         for new, _ in renames:
-            new.unlink()
+            new.unlink(missing_ok=True)
+        if not old_files:
+            below(destdir, manifest).unlink(missing_ok=True)
         remove_folders(destdir, made)
         raise
-    for new, final in renames:
-        new.replace(final)
-    for path in old_files - {*staged, manifest}:
-        below(destdir, path).unlink(missing_ok=True)
+    swap()
+    for path in old_files - ours:
+        remove_file(destdir, path)
+    prepare(manifest, listing(ours))
+    swap()
+
+
+def remove_file(destdir, target):
+    path = below(destdir, target)
+    path.unlink(missing_ok=True)
+    new_name(path).unlink(missing_ok=True)
+
+
+def require_installed(destdir, prefix):
+    if not read_manifest(destdir, prefix)[0]:
+        raise InstallError(f"PoopWM is not installed in {below(destdir, clean_prefix(prefix))}")
 
 
 def remove(destdir, prefix):
+    require_installed(destdir, prefix)
     files, folders = read_manifest(destdir, prefix)
-    if not files:
-        raise InstallError(f"PoopWM is not installed in {below(destdir, prefix)}")
     manifest = manifest_path(prefix)
     for path in [*sorted(files - {manifest}), manifest]:  # so that it can be repeated
-        below(destdir, path).unlink(missing_ok=True)
+        remove_file(destdir, path)
     remove_folders(destdir, folders)
 
 

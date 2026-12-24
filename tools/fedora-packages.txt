@@ -16,6 +16,7 @@ libseat-devel
 libxkbcommon-devel
 lld
 llvm
+make
 mesa-libEGL-devel
 mesa-libgbm-devel
 meson

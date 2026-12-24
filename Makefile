@@ -1,8 +1,8 @@
 # Only for installing. Everything else is in tools/dev.
 .POSIX:
 
-PREFIX = /usr/local
-DESTDIR =
+# DESTDIR is empty unless given.
+PREFIX ?= /usr/local
 
 help:
 	@echo 'make install      build PoopWM for this computer and install it'
