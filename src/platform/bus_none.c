@@ -11,7 +11,7 @@ enum poop_error poop_bus_connect(
 	enum poop_bus_kind kind, struct poop_bus **out) {
 	(void)kind;
 	*out = NULL;
-	return POOP_ERR_BUS;
+	return POOP_ERR_NO_DBUS;
 }
 
 void poop_bus_destroy(struct poop_bus *bus) { (void)bus; }

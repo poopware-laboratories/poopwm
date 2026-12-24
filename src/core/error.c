@@ -58,7 +58,7 @@ const char *poop_error_string(enum poop_error error) {
 	case POOP_ERR_SESSION:
 		return "the compositor could not be kept running";
 	case POOP_ERR_NO_DBUS:
-		break; // stub
+		return "this build has no D-Bus support";
 	case POOP_ERR_BUS:
 		return "the message bus does not answer";
 	}

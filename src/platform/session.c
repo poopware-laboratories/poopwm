@@ -6,6 +6,7 @@
 #include "poopwm/core/session_env.h"
 #include "poopwm/platform/clock.h"
 #include "poopwm/platform/listen_socket.h"
+#include "poopwm/platform/session_bus.h"
 #include "poopwm/platform/spawn.h"
 
 #include <errno.h>
@@ -32,10 +33,12 @@ enum {
 };
 
 enum phase {
+	PHASE_BUS, // until programs may use it
 	PHASE_WAITING, // until the deadline, to start the compositor
 	PHASE_STARTING, // the compositor has not announced itself yet
 	PHASE_RUNNING,
 	PHASE_STOPPING, // the user logs out
+	PHASE_STOPPING_BUS, // our own one, as the last program
 	PHASE_ENDED,
 };
 
@@ -44,6 +47,7 @@ struct session {
 	int socket_fd;
 	int wake_fd; // readable after a signal
 	int parent_fd; // for the compositor to notice that we are gone
+	struct poop_session_bus bus;
 	enum phase phase;
 	int64_t started; // when the compositor was
 	int64_t starting_ms; // until it announced itself or failed
@@ -107,7 +111,8 @@ static void enter(struct session *session, enum phase phase, int timeout_ms) {
 
 static void end(struct session *session, enum poop_error result) {
 	session->result = result;
-	enter(session, PHASE_ENDED, -1);
+	poop_session_bus_end(&session->bus);
+	enter(session, PHASE_STOPPING_BUS, STOP_TIMEOUT_MS);
 }
 
 static void handle_failure(struct session *session, const char *what) {
@@ -237,6 +242,11 @@ static void handle_deadline(struct session *session) {
 		start_compositor(session);
 		return;
 	}
+	if (session->phase == PHASE_STOPPING_BUS) {
+		poop_session_bus_kill(&session->bus);
+		session->deadline = POOP_NEVER;
+		return;
+	}
 	(void)fprintf(stderr, "poopwm-session: poopwm did not %s in time\n",
 		session->phase == PHASE_STOPPING ? "stop" : "answer");
 	(void)kill(session->compositor, SIGKILL);
@@ -245,8 +255,11 @@ static void handle_deadline(struct session *session) {
 
 static void wait_for_event(const struct session *session) {
 	int timeout = -1;
-	if (session->deadline != POOP_NEVER) {
-		int64_t left = session->deadline - poop_now_ms();
+	int64_t deadline = poop_session_bus_deadline_ms(&session->bus);
+	if (session->deadline < deadline)
+		deadline = session->deadline;
+	if (deadline != POOP_NEVER) {
+		int64_t left = deadline - poop_now_ms();
 		if (left < 0)
 			left = 0;
 		timeout = left > INT_MAX ? INT_MAX : (int)left;
@@ -254,6 +267,8 @@ static void wait_for_event(const struct session *session) {
 	struct pollfd sources[] = {
 		{.fd = session->wake_fd, .events = POLLIN},
 		{.fd = session->ready_fd, .events = POLLIN}, // -1 is skipped
+		{.fd = poop_session_bus_fd(&session->bus),
+			.events = poop_session_bus_events(&session->bus)},
 	};
 	(void)poll(sources, sizeof(sources) / sizeof(sources[0]), timeout);
 	char ignored[64];
@@ -270,13 +285,21 @@ static enum poop_error run(
 		.parent_fd = life_ends[0],
 		.ready_fd = -1,
 	};
-	enter(&session, PHASE_WAITING, 0);
+	poop_session_bus_begin(&session.bus);
+	enter(&session, PHASE_BUS, -1);
 	while (session.phase != PHASE_ENDED) {
+		if (session.phase == PHASE_BUS &&
+			poop_session_bus_is_settled(&session.bus))
+			enter(&session, PHASE_WAITING, 0);
 		wait_for_event(&session);
+		poop_session_bus_process(&session.bus);
 		read_ready_message(&session);
-		if (logout_requested != 0 && session.phase != PHASE_STOPPING)
+		if (logout_requested != 0 && session.phase < PHASE_STOPPING)
 			log_out(&session);
 		reap_compositor(&session);
+		if (poop_session_bus_reap(&session.bus) &&
+			session.phase == PHASE_STOPPING_BUS)
+			enter(&session, PHASE_ENDED, -1);
 		if (poop_now_ms() >= session.deadline)
 			handle_deadline(&session);
 	}
