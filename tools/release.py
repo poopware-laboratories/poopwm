@@ -103,6 +103,7 @@ def build(native=False):
         "-reorder-blocks=ext-tsp",
         "-reorder-functions=cdsort",
         "-split-functions",
+        "-plt=hot",  # safe because everything is bound at startup (-z now)
         quiet=True,
     )
     instrumented.unlink()

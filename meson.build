@@ -52,7 +52,9 @@ if get_option('optimization') not in ['0', 'plain'] and get_option('b_sanitize')
 endif
 
 if get_option('buildtype') == 'release'
-	add_project_link_arguments('-Wl,--gc-sections', language: 'c')
+	# With LTO, code is optimized while linking. Meson passes the level only when
+	# compiling, so LLD would fall back to -O2.
+	add_project_link_arguments('-O3', '-Wl,--gc-sections', language: 'c')
 	# Identical code folding cannot link Clang's own runtime libraries, which
 	# profiling and the sanitizers pull in.
 	if get_option('b_pgo') != 'generate' and get_option('b_sanitize') in ['none', []]
