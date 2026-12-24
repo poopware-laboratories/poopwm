@@ -1,14 +1,16 @@
 #include "poopwm/core/error.h"
 
-const char *poop_error_string(enum poop_error error)
-{
-	/* No default: adding an error without describing it must not compile. */
+static const char no_host[] =
+	"refusing to start on a bare TTY: input is not supported yet; "
+	"run inside a Wayland or X11 session, or set WLR_BACKENDS";
+
+const char *poop_error_string(enum poop_error error) {
+	// No default: adding an error without describing it must not compile.
 	switch (error) {
 	case POOP_OK:
 		return "no error";
 	case POOP_ERR_NO_HOST:
-		return "refusing to start on a bare TTY: input is not supported yet; "
-		       "run inside a Wayland or X11 session, or set WLR_BACKENDS";
+		return no_host;
 	case POOP_ERR_MEMORY:
 		return "out of memory";
 	case POOP_ERR_DISPLAY:

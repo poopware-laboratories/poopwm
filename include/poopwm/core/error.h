@@ -15,7 +15,7 @@ enum poop_error {
 	POOP_ERR_START,
 };
 
-/* Describes an error for the user. Never returns NULL. */
+// Describes an error for the user. Never returns NULL.
 const char *poop_error_string(enum poop_error error);
 
 #endif

@@ -1,25 +1,22 @@
-#include <stdio.h>
-#include <stdlib.h>
-
-#include <wlr/util/log.h>
-
 #include "poopwm/core/error.h"
 #include "poopwm/core/host.h"
 #include "poopwm/platform/server.h"
 
-/* Everything after the environment check. The caller destroys *server. */
-static enum poop_error serve(struct poop_server **server)
-{
-	enum poop_error error = poop_server_create(server);
-	if (error != POOP_OK) {
-		return error;
-	}
-	error = poop_server_start(*server);
-	if (error != POOP_OK) {
-		return error;
-	}
+#include <wlr/util/log.h>
 
-	/* Tells scripts and tests that clients can connect, and where. */
+#include <stdio.h>
+#include <stdlib.h>
+
+// Everything after the environment check. The caller destroys *server.
+static enum poop_error serve(struct poop_server **server) {
+	enum poop_error error = poop_server_create(server);
+	if (error != POOP_OK)
+		return error;
+	error = poop_server_start(*server);
+	if (error != POOP_OK)
+		return error;
+
+	// Tells scripts and tests that clients can connect, and where.
 	printf("WAYLAND_DISPLAY=%s\n", poop_server_socket(*server));
 	(void)fflush(stdout);
 
@@ -27,8 +24,7 @@ static enum poop_error serve(struct poop_server **server)
 	return POOP_OK;
 }
 
-int main(void)
-{
+int main(void) {
 	const struct poop_host_env env = {
 		.wayland_display = getenv("WAYLAND_DISPLAY"),
 		.wayland_socket = getenv("WAYLAND_SOCKET"),
@@ -38,7 +34,8 @@ int main(void)
 	wlr_log_init(WLR_INFO, NULL);
 
 	struct poop_server *server = NULL;
-	enum poop_error error = poop_host_allows_start(&env) ? serve(&server) : POOP_ERR_NO_HOST;
+	enum poop_error error =
+		poop_host_allows_start(&env) ? serve(&server) : POOP_ERR_NO_HOST;
 	poop_server_destroy(server);
 	if (error != POOP_OK) {
 		(void)fprintf(stderr, "poopwm: %s\n", poop_error_string(error));
