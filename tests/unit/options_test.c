@@ -73,11 +73,26 @@ POOP_TEST(options_parse, failure, names_the_bad_argument) {
 	}
 }
 
+// Whichever is closed first would take the other one with it.
+POOP_TEST(options_parse, failure, one_descriptor_cannot_do_both) {
+	struct poop_options options;
+	const char *bad = NULL;
+	static const char *const same[] = {
+		"--ready-fd", "5", "--socket-fd", "5", "--safe", NULL};
+	assert_false(parse(same, &options, &bad));
+	assert_ptr_equal(bad, same[3]);
+	static const char *const corrected[] = {
+		"--ready-fd", "5", "--socket-fd", "5", "--socket-fd", "6", NULL};
+	assert_true(parse(corrected, &options, &bad));
+	assert_int_equal(options.socket_fd, 6);
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(options_parse, normal, reads_every_option),
 		POOP_CASE(options_parse, edge, last_value_wins),
 		POOP_CASE(options_parse, failure, names_the_bad_argument),
+		POOP_CASE(options_parse, failure, one_descriptor_cannot_do_both),
 	};
 	return POOP_RUN(cases);
 }

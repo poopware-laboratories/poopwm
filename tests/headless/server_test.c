@@ -309,7 +309,6 @@ POOP_TEST(server_socket_fd, failure, rejects_anything_but_a_bound_socket) {
 	int ends[2];
 	assert_int_equal(pipe(ends), 0);
 	expect_unusable(ends[0]);
-	expect_unusable(ends[0]); // closed by now
 	close(ends[1]);
 
 	int unbound = socket(AF_UNIX, SOCK_STREAM, 0);

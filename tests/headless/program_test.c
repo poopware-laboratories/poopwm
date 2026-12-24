@@ -374,6 +374,21 @@ POOP_TEST(program_handover, failure, survives_if_nobody_waits) {
 	end_handover(&handover);
 }
 
+// Such a number would soon belong to a file that wlroots opens itself.
+static void expect_closed_is_refused(const char *option) {
+	const char *const arguments[] = {option, "99", NULL};
+	struct program program = spawn_with(arguments, no_host);
+	char text[1024];
+	read_text(program.err, text, sizeof(text), false);
+	assert_int_equal(finish(&program), 2);
+	assert_non_null(strstr(text, "99"));
+}
+
+POOP_TEST(program_handover, failure, refuses_descriptors_that_are_not_open) {
+	expect_closed_is_refused("--socket-fd");
+	expect_closed_is_refused("--ready-fd");
+}
+
 // Other tests run at the same time and could take a socket name we just freed,
 // so use a runtime directory of our own. Returns whether that worked.
 static bool enter_own_runtime_dir(char *path, size_t size) {
@@ -404,6 +419,8 @@ int main(void) {
 		POOP_CASE(program_handover, normal, clients_see_poopwm_as_the_owner),
 		POOP_CASE(program_handover, edge, announcement_ends_with_an_empty_line),
 		POOP_CASE(program_handover, failure, survives_if_nobody_waits),
+		POOP_CASE(
+			program_handover, failure, refuses_descriptors_that_are_not_open),
 	};
 	int failed = POOP_RUN(cases);
 	stop_leftovers();

@@ -3,6 +3,7 @@
 #include "policy.h"
 #include "poop_test.h"
 
+#include <errno.h>
 #include <sched.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -13,7 +14,7 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { SOFT_LIMIT_US = 100000, HARD_LIMIT_US = 200000 };
+enum { SOFT_LIMIT_US = 100000 };
 
 // What was in place at the moment the priority was requested.
 static struct {
@@ -92,15 +93,33 @@ POOP_TEST(realtime, edge, children_are_never_realtime) {
 }
 
 static int request_is_safe(void) {
+	struct rlimit before;
 	request.pretend = true;
-	return poop_realtime_enter() && request.calls == 1 && request.handled &&
+	return getrlimit(RLIMIT_RTTIME, &before) == 0 && poop_realtime_enter() &&
+		request.calls == 1 && request.handled &&
 		request.limit.rlim_cur == SOFT_LIMIT_US &&
-		request.limit.rlim_max == HARD_LIMIT_US &&
+		request.limit.rlim_max == before.rlim_max &&
 		request.priority == sched_get_priority_min(SCHED_RR);
 }
 
-POOP_TEST(realtime, edge, safety_limits_come_before_the_priority) {
+// Linux kills whoever exceeds the hard limit, even inside a single slow system
+// call, such as one that sets a display mode. So that one has to stay as it is.
+POOP_TEST(realtime, edge, only_the_soft_limit_is_set_and_comes_first) {
 	assert_int_equal(in_child(request_is_safe), 1);
+}
+
+static int equal_limits_leave_room(void) {
+	const struct rlimit equal = {
+		.rlim_cur = SOFT_LIMIT_US, .rlim_max = SOFT_LIMIT_US};
+	request.pretend = true;
+	return setrlimit(RLIMIT_RTTIME, &equal) == 0 && poop_realtime_enter() &&
+		request.limit.rlim_cur == SOFT_LIMIT_US / 2 &&
+		request.limit.rlim_max == SOFT_LIMIT_US;
+}
+
+// Otherwise Linux kills us before we can drop the priority.
+POOP_TEST(realtime, edge, soft_limit_stays_below_the_hard_one) {
+	assert_int_equal(in_child(equal_limits_leave_room), 1);
 }
 
 static int stricter_limit_stays(void) {
@@ -139,14 +158,30 @@ POOP_TEST(realtime, failure, refusal_is_harmless) {
 	assert_int_equal(in_child(refused), END_IS_NORMAL);
 }
 
+static int handler_keeps_errno(void) {
+	request.pretend = true;
+	if (!poop_realtime_enter())
+		return 0;
+	close(STDERR_FILENO); // so that writing the message fails
+	errno = ERANGE;
+	return raise(SIGXCPU) == 0 && errno == ERANGE;
+}
+
+// It can interrupt code that is about to look at errno.
+POOP_TEST(realtime, failure, losing_priority_does_not_change_errno) {
+	assert_int_equal(in_child(handler_keeps_errno), 1);
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(realtime, normal, result_matches_the_kernel),
 		POOP_CASE(realtime, edge, children_are_never_realtime),
-		POOP_CASE(realtime, edge, safety_limits_come_before_the_priority),
+		POOP_CASE(realtime, edge, only_the_soft_limit_is_set_and_comes_first),
+		POOP_CASE(realtime, edge, soft_limit_stays_below_the_hard_one),
 		POOP_CASE(realtime, edge, keeps_a_stricter_limit),
 		POOP_CASE(realtime, failure, endless_loop_only_loses_its_priority),
 		POOP_CASE(realtime, failure, refusal_is_harmless),
+		POOP_CASE(realtime, failure, losing_priority_does_not_change_errno),
 	};
 	return POOP_RUN(cases);
 }
