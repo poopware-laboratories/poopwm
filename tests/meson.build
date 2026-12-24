@@ -50,6 +50,7 @@ foreach name : [
 	'error',
 	'host',
 	'options',
+	'ready_message',
 	'restart',
 	'session_env',
 	'shared',

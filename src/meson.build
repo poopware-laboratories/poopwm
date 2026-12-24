@@ -7,6 +7,7 @@ core_dep = declare_dependency(
 		'core/error.c',
 		'core/host.c',
 		'core/options.c',
+		'core/ready_message.c',
 		'core/restart.c',
 		'core/session_env.c',
 		'core/shared.c',
