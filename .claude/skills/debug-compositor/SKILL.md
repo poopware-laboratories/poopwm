@@ -12,6 +12,10 @@ take over their screen. Reproduce the problem on the headless backend:
 WLR_BACKENDS=headless WLR_RENDERER=pixman timeout -s INT 5 build/debug/src/poopwm
 ```
 
+For problems with crashes, restarts or logout, run `build/debug/src/poopwm-session`
+with `--compositor build/debug/src/poopwm` in the same way. It explains each restart on
+stderr. `tests/support/fake_compositor.c` can crash, hang or refuse on demand.
+
 It prints `WAYLAND_DISPLAY=<name>`. Give that name to a client to connect it.
 
 | Symptom | Start with |

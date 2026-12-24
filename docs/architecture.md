@@ -1,14 +1,50 @@
 # Architecture
 
 ```
-src/main.c          reads the environment, runs the server, reports errors
+src/session.c       poopwm-session: options, reports errors
+src/main.c          poopwm: options, environment, reports errors
    |
-src/platform/       Wayland and wlroots: server, later outputs, input, shells
+src/platform/       the system, Wayland and wlroots: session, server
    |
 src/core/           pure logic: errors, host check, later layout, focus, config
 ```
 
 Dependencies point down only. `core` knows nothing about the layers above it.
+
+## Two programs
+
+A login manager starts `poopwm-session`. It owns the Wayland socket and runs `poopwm`,
+the compositor, as its direct child:
+
+```
+poopwm-session      owns the socket, restarts poopwm, ends the session
+   |  --socket-fd, --ready-fd, --parent-fd, --safe
+poopwm              the compositor: everything on screen
+```
+
+The session program does little, so that it has little to crash on. When `poopwm`
+fails:
+
+| Failure within a minute | The session |
+|---|---|
+| First | Starts it again at once |
+| Second | Starts it again after a second |
+| Third | Starts it with `--safe`: software rendering, nothing optional |
+| Third in safe mode | Gives up and exits with status 1 |
+
+- `poopwm` also counts as failed if it doesn't announce itself within 30 seconds
+  (`--ready-timeout`). The minute doesn't include the time spent on starting, so that
+  one that hangs each time reaches safe mode too.
+- Exit statuses 2 and 3 of `poopwm`, or a missing program, end the session at once.
+- The socket survives, so an app that connects during a restart only waits. **Apps that
+  were already connected lose their connection, and most of them close.** Only toolkits
+  that can reconnect, such as Qt 6, may keep their windows.
+- SIGTERM, SIGINT and SIGHUP log out: `poopwm` gets SIGTERM, and SIGKILL five seconds
+  later.
+- If the session program itself dies, `poopwm` logs out too. It could not be restarted
+  any more, and the next session would take its socket name.
+- `poopwm` prints its `WAYLAND_DISPLAY=` line after each start. The session prints
+  only errors.
 
 ## Core
 
@@ -39,6 +75,8 @@ Keep decisions out of it: gather the facts, ask `core`, apply the answer.
   the last process that did so for the compositor. The path stays when `poopwm`
   exits, so that a new one can continue on it.
 - **Readiness:** `--ready-fd` receives one `KEY=VALUE` per line and an empty line.
+- **Parent:** `--parent-fd` is the read end of a pipe. `poopwm` logs out when its other
+  end is closed, which the system also does if the parent dies.
 - **Exit status:** 0 after SIGINT or SIGTERM, 1 for errors, 2 for bad arguments,
   3 if there is nowhere to run. Repeating the last two cannot help.
 - **Realtime priority:** entered right before announcing readiness, unless `--safe`.

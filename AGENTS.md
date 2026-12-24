@@ -26,7 +26,7 @@ Use `tools/dev` for everything. Don't call Meson or Ninja directly.
 |---|---|
 | `src/core/`, `include/poopwm/core/` | Pure logic. Never includes Wayland, wlroots or platform headers |
 | `src/platform/`, `include/poopwm/platform/` | Everything that touches Wayland or wlroots |
-| `src/main.c` | The program |
+| `src/main.c`, `src/session.c` | The programs `poopwm` and `poopwm-session` |
 | `tests/unit/`, `tests/headless/` | Tests without and with a running compositor |
 | `tools/` | `dev` and its helpers |
 | `subprojects/` | Pinned wlroots and mimalloc |

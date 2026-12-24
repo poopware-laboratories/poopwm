@@ -1,6 +1,7 @@
 #include "version.h"
 
 #include "poopwm/core/error.h"
+#include "poopwm/core/exit_status.h"
 #include "poopwm/core/host.h"
 #include "poopwm/core/options.h"
 #include "poopwm/platform/ready.h"
@@ -15,13 +16,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// A session reads these, so that it doesn't repeat what cannot work.
-enum { EXIT_BAD_ARGUMENTS = 2, EXIT_NO_HOST = 3 };
-
 // Everything after the environment check. The caller destroys *server.
 static enum poop_error serve(
 	struct poop_server **server, const struct poop_options *options) {
 	enum poop_error error = poop_server_create(server);
+	if (error != POOP_OK)
+		return error;
+	if (options->parent_fd >= 0)
+		error = poop_server_watch_parent(*server, options->parent_fd);
 	if (error != POOP_OK)
 		return error;
 	error = poop_server_start(*server, options->socket_fd);
@@ -58,14 +60,15 @@ int main(int argc, char *argv[]) {
 	const char *bad = NULL;
 	if (!poop_options_parse(argc, argv, &options, &bad)) {
 		(void)fprintf(stderr, "poopwm: cannot make sense of '%s'\n", bad);
-		return EXIT_BAD_ARGUMENTS;
+		return POOP_EXIT_BAD_ARGUMENTS;
 	}
 	if (options.version) {
 		printf("poopwm %s\n", POOP_VERSION_FULL);
 		return EXIT_SUCCESS;
 	}
-	if (!claim(options.socket_fd) || !claim(options.ready_fd))
-		return EXIT_BAD_ARGUMENTS;
+	if (!claim(options.socket_fd) || !claim(options.ready_fd) ||
+		!claim(options.parent_fd))
+		return POOP_EXIT_BAD_ARGUMENTS;
 
 	const struct poop_host_env env = {
 		.wayland_display = getenv("WAYLAND_DISPLAY"),
@@ -87,7 +90,7 @@ int main(int argc, char *argv[]) {
 	poop_server_destroy(server);
 	if (error != POOP_OK) {
 		(void)fprintf(stderr, "poopwm: %s\n", poop_error_string(error));
-		return error == POOP_ERR_NO_HOST ? EXIT_NO_HOST : EXIT_FAILURE;
+		return error == POOP_ERR_NO_HOST ? POOP_EXIT_NO_HOST : EXIT_FAILURE;
 	}
 	return EXIT_SUCCESS;
 }

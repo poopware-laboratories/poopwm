@@ -4,6 +4,8 @@ Both profiles come from tests/headless/program_test.c, which runs the real
 program on the headless backend. That does not exercise DRM or GPU rendering,
 so make no claims about speed without a benchmark.
 
+poopwm-session gets ThinLTO and hardening only: it sleeps almost all the time.
+
 BOLT profiles by instrumentation because not every CPU can record branches.
 """
 
@@ -31,8 +33,8 @@ def require_profiles(folder, pattern):
     return found
 
 
-def exercise(build, binary, **extra_env):
-    """Runs the black-box tests of a build against any poopwm binary."""
+def exercise(build, binary, test="program_test", **extra_env):
+    """Runs a black-box test of a build against any poopwm binary."""
     with tempfile.TemporaryDirectory(prefix="poopwm-") as runtime:
         env = build_env(
             XDG_RUNTIME_DIR=runtime,
@@ -41,7 +43,7 @@ def exercise(build, binary, **extra_env):
             POOPWM_BINARY=str(binary),
             **extra_env,
         )
-        run(build / "tests" / "program_test", env=env, quiet=True)
+        run(build / "tests" / test, env=env, quiet=True)
 
 
 def build(native=False):
@@ -108,6 +110,15 @@ def build(native=False):
     )
     instrumented.unlink()
 
-    print("release: 6/6 testing the final binary", flush=True)
+    print("release: 6/6 testing the final programs", flush=True)
+    session = OUTPUT / "poopwm-session"
+    shutil.copy2(optimized / "src" / "poopwm-session", session)
     exercise(optimized, final)
-    print(f"release: {os.path.relpath(final)} is ready")
+    exercise(
+        optimized,
+        final,
+        "session_test",
+        POOPWM_SESSION_BINARY=str(session),
+        FAKE_COMPOSITOR=str(optimized / "tests" / "fake-compositor"),
+    )
+    print(f"release: {os.path.relpath(final)} and {session.name} are ready")

@@ -3,8 +3,8 @@
 A Wayland compositor in strict C11, built on the development branch of
 [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots).
 
-**Status: not usable yet.** It starts, accepts Wayland clients and shuts down
-cleanly. It does not show windows or handle input.
+**Status: not usable yet.** It starts, accepts Wayland clients, restarts after a
+crash and shuts down cleanly. It does not show windows or handle input.
 
 ## Try it
 
@@ -13,6 +13,12 @@ You need the packages listed in [CONTRIBUTING.md](CONTRIBUTING.md#set-up).
 ```sh
 tools/dev build
 WLR_BACKENDS=headless build/debug/src/poopwm
+```
+
+To see it recover from crashes, run it in a session:
+
+```sh
+WLR_BACKENDS=headless build/debug/src/poopwm-session --compositor build/debug/src/poopwm
 ```
 
 It prints the socket name for clients and runs until Ctrl+C. Without
