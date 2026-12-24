@@ -6,6 +6,7 @@
 
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
+#include <wlr/backend/multi.h>
 #include <wlr/backend/session.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
@@ -40,9 +41,6 @@ FAULT(POOP_ERR_SIGNAL, struct wl_event_source *, wl_event_loop_add_signal,
 	(struct wl_event_loop * loop, int number,
 		wl_event_loop_signal_func_t handler, void *data),
 	(loop, number, handler, data), NULL)
-FAULT(POOP_ERR_BACKEND, struct wlr_backend *, wlr_backend_autocreate,
-	(struct wl_event_loop * loop, struct wlr_session **session),
-	(loop, session), NULL)
 FAULT(POOP_ERR_RENDERER, struct wlr_renderer *, wlr_renderer_autocreate,
 	(struct wlr_backend * backend), (backend), NULL)
 FAULT(POOP_ERR_ALLOCATOR, struct wlr_allocator *, wlr_allocator_autocreate,
@@ -51,6 +49,23 @@ FAULT(POOP_ERR_ALLOCATOR, struct wlr_allocator *, wlr_allocator_autocreate,
 FAULT(POOP_ERR_SCENE, struct wlr_scene *, wlr_scene_create, (void), (), NULL)
 FAULT(POOP_ERR_START, bool, wlr_backend_start, (struct wlr_backend * backend),
 	(backend), false)
+
+// What the server under test uses, for tests that act on it from the inside.
+static struct wl_event_loop *last_loop;
+static struct wlr_backend *last_backend;
+
+struct wlr_backend *__real_wlr_backend_autocreate(
+	struct wl_event_loop *loop, struct wlr_session **session);
+struct wlr_backend *__wrap_wlr_backend_autocreate(
+	struct wl_event_loop *loop, struct wlr_session **session);
+struct wlr_backend *__wrap_wlr_backend_autocreate(
+	struct wl_event_loop *loop, struct wlr_session **session) {
+	if (fault == POOP_ERR_BACKEND)
+		return NULL;
+	last_loop = loop;
+	last_backend = __real_wlr_backend_autocreate(loop, session);
+	return last_backend;
+}
 // NOLINTEND(bugprone-reserved-identifier): ld --wrap dictates these names
 
 static struct poop_server *create_server(void) {
@@ -153,6 +168,29 @@ POOP_TEST(server_start, failure, reports_socket_and_backend_errors) {
 	poop_server_destroy(server);
 }
 
+static int raise_sigint(void *data) {
+	(void)data;
+	return raise(SIGINT);
+}
+
+// Runs the server. If it hangs, SIGINT ends it, and the result gives it away.
+static int run_with_watchdog(struct poop_server *server) {
+	struct wl_event_source *watchdog =
+		wl_event_loop_add_timer(last_loop, raise_sigint, NULL);
+	assert_non_null(watchdog);
+	assert_int_equal(wl_event_source_timer_update(watchdog, 1000), 0);
+	int result = poop_server_run(server);
+	wl_event_source_remove(watchdog);
+	return result;
+}
+
+static void destroy_backend(void *data) { wlr_backend_destroy(data); }
+
+static void remember_backend(struct wlr_backend *backend, void *data) {
+	struct wlr_backend **found = (struct wlr_backend **)data;
+	*found = backend;
+}
+
 POOP_TEST(server_run, normal, stops_on_sigterm) {
 	struct poop_server *server = start_server();
 	assert_int_equal(raise(SIGTERM), 0);
@@ -165,6 +203,35 @@ POOP_TEST(server_run, edge, signal_during_startup_is_not_lost) {
 	assert_int_equal(raise(SIGINT), 0);
 	assert_int_equal(poop_server_start(server), POOP_OK);
 	assert_int_equal(poop_server_run(server), SIGINT);
+	poop_server_destroy(server);
+}
+
+// wlroots runs the event loop while it waits for a session or a GPU.
+POOP_TEST(server_run, edge, signal_handled_before_run_is_not_lost) {
+	struct poop_server *server = start_server();
+	assert_int_equal(raise(SIGTERM), 0);
+	assert_int_equal(wl_event_loop_dispatch(last_loop, 0), 0);
+	assert_int_equal(run_with_watchdog(server), SIGTERM);
+	poop_server_destroy(server);
+}
+
+// wlroots destroys the whole backend when a detected parent session ends.
+POOP_TEST(server_run, failure, stops_when_the_backend_is_destroyed) {
+	struct poop_server *server = start_server();
+	assert_non_null(
+		wl_event_loop_add_idle(last_loop, destroy_backend, last_backend));
+	assert_int_equal(run_with_watchdog(server), 0);
+	poop_server_destroy(server);
+}
+
+// With an explicit WLR_BACKENDS, an empty backend is left behind instead.
+POOP_TEST(server_run, failure, stops_when_no_backend_is_left) {
+	struct poop_server *server = start_server();
+	struct wlr_backend *only = NULL;
+	wlr_multi_for_each_backend(last_backend, remember_backend, (void *)&only);
+	assert_non_null(only);
+	assert_non_null(wl_event_loop_add_idle(last_loop, destroy_backend, only));
+	assert_int_equal(run_with_watchdog(server), 0);
 	poop_server_destroy(server);
 }
 
@@ -189,6 +256,9 @@ int main(void) {
 		POOP_CASE(server_start, failure, reports_socket_and_backend_errors),
 		POOP_CASE(server_run, normal, stops_on_sigterm),
 		POOP_CASE(server_run, edge, signal_during_startup_is_not_lost),
+		POOP_CASE(server_run, edge, signal_handled_before_run_is_not_lost),
+		POOP_CASE(server_run, failure, stops_when_the_backend_is_destroyed),
+		POOP_CASE(server_run, failure, stops_when_no_backend_is_left),
 		POOP_CASE(server_run, failure, connected_clients_do_not_block_shutdown),
 	};
 	return POOP_RUN(cases);

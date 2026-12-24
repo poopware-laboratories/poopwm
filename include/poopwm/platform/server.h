@@ -17,8 +17,9 @@ enum poop_error poop_server_start(struct poop_server *server);
 // The name for WAYLAND_DISPLAY, or NULL before a successful start.
 const char *poop_server_socket(const struct poop_server *server);
 
-// Runs until SIGINT or SIGTERM arrives and returns that signal. Returns 0 if
-// the display stopped for another reason.
+// Runs until SIGINT or SIGTERM arrives and returns that signal, even if it
+// arrived before the call. Returns 0 if the backend went away instead, for
+// example because the parent session ended.
 int poop_server_run(struct poop_server *server);
 
 // Disconnects all clients and frees the server. NULL is allowed.

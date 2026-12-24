@@ -29,6 +29,8 @@ const char *poop_error_string(enum poop_error error) {
 		return "could not open a Wayland socket; is XDG_RUNTIME_DIR set?";
 	case POOP_ERR_START:
 		return "could not start the backend";
+	case POOP_ERR_BACKEND_LOST:
+		return "";
 	}
 	return "unknown error";
 }

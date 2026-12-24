@@ -13,6 +13,7 @@ enum poop_error {
 	POOP_ERR_SCENE,
 	POOP_ERR_SOCKET,
 	POOP_ERR_START,
+	POOP_ERR_BACKEND_LOST,
 };
 
 // Describes an error for the user. Never returns NULL.

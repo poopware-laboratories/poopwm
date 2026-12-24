@@ -30,6 +30,11 @@ POOP_TEST(error_string, normal, describes_every_error) {
 	}
 }
 
+POOP_TEST(error_string, normal, describes_a_lost_backend) {
+	assert_string_equal(poop_error_string(POOP_ERR_BACKEND_LOST),
+		"the backend went away; did the parent session end?");
+}
+
 POOP_TEST(error_string, edge, success_is_no_error) {
 	assert_string_equal(poop_error_string(POOP_OK), "no error");
 }
@@ -44,6 +49,7 @@ POOP_TEST(error_string, failure, unknown_value) {
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(error_string, normal, describes_every_error),
+		POOP_CASE(error_string, normal, describes_a_lost_backend),
 		POOP_CASE(error_string, edge, success_is_no_error),
 		POOP_CASE(error_string, failure, unknown_value),
 	};
