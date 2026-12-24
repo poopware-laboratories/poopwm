@@ -2,6 +2,8 @@
 """The one entry point for developing PoopWM. Run tools/dev --help."""
 
 import argparse
+import filecmp
+import json
 import os
 import platform
 import shutil
@@ -11,6 +13,8 @@ import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+
+import tdd  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -32,10 +36,14 @@ def build_env(**extra):
     return env
 
 
-def run(*args, env=None):
+def run(*args, env=None, quiet=False):
+    """Runs a command. With quiet, its output appears only if it fails."""
     args = [str(a) for a in args]
-    if subprocess.run(args, env=env or build_env(), cwd=ROOT).returncode != 0:
-        raise CommandFailed(" ".join(args))
+    capture = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True} if quiet else {}
+    done = subprocess.run(args, env=env or build_env(), cwd=ROOT, **capture)
+    if done.returncode != 0:
+        output = "\n".join((done.stdout or "").splitlines()[-40:])
+        raise CommandFailed(" ".join(args) + (f"\n{output}" if output else ""))
 
 
 def march(native):
@@ -45,33 +53,97 @@ def march(native):
     return ["-march=x86-64"] if platform.machine() == "x86_64" else []
 
 
+def sync_packagefiles(source):
+    """Meson copies packagefiles only on download, so later edits need a push."""
+    overlays = source / "subprojects" / "packagefiles"
+    for overlay in (path for path in overlays.rglob("*") if path.is_file()):
+        relative = overlay.relative_to(overlays)
+        target = source / "subprojects" / relative
+        checkout = source / "subprojects" / relative.parts[0]
+        if checkout.is_dir() and not (target.exists() and filecmp.cmp(overlay, target, shallow=False)):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(overlay, target)
+
+
 def configure(name, options, native=None):
-    """Sets up build/<name>, wiping it only when the options changed."""
+    """Sets up build/<name>, starting over only when the options changed."""
     if native is None:
         native = not os.environ.get("CI")
-    options = [*options, "-Dc_args=" + ",".join(march(native))]
-    build = ROOT / "build" / name
+    sync_packagefiles(ROOT)
+    return setup(ROOT / "build" / name, ROOT, [*options, "-Dc_args=" + ",".join(march(native))])
+
+
+def setup(build, source, options, quiet=False):
     stamp = build / ".poop-options"
     wanted = "\n".join(options)
     if (build / "build.ninja").exists() and stamp.exists() and stamp.read_text() == wanted:
         return build
     if build.exists():
         shutil.rmtree(build)
-    run("meson", "setup", build, ROOT, *options)
+    run("meson", "setup", build, source, *options, quiet=quiet)
     stamp.write_text(wanted)
     return build
 
 
-def compile_all(build):
-    run("meson", "compile", "-C", build)
+def compile_all(build, quiet=False):
+    run("meson", "compile", "-C", build, quiet=quiet)
 
 
-def run_tests(build, **extra_env):
+def run_tests(build, quiet=False, **extra_env):
     with tempfile.TemporaryDirectory(prefix="poopwm-") as runtime:
         run(
             "meson", "test", "-C", build, "--no-rebuild", "--print-errorlogs",
             env=build_env(XDG_RUNTIME_DIR=runtime, **extra_env),
+            quiet=quiet,
         )
+
+
+def same_tree(left, right):
+    def contents(top):
+        return {p.relative_to(top): p.read_bytes() for p in top.rglob("*") if p.is_file()}
+    return contents(left) == contents(right)
+
+
+def share_subprojects(tree):
+    """Links our downloaded subprojects into another checkout if it pins the same ones."""
+    for wrap in (ROOT / "subprojects").glob("*.wrap"):
+        name = wrap.stem
+        ours, theirs = ROOT / "subprojects", tree / "subprojects"
+        link = theirs / name
+        if link.is_symlink():
+            link.unlink()
+        same = (
+            (ours / name).is_dir()
+            and (theirs / wrap.name).exists()
+            and filecmp.cmp(wrap, theirs / wrap.name, shallow=False)
+            and same_tree(ours / "packagefiles" / name, theirs / "packagefiles" / name)
+        )
+        if same:
+            if link.exists():
+                shutil.rmtree(link)
+            link.symlink_to(ours / name, target_is_directory=True)
+
+
+def replay_run(tree):
+    """Builds another checkout and returns the result of each of its tests."""
+    build = tree.parent / "build"
+    share_subprojects(tree)
+    try:
+        setup(build, tree, [*DEBUG, "-Dc_args=" + ",".join(march(not os.environ.get("CI")))], quiet=True)
+        compile_all(build, quiet=True)
+    except CommandFailed as failure:
+        raise tdd.BuildError(str(failure)) from None
+    log = build / "meson-logs" / "testlog.json"
+    log.unlink(missing_ok=True)
+    try:
+        run_tests(build, quiet=True)
+    except CommandFailed:
+        pass  # Red commits fail on purpose. The log says which tests did.
+    results = {}
+    if log.exists():
+        for line in log.read_text().splitlines():
+            results.update(tdd.parse_tap(json.loads(line).get("stdout", "")))
+    return results
 
 
 def cmd_build(_args):
@@ -82,6 +154,19 @@ def cmd_test(_args):
     build = configure("debug", DEBUG)
     compile_all(build)
     run_tests(build)
+    run(sys.executable, "-B", "-m", "unittest", "discover", "-b", "-s", ROOT / "tools" / "tests")
+
+
+def cmd_tdd(args):
+    configure("debug", DEBUG)  # downloads the subprojects that the replay shares
+    try:
+        problems = tdd.check_history(ROOT, args.base, replay_run)
+    except RuntimeError as error:
+        raise CommandFailed(str(error)) from None
+    for problem in problems:
+        print(f"\n{problem}", file=sys.stderr)
+    if problems:
+        raise CommandFailed(f"{len(problems)} problem(s) in the commit history")
 
 
 def main():
@@ -92,6 +177,9 @@ def main():
         ("test", cmd_test, "build, then run all tests"),
     ):
         commands.add_parser(name, help=text, description=text).set_defaults(function=function)
+    replay = commands.add_parser("tdd", help="verify the 3:1 TDD rules on this branch's commits", description=tdd.__doc__)
+    replay.add_argument("--base", default="origin/main", help="check the commits after this one (default: %(default)s)")
+    replay.set_defaults(function=cmd_tdd)
     args = parser.parse_args()
     try:
         args.function(args)
