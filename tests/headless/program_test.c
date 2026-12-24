@@ -1,11 +1,13 @@
 #include "client.h"
 #include "peer.h"
+#include "policy.h"
 #include "poop_test.h"
 
 #include "poopwm/core/error.h"
 
 #include <errno.h>
 #include <poll.h>
+#include <sched.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdbool.h>
@@ -231,6 +233,23 @@ POOP_TEST(program, failure, refusing_a_bare_tty_has_its_own_status) {
 	expect_refusal(no_host, POOP_ERR_NO_HOST, 3);
 }
 
+static int policy_with(const char *const *arguments) {
+	struct program program = spawn_with(arguments, none);
+	char name[64];
+	wait_until_ready(&program, name, sizeof(name));
+	int policy = poop_kernel_policy(program.pid);
+	assert_int_equal(kill(program.pid, SIGTERM), 0);
+	assert_int_equal(finish(&program), 0);
+	return policy;
+}
+
+POOP_TEST(program, normal, is_realtime_if_allowed_but_not_in_safe_mode) {
+	static const char *const safe[] = {"--safe", NULL};
+	assert_int_equal(policy_with(safe), SCHED_OTHER);
+	assert_int_equal(
+		policy_with(none), poop_realtime_allowed() ? SCHED_RR : SCHED_OTHER);
+}
+
 static void expect_version(const char *const *without) {
 	static const char *const arguments[] = {"--version", NULL};
 	struct program program = spawn_with(arguments, without);
@@ -377,6 +396,7 @@ int main(void) {
 		POOP_CASE(program, edge, two_instances_run_side_by_side),
 		POOP_CASE(program, failure, refuses_and_says_why),
 		POOP_CASE(program, failure, refusing_a_bare_tty_has_its_own_status),
+		POOP_CASE(program, normal, is_realtime_if_allowed_but_not_in_safe_mode),
 		POOP_CASE(program_options, normal, prints_its_version),
 		POOP_CASE(program_options, edge, version_needs_no_session),
 		POOP_CASE(program_options, edge, safe_mode_survives_a_broken_gpu_setup),

@@ -95,6 +95,23 @@ test(
 	protocol: 'tap',
 )
 
+if host_machine.system() == 'linux'
+	test(
+		'realtime',
+		executable(
+			'realtime_test',
+			'headless/realtime_test.c',
+			'support/policy.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [platform_dep, mimalloc_dep, cmocka_dep],
+			link_args: '-Wl,--wrap=pthread_setschedparam',
+		),
+		env: test_env,
+		protocol: 'tap',
+	)
+endif
+
 # Black-box tests. tools/dev release runs them against the optimized binary by
 # overriding POOPWM_BINARY, so they must not depend on anything else.
 program_env = test_env
@@ -104,6 +121,7 @@ test(
 	executable(
 		'program_test',
 		'headless/program_test.c',
+		'support/policy.c',
 		c_args: test_c_args,
 		include_directories: test_support_inc,
 		dependencies: [core_dep, cmocka_dep, test_client_dep],
