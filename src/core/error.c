@@ -3,6 +3,18 @@
 static const char no_host[] =
 	"refusing to start on a bare TTY: input is not supported yet; "
 	"run inside a Wayland or X11 session, or set WLR_BACKENDS";
+static const char runtime_dir_unset[] =
+	"XDG_RUNTIME_DIR is not set to an absolute path; "
+	"the login manager should set it up";
+static const char runtime_dir_missing[] =
+	"XDG_RUNTIME_DIR is not an existing directory; "
+	"the login manager should create it";
+static const char runtime_dir_owner[] =
+	"XDG_RUNTIME_DIR belongs to another user; "
+	"the login manager should set up your own";
+static const char runtime_dir_mode[] =
+	"XDG_RUNTIME_DIR is not private, its mode must be 0700; "
+	"the login manager should set that";
 
 const char *poop_error_string(enum poop_error error) {
 	// No default: adding an error without describing it must not compile.
@@ -34,10 +46,13 @@ const char *poop_error_string(enum poop_error error) {
 	case POOP_ERR_BACKEND_LOST:
 		return "the backend went away; did the parent session end?";
 	case POOP_ERR_RUNTIME_DIR_UNSET:
+		return runtime_dir_unset;
 	case POOP_ERR_RUNTIME_DIR_MISSING:
+		return runtime_dir_missing;
 	case POOP_ERR_RUNTIME_DIR_OWNER:
+		return runtime_dir_owner;
 	case POOP_ERR_RUNTIME_DIR_MODE:
-		return "";
+		return runtime_dir_mode;
 	}
 	return "unknown error";
 }
