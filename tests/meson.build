@@ -178,3 +178,22 @@ test(
 	depends: [poopwm_exe, session_exe, fake_compositor],
 	protocol: 'tap',
 )
+
+if sd_bus_dep.found()
+	test(
+		'session bus',
+		executable(
+			'session_bus_test',
+			'headless/session_bus_test.c',
+			'support/bus.c',
+			'support/process.c',
+			'support/session.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [cmocka_dep, test_client_dep],
+		),
+		env: session_env,
+		depends: [session_exe, fake_compositor],
+		protocol: 'tap',
+	)
+endif

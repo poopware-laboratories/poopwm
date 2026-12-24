@@ -23,6 +23,8 @@ static bool note(int argc, char *argv[]) {
 	for (int i = 0; i < argc; i++)
 		(void)fprintf(log, "%s ", argv[i]);
 	(void)fprintf(log, "WAYLAND_DISPLAY=%s ", variable("WAYLAND_DISPLAY"));
+	(void)fprintf(log, "DBUS_SESSION_BUS_ADDRESS=%s ",
+		variable("DBUS_SESSION_BUS_ADDRESS"));
 	(void)fprintf(
 		log, "XDG_CURRENT_DESKTOP=%s\n", variable("XDG_CURRENT_DESKTOP"));
 	return fclose(log) == 0;
