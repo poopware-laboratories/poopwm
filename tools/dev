@@ -26,9 +26,10 @@ TOOLCHAIN = {"CC": "clang", "CC_LD": "lld", "AR": "llvm-ar", "NM": "llvm-nm"}
 IGNORED_ENV = ("CFLAGS", "CPPFLAGS", "LDFLAGS")
 
 DEBUG = ["--buildtype=debug"]
-# The sanitizers bring their own allocator, so mimalloc stays out.
+# The sanitizers bring their own allocator, so mimalloc stays out. No optimization:
+# the optimizer can delete a bug, such as an unused leaked malloc, before it is seen.
 SANITIZE = [
-    "--buildtype=debugoptimized",
+    "--buildtype=debug",
     "-Db_sanitize=address,undefined",
     "-Db_lundef=false",
     "-Dmimalloc=false",
