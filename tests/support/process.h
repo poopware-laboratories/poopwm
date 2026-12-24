@@ -34,6 +34,10 @@ void poop_process_stop_all(void);
 // Reads until end of file, or up to a newline if line is set.
 void poop_read_text(int fd, char *text, size_t size, bool line);
 
+// Runs the program that the variable binary names, and expects its version to
+// follow SemVer 2.0.
+void poop_expect_semantic_version(const char *binary);
+
 // Waits until poopwm is ready and returns the name of its socket in name.
 void poop_wait_until_ready(
 	const struct poop_process *process, char *name, size_t size);
