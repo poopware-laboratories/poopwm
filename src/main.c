@@ -4,6 +4,7 @@
 #include "poopwm/core/host.h"
 #include "poopwm/core/options.h"
 #include "poopwm/platform/ready.h"
+#include "poopwm/platform/realtime.h"
 #include "poopwm/platform/server.h"
 
 #include <wlr/util/log.h>
@@ -24,6 +25,11 @@ static enum poop_error serve(
 	error = poop_server_start(*server, options->socket_fd);
 	if (error != POOP_OK)
 		return error;
+
+	// The slow work of starting is done, so it can't run into the time limit.
+	if (!options->safe)
+		wlr_log(WLR_INFO, "Realtime priority: %s",
+			poop_realtime_enter() ? "on" : "not available");
 
 	// Tells scripts and tests that clients can connect, and where.
 	printf("WAYLAND_DISPLAY=%s\n", poop_server_socket(*server));
