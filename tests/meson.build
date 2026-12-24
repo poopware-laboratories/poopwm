@@ -32,7 +32,7 @@ if get_option('mimalloc')
 	)
 endif
 
-foreach name : ['error', 'host']
+foreach name : ['error', 'host', 'options']
 	test(
 		name,
 		executable(

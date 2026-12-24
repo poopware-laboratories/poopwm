@@ -4,6 +4,7 @@ core_dep = declare_dependency(
 		'poopwm-core',
 		'core/error.c',
 		'core/host.c',
+		'core/options.c',
 		include_directories: poopwm_inc,
 	),
 	include_directories: poopwm_inc,

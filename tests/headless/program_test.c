@@ -16,7 +16,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-enum { TIMEOUT_MS = 10000, MAX_ENV = 256 };
+enum { TIMEOUT_MS = 10000, MAX_ENV = 256, MAX_ARGS = 8 };
 
 #define READY "WAYLAND_DISPLAY="
 
@@ -52,8 +52,10 @@ static bool names_variable(const char *entry, const char *name) {
 	return strncmp(entry, name, length) == 0 && entry[length] == '=';
 }
 
-// Starts poopwm with our environment minus the variables in without.
-static struct program spawn_program(const char *const *without) {
+// Starts poopwm with arguments, and our environment minus the variables in
+// without.
+static struct program spawn_with(
+	const char *const *arguments, const char *const *without) {
 	extern char **environ;
 	char *env[MAX_ENV] = {NULL};
 	size_t count = 0;
@@ -82,7 +84,11 @@ static struct program spawn_program(const char *const *without) {
 
 	struct program program = {.out = out[0], .err = err[0]};
 	const char *path = require_env("POOPWM_BINARY");
-	char *argv[] = {(char *)path, NULL};
+	char *argv[MAX_ARGS + 2] = {(char *)path};
+	for (size_t i = 0; arguments[i] != NULL; i++) {
+		assert_true(i < MAX_ARGS);
+		argv[i + 1] = (char *)arguments[i];
+	}
 	assert_int_equal(
 		posix_spawn(&program.pid, path, &actions, NULL, argv, env), 0);
 	replace_running(0, program.pid);
@@ -90,6 +96,12 @@ static struct program spawn_program(const char *const *without) {
 	close(out[1]);
 	close(err[1]);
 	return program;
+}
+
+static const char *const none[] = {NULL};
+
+static struct program spawn_program(const char *const *without) {
+	return spawn_with(none, without);
 }
 
 // Reads until end of file, or up to a newline if line is set.
@@ -145,11 +157,12 @@ static struct sockaddr_un socket_address(const char *name) {
 }
 
 // Runs poopwm without some variables and expects it to refuse with error.
-static void expect_refusal(const char *const *without, enum poop_error error) {
+static void expect_refusal(
+	const char *const *without, enum poop_error error, int status) {
 	struct program program = spawn_program(without);
 	char text[1024];
 	read_text(program.err, text, sizeof(text), false);
-	assert_int_equal(finish(&program), 1);
+	assert_int_equal(finish(&program), status);
 
 	char expected[256];
 	(void)snprintf(
@@ -157,7 +170,9 @@ static void expect_refusal(const char *const *without, enum poop_error error) {
 	assert_non_null(strstr(text, expected));
 }
 
-static const char *const keep_all[] = {NULL};
+// Without these, poopwm has nowhere to run.
+static const char *const no_host[] = {
+	"WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "WLR_BACKENDS", NULL};
 
 // A failed assertion skips the rest of its test, so stop what it left running.
 static void stop_leftovers(void) {
@@ -171,7 +186,7 @@ static void stop_leftovers(void) {
 }
 
 POOP_TEST(program, normal, serves_clients_until_sigterm) {
-	struct program program = spawn_program(keep_all);
+	struct program program = spawn_program(none);
 	char name[64];
 	wait_until_ready(&program, name, sizeof(name));
 
@@ -190,8 +205,8 @@ POOP_TEST(program, normal, serves_clients_until_sigterm) {
 }
 
 POOP_TEST(program, edge, two_instances_run_side_by_side) {
-	struct program first = spawn_program(keep_all);
-	struct program second = spawn_program(keep_all);
+	struct program first = spawn_program(none);
+	struct program second = spawn_program(none);
 	char first_name[64];
 	char second_name[64];
 	wait_until_ready(&first, first_name, sizeof(first_name));
@@ -204,11 +219,59 @@ POOP_TEST(program, edge, two_instances_run_side_by_side) {
 }
 
 POOP_TEST(program, failure, refuses_and_says_why) {
-	static const char *const no_host[] = {
-		"WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "WLR_BACKENDS", NULL};
 	static const char *const no_runtime_dir[] = {"XDG_RUNTIME_DIR", NULL};
-	expect_refusal(no_host, POOP_ERR_NO_HOST);
-	expect_refusal(no_runtime_dir, POOP_ERR_SOCKET);
+	expect_refusal(no_runtime_dir, POOP_ERR_SOCKET, 1);
+}
+
+// A session must not start poopwm again if that cannot help.
+POOP_TEST(program, failure, refusing_a_bare_tty_has_its_own_status) {
+	expect_refusal(no_host, POOP_ERR_NO_HOST, 3);
+}
+
+static void expect_version(const char *const *without) {
+	static const char *const arguments[] = {"--version", NULL};
+	struct program program = spawn_with(arguments, without);
+	char text[128];
+	read_text(program.out, text, sizeof(text), true);
+	static const char expected[] = "poopwm 0.1.0 (";
+	assert_int_equal(strncmp(text, expected, strlen(expected)), 0);
+	assert_int_equal(finish(&program), 0);
+}
+
+POOP_TEST(program_options, normal, prints_its_version) { expect_version(none); }
+
+POOP_TEST(program_options, edge, version_needs_no_session) {
+	static const char *const nothing[] = {"WAYLAND_DISPLAY", "WAYLAND_SOCKET",
+		"DISPLAY", "WLR_BACKENDS", "XDG_RUNTIME_DIR", NULL};
+	expect_version(nothing);
+}
+
+POOP_TEST(program_options, edge, safe_mode_survives_a_broken_gpu_setup) {
+	char *renderer = strdup(require_env("WLR_RENDERER"));
+	assert_non_null(renderer);
+	setenv("WLR_RENDERER", "gles2", 1);
+	setenv("WLR_RENDER_DRM_DEVICE", "/nonexistent", 1);
+	static const char *const safe_arguments[] = {"--safe", NULL};
+	struct program normal = spawn_program(none);
+	struct program safe = spawn_with(safe_arguments, none);
+	setenv("WLR_RENDERER", renderer, 1);
+	unsetenv("WLR_RENDER_DRM_DEVICE");
+	free(renderer);
+
+	assert_int_equal(finish(&normal), 1);
+	char name[64];
+	wait_until_ready(&safe, name, sizeof(name));
+	assert_int_equal(kill(safe.pid, SIGTERM), 0);
+	assert_int_equal(finish(&safe), 0);
+}
+
+POOP_TEST(program_options, failure, rejects_unknown_options) {
+	static const char *const arguments[] = {"--nope", NULL};
+	struct program program = spawn_with(arguments, no_host);
+	char text[1024];
+	read_text(program.err, text, sizeof(text), false);
+	assert_int_equal(finish(&program), 2);
+	assert_non_null(strstr(text, "--nope"));
 }
 
 // Other tests run at the same time and could take a socket name we just freed,
@@ -232,6 +295,11 @@ int main(void) {
 		POOP_CASE(program, normal, serves_clients_until_sigterm),
 		POOP_CASE(program, edge, two_instances_run_side_by_side),
 		POOP_CASE(program, failure, refuses_and_says_why),
+		POOP_CASE(program, failure, refusing_a_bare_tty_has_its_own_status),
+		POOP_CASE(program_options, normal, prints_its_version),
+		POOP_CASE(program_options, edge, version_needs_no_session),
+		POOP_CASE(program_options, edge, safe_mode_survives_a_broken_gpu_setup),
+		POOP_CASE(program_options, failure, rejects_unknown_options),
 	};
 	int failed = POOP_RUN(cases);
 	stop_leftovers();
