@@ -1,4 +1,5 @@
 // Stands in for bus_sd.c in builds without D-Bus.
+#include "poopwm/core/announce.h"
 #include "poopwm/core/error.h"
 #include "poopwm/platform/bus.h"
 #include "poopwm/platform/clock.h"
@@ -39,4 +40,24 @@ bool poop_bus_process(struct poop_bus *bus) {
 bool poop_bus_is_ready(const struct poop_bus *bus) {
 	(void)bus;
 	return false;
+}
+
+void poop_bus_find_systemd(
+	struct poop_bus *bus, poop_bus_found_systemd found, void *data) {
+	(void)bus;
+	found(data, false, false);
+}
+
+void poop_bus_announce(struct poop_bus *bus,
+	const struct poop_announcement *what, poop_bus_done done, void *data) {
+	(void)bus;
+	(void)what;
+	done(data, poop_error_string(POOP_ERR_NO_DBUS));
+}
+
+void poop_bus_withdraw(struct poop_bus *bus,
+	const struct poop_announcement *what, poop_bus_done done, void *data) {
+	(void)bus;
+	(void)what;
+	done(data, poop_error_string(POOP_ERR_NO_DBUS));
 }

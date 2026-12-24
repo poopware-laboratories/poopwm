@@ -3,6 +3,7 @@
 #include "bus.h"
 #include "poop_test.h"
 #include "process.h"
+#include "services.h"
 
 #include "poopwm/core/error.h"
 #include "poopwm/platform/clock.h"
@@ -126,6 +127,93 @@ POOP_TEST(bus_connection, failure, the_bus_dies) {
 	poop_bus_destroy(bus);
 }
 
+struct answer {
+	int count;
+	bool present;
+	bool active;
+};
+
+static void note_systemd(void *data, bool present, bool active) {
+	struct answer *answer = data;
+	*answer = (struct answer){answer->count + 1, present, active};
+}
+
+static struct answer ask_for_systemd(struct poop_bus *bus) {
+	struct answer answer = {0};
+	poop_bus_find_systemd(bus, note_systemd, &answer);
+	assert_int_equal(answer.count, 0); // it does not wait
+	int64_t start = poop_now_ms();
+	while (answer.count == 0 && step(bus))
+		assert_true(poop_now_ms() - start < POOP_TIMEOUT_MS);
+	assert_int_equal(answer.count, 1);
+	return answer;
+}
+
+POOP_TEST(bus_calls, normal, find_systemd) {
+	struct poop_test_bus daemon = poop_test_bus_start("bus");
+	struct poop_bus *bus = connect_to(daemon.address);
+	setenv("SERVICES_TARGET", "active", 1);
+	struct poop_process systemd = poop_services_start(POOP_SYSTEMD);
+	unsetenv("SERVICES_TARGET");
+	struct answer answer = ask_for_systemd(bus);
+	assert_true(answer.present);
+	assert_true(answer.active);
+	poop_services_stop(&systemd);
+
+	answer = ask_for_systemd(bus);
+	assert_false(answer.present);
+	assert_false(answer.active);
+	poop_bus_destroy(bus);
+	poop_test_bus_stop(&daemon);
+}
+
+POOP_TEST(bus_calls, edge, nothing_comes_after_destroy) {
+	struct poop_test_bus daemon = poop_test_bus_start("bus");
+	struct poop_bus *bus = connect_to(daemon.address);
+	setenv("SERVICES_SILENT", "all", 1);
+	struct poop_process systemd = poop_services_start(POOP_SYSTEMD);
+	unsetenv("SERVICES_SILENT");
+	struct answer answer = {0};
+	poop_bus_find_systemd(bus, note_systemd, &answer);
+	wait_until_ready(bus);
+	poop_bus_destroy(bus);
+	assert_int_equal(answer.count, 0);
+	poop_services_stop(&systemd);
+	poop_test_bus_stop(&daemon);
+}
+
+POOP_TEST(bus_calls, failure, a_loss_ends_open_ones) {
+	struct poop_test_bus daemon = poop_test_bus_start("bus");
+	struct poop_bus *bus = connect_to(daemon.address);
+	setenv("SERVICES_SILENT", "all", 1);
+	struct poop_process systemd = poop_services_start(POOP_SYSTEMD);
+	unsetenv("SERVICES_SILENT");
+	struct answer answers[2] = {{0}, {0}};
+	poop_bus_find_systemd(bus, note_systemd, &answers[0]);
+	poop_bus_find_systemd(bus, note_systemd, &answers[1]);
+	assert_int_equal(answers[0].count + answers[1].count, 0);
+	int64_t start = poop_now_ms();
+	while (poop_services_count("ListUnitsByNames") < 2) {
+		assert_true(step(bus));
+		assert_true(poop_now_ms() - start < 1500);
+	}
+
+	start = poop_now_ms();
+	poop_test_bus_stop(&daemon);
+	while (step(bus))
+		assert_true(poop_now_ms() - start < 1000);
+	for (int i = 0; i < 2; i++) {
+		assert_int_equal(answers[i].count, 1);
+		assert_false(answers[i].present);
+	}
+	// From now on there is an answer at once.
+	poop_bus_find_systemd(bus, note_systemd, &answers[0]);
+	assert_int_equal(answers[0].count, 2);
+	poop_bus_destroy(bus);
+	assert_int_equal(answers[1].count, 1);
+	(void)poop_process_finish(&systemd);
+}
+
 int main(void) {
 	char runtime_dir[128];
 	if (!poop_enter_own_runtime_dir(runtime_dir, sizeof(runtime_dir))) {
@@ -138,6 +226,9 @@ int main(void) {
 		POOP_CASE(bus_connection, edge, silence_counts_as_a_loss),
 		POOP_CASE(bus_connection, failure, nobody_listens),
 		POOP_CASE(bus_connection, failure, the_bus_dies),
+		POOP_CASE(bus_calls, normal, find_systemd),
+		POOP_CASE(bus_calls, edge, nothing_comes_after_destroy),
+		POOP_CASE(bus_calls, failure, a_loss_ends_open_ones),
 	};
 	int failed = POOP_RUN(cases);
 	poop_process_stop_all();

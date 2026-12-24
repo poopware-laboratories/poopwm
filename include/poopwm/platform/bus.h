@@ -1,6 +1,7 @@
 #ifndef POOPWM_PLATFORM_BUS_H
 #define POOPWM_PLATFORM_BUS_H
 
+#include "poopwm/core/announce.h"
 #include "poopwm/core/error.h"
 
 #include <stdbool.h>
@@ -31,5 +32,29 @@ bool poop_bus_process(struct poop_bus *bus);
 
 // Whether the bus has let us in. Calls made before that are sent later.
 bool poop_bus_is_ready(const struct poop_bus *bus);
+
+// The calls below return at once. Their callback comes exactly once: from
+// poop_bus_process, or from the call itself if nothing can be sent. It never
+// comes after poop_bus_destroy. No answer within two seconds counts as a
+// failure.
+
+// Looks for a systemd that runs the services of this user. If there is none, or
+// it doesn't answer, both are false.
+typedef void (*poop_bus_found_systemd)(
+	void *data, bool present, bool graphical_session_active);
+void poop_bus_find_systemd(
+	struct poop_bus *bus, poop_bus_found_systemd found, void *data);
+
+// problem is NULL if it worked. It is only valid during the call.
+typedef void (*poop_bus_done)(void *data, const char *problem);
+
+// Passes the variables on to programs that the bus starts, and to those of
+// systemd if poop_bus_find_systemd has found it.
+void poop_bus_announce(struct poop_bus *bus,
+	const struct poop_announcement *what, poop_bus_done done, void *data);
+
+// Removes them again, but only from systemd: a bus has no way to do so.
+void poop_bus_withdraw(struct poop_bus *bus,
+	const struct poop_announcement *what, poop_bus_done done, void *data);
 
 #endif

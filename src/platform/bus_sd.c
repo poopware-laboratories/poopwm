@@ -1,3 +1,4 @@
+#include "poopwm/core/announce.h"
 #include "poopwm/core/error.h"
 #include "poopwm/platform/bus.h"
 #include "poopwm/platform/clock.h"
@@ -92,4 +93,25 @@ bool poop_bus_process(struct poop_bus *bus) {
 		return true;
 	hang_up(bus);
 	return false;
+}
+
+// Stubs.
+void poop_bus_find_systemd(
+	struct poop_bus *bus, poop_bus_found_systemd found, void *data) {
+	(void)bus;
+	found(data, false, false);
+}
+
+void poop_bus_announce(struct poop_bus *bus,
+	const struct poop_announcement *what, poop_bus_done done, void *data) {
+	(void)bus;
+	(void)what;
+	done(data, "not yet");
+}
+
+void poop_bus_withdraw(struct poop_bus *bus,
+	const struct poop_announcement *what, poop_bus_done done, void *data) {
+	(void)bus;
+	(void)what;
+	done(data, "not yet");
 }

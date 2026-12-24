@@ -1,4 +1,5 @@
-// A message bus for tests. It starts no services: it knows of none.
+// A message bus for tests. It only knows the services whose files a test puts
+// in the folder with the name of the socket and ".d".
 // NOLINTNEXTLINE(llvm-header-guard): it wants the path of the checkout
 #ifndef POOP_BUS_H
 #define POOP_BUS_H

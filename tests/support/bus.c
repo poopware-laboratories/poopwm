@@ -15,6 +15,7 @@ static const char config[] =
 	"1.0//EN\" "
 	"\"http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd\">\n"
 	"<busconfig><type>session</type><listen>unix:path=%s</listen>"
+	"<servicedir>%s.d</servicedir>"
 	"<auth>EXTERNAL</auth><policy context=\"default\">"
 	"<allow send_destination=\"*\" eavesdrop=\"true\"/>"
 	"<allow eavesdrop=\"true\"/><allow own=\"*\"/></policy></busconfig>\n";
@@ -25,7 +26,7 @@ struct poop_test_bus poop_test_bus_start(const char *name) {
 	(void)snprintf(path, sizeof(path), "%s.conf", socket.sun_path);
 	FILE *file = fopen(path, "w");
 	assert_non_null(file);
-	assert_true(fprintf(file, config, socket.sun_path) > 0);
+	assert_true(fprintf(file, config, socket.sun_path, socket.sun_path) > 0);
 	assert_int_equal(fclose(file), 0);
 
 	setenv("SHELL_BINARY", "/bin/sh", 1);

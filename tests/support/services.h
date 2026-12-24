@@ -1,0 +1,23 @@
+// Stand-ins for services on a message bus, see fake_services.c.
+// NOLINTNEXTLINE(llvm-header-guard): it wants the path of the checkout
+#ifndef POOP_SERVICES_H
+#define POOP_SERVICES_H
+
+#include "process.h"
+
+#include <stdbool.h>
+
+#define POOP_SYSTEMD "org.freedesktop.systemd1"
+
+// Starts one that takes this name on the session bus, and forgets the calls
+// that earlier ones noted.
+struct poop_process poop_services_start(const char *name);
+void poop_services_stop(const struct poop_process *services);
+
+// How many of the noted lines start with this.
+int poop_services_count(const char *start);
+
+// Whether that many come within a few seconds.
+bool poop_services_wait_for(const char *start, int count);
+
+#endif

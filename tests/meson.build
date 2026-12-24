@@ -115,6 +115,15 @@ test(
 )
 
 if sd_bus_dep.found()
+	fake_services = executable(
+		'fake-services',
+		'support/fake_services.c',
+		c_args: [test_c_args, sd_bus_args],
+		include_directories: poopwm_inc,
+		dependencies: sd_bus_dep,
+	)
+	bus_env = test_env
+	bus_env.set('FAKE_SERVICES', fake_services.full_path())
 	test(
 		'bus',
 		executable(
@@ -122,11 +131,13 @@ if sd_bus_dep.found()
 			'headless/bus_test.c',
 			'support/bus.c',
 			'support/process.c',
+			'support/services.c',
 			c_args: test_c_args,
 			include_directories: test_support_inc,
 			dependencies: [platform_dep, mimalloc_dep, cmocka_dep],
 		),
-		env: test_env,
+		env: bus_env,
+		depends: fake_services,
 		protocol: 'tap',
 	)
 endif
@@ -205,5 +216,25 @@ if sd_bus_dep.found()
 		env: session_env,
 		depends: [session_exe, fake_compositor],
 		protocol: 'tap',
+	)
+	announce_env = session_env
+	announce_env.set('FAKE_SERVICES', fake_services.full_path())
+	test(
+		'session announcement',
+		executable(
+			'session_announce_test',
+			'headless/session_announce_test.c',
+			'support/bus.c',
+			'support/process.c',
+			'support/services.c',
+			'support/session.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [cmocka_dep, test_client_dep],
+		),
+		env: announce_env,
+		depends: [session_exe, fake_compositor, fake_services],
+		protocol: 'tap',
+		timeout: 60,
 	)
 endif

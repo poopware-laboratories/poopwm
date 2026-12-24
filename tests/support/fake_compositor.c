@@ -1,6 +1,7 @@
 // Stands in for poopwm: notes how it was started in $FAKE_LOG, then does what
 // $FAKE_DO says.
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -30,10 +31,34 @@ static bool note(int argc, char *argv[]) {
 	return fclose(log) == 0;
 }
 
-static void announce(int argc, char *argv[]) {
+// For tests that compare this with what other programs note.
+static void note_ready(void) {
+	const char *path = getenv("SERVICES_LOG");
+	FILE *log = path != NULL ? fopen(path, "a") : NULL;
+	if (log == NULL)
+		return;
+	(void)fputs("ready\n", log);
+	(void)fclose(log);
+}
+
+static int descriptor(int argc, char *argv[], const char *option) {
 	for (int i = 1; i + 1 < argc; i++)
-		if (strcmp(argv[i], "--ready-fd") == 0)
-			(void)dprintf((int)strtol(argv[i + 1], NULL, 10), "X=1\n\n");
+		if (strcmp(argv[i], option) == 0)
+			return (int)strtol(argv[i + 1], NULL, 10);
+	return -1;
+}
+
+static void announce(int argc, char *argv[]) {
+	note_ready();
+	int fd = descriptor(argc, argv, "--ready-fd");
+	if (fd >= 0)
+		(void)dprintf(fd, "X=1\n\n");
+}
+
+// Until a signal comes, or the session is gone, as in poopwm.
+static void stay(int argc, char *argv[]) {
+	struct pollfd parent = {.fd = descriptor(argc, argv, "--parent-fd")};
+	(void)poll(&parent, 1, -1);
 }
 
 // Whether we got what every program expects: the standard streams, and no
@@ -60,14 +85,19 @@ int main(int argc, char *argv[]) {
 	if (strcmp(action, "crash") == 0)
 		(void)raise(SIGKILL); // unlike SIGSEGV, leaves no core dump
 	if (strcmp(action, "silent") == 0)
-		pause();
+		stay(argc, argv);
+	if (strcmp(action, "slow") == 0)
+		poll(NULL, 0, 300);
 	announce(argc, argv);
+	if (strcmp(action, "late crash") == 0) {
+		poll(NULL, 0, 200);
+		(void)raise(SIGKILL);
+	}
 	if (strcmp(action, "stubborn") == 0) {
 		(void)signal(SIGTERM, SIG_IGN);
-		for (;;)
-			pause();
+		stay(argc, argv);
 	}
-	if (strcmp(action, "run") == 0)
-		pause();
+	if (strcmp(action, "run") == 0 || strcmp(action, "slow") == 0)
+		stay(argc, argv);
 	return EXIT_SUCCESS; // logout
 }

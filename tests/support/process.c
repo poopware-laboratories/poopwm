@@ -21,8 +21,8 @@ enum { MAX_ENV = 256, MAX_ARGS = 8 };
 
 #define READY "WAYLAND_DISPLAY="
 
-// Programs not yet waited for.
-static pid_t running[8];
+// Programs not yet waited for. Failed tests leave some behind.
+static pid_t running[64];
 
 static void replace_running(pid_t old, pid_t new) {
 	for (size_t i = 0; i < sizeof(running) / sizeof(running[0]); i++) {
