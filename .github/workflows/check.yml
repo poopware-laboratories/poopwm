@@ -1,0 +1,68 @@
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The same steps as "tools/dev check", one job each. CI is set here, so builds
+  # target any x86-64 CPU instead of the runner's.
+  run:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: lint, command: lint }
+          - { name: test, command: test }
+          - { name: tdd, command: tdd --base origin/main }
+          - { name: address sanitizer, command: sanitize address }
+          - { name: undefined behavior sanitizer, command: sanitize undefined }
+          - { name: thread sanitizer, command: sanitize thread }
+          - { name: memory sanitizer, command: sanitize memory }
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      # Rolling, because wlroots' development branch needs current libraries.
+      image: archlinux:base-devel
+      # LeakSanitizer needs ptrace. The thread and memory sanitizers need
+      # personality(), which the default seccomp profile blocks.
+      options: --cap-add SYS_PTRACE --security-opt seccomp=unconfined
+    steps:
+      # Without Git, checkout would download an archive with no history.
+      - name: Install Git
+        run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commits under review, not GitHub's temporary merge of them.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install dependencies
+        run: pacman -S --noconfirm --needed - < tools/arch-packages.txt
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # After a merge, main has nothing left to replay: the pull request did it.
+      - name: tools/dev ${{ matrix.command }}
+        if: matrix.name != 'tdd' || github.event_name == 'pull_request'
+        run: tools/dev ${{ matrix.command }}
+
+  # The one check that the ruleset for main requires.
+  check:
+    needs: run
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to have passed
+        env:
+          RESULT: ${{ needs.run.result }}
+        run: test "$RESULT" = success

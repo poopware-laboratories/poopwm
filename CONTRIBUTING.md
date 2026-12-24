@@ -6,11 +6,7 @@ PoopWM is developed on Arch Linux. It follows wlroots' development branch, so it
 needs recent versions of the Wayland libraries.
 
 ```sh
-sudo pacman -S --needed git python clang lld llvm compiler-rt llvm-bolt meson ninja \
-  pkgconf cmocka glslang hwdata lcms2 libdisplay-info libdrm libglvnd libinput \
-  libliftoff libxcb libxkbcommon mesa pixman seatd systemd-libs vulkan-headers \
-  vulkan-icd-loader wayland wayland-protocols xcb-util-errors xcb-util-renderutil \
-  xcb-util-wm xorg-xwayland
+sudo pacman -S --needed - < tools/arch-packages.txt
 tools/dev test
 ```
 
