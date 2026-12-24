@@ -1,8 +1,11 @@
+# DeprecatedOrUnsafeBufferHandling is off because it asks for C11 Annex K functions
+# such as snprintf_s, which glibc does not provide.
 Checks: >
   -*,
   bugprone-*,
   clang-analyzer-*,
   misc-include-cleaner,
-  -bugprone-easily-swappable-parameters
+  -bugprone-easily-swappable-parameters,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
 WarningsAsErrors: '*'
 HeaderFilterRegex: '/(src|include/poopwm|tests)/'
