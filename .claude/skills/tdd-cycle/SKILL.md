@@ -19,7 +19,7 @@ having to rewrite commits.
    must say `not ok` with an assertion message.
 5. Run `tools/dev lint` **now**. After this commit, a `feat:` commit can't touch
    `tests/`.
-6. Commit as `test: specify <behavior>`.
+6. Commit as `test: specify <behavior>`, with a description of why it is needed.
 
 | Problem | Fix |
 |---|---|
@@ -31,7 +31,7 @@ having to rewrite commits.
 
 1. Write the least code that passes. Don't touch `tests/`.
 2. Run `tools/dev test` and `tools/dev lint`.
-3. Commit as `feat: ...` or `fix: ...`, directly after the red commit.
+3. Commit as `feat: ...` or `fix: ...` with a description, directly after the red commit.
 4. Run `tools/dev check`.
 
 If a test turns out to be wrong, stop. Undo the implementation, fix the test and

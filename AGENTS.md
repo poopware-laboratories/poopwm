@@ -89,9 +89,9 @@ LLVM style, enforced by `tools/dev lint`, with these points settled for us:
 - Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
   `type(scope): description`, with `!` or a `BREAKING CHANGE:` footer for breaking
   changes. Pull request titles too, because they become the merge commit's message.
+  To undo work, remove its behavior; there is no `revert:` type.
 - Give every commit a description too: a sentence or more on what changes and why, after
   a blank line. Don't repeat the title or the diff. `tools/dev commits` checks for it.
-  To undo work, remove its behavior; there is no `revert:` type.
 - Versions and tags follow [SemVer 2.0](docs/decisions/0008-semantic-versioning.md),
   below 1.0 for now. Mark a commit that breaks the public API defined there with `!`.
 - Sign every commit and tag. Never use `--no-gpg-sign` or `--no-verify`.
