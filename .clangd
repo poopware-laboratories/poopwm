@@ -1,0 +1,31 @@
+# Editors show what tools/dev lint enforces. Run tools/dev build once first: it
+# writes the compilation database and wlroots' generated headers.
+# clangd reads .clang-tidy and .clang-format by itself.
+CompileFlags:
+  CompilationDatabase: build/debug
+  Compiler: clang
+Diagnostics:
+  # clangd replaces clang-tidy's misc-include-cleaner with these. Keep the
+  # ignored headers the same as in .clang-tidy.
+  UnusedIncludes: Strict
+  MissingIncludes: Strict
+  Includes:
+    AnalyzeAngledIncludes: true
+    IgnoreHeader: ['sys/poll\.h', 'bits/.*', 'asm/.*', 'asm-generic/.*', 'linux/errno\.h']
+  ClangTidy:
+    # Run slow checks too, so that the editor and lint agree.
+    FastCheckFilter: None
+Completion:
+  HeaderInsertion: IWYU
+InlayHints:
+  Enabled: true
+  ParameterNames: true
+  Designators: true
+---
+# Not our code: navigate it, but don't report on it or index all of it.
+If:
+  PathMatch: subprojects/.*
+Diagnostics:
+  Suppress: '*'
+Index:
+  Background: Skip

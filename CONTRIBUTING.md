@@ -23,6 +23,12 @@ git config --global tag.gpgsign true
 To verify signatures locally, list the keys you trust as `<email> <public key>`
 in a file, and point `gpg.ssh.allowedSignersFile` at it.
 
+### Editor
+
+Any editor with [clangd](https://clangd.llvm.org) works. Run `tools/dev build` once,
+and it shows the same findings as `tools/dev lint`. The configuration is in
+`.clangd`, `.clang-tidy`, `.clang-format` and `.editorconfig`.
+
 ## Make a change
 
 1. Branch from `main`.
