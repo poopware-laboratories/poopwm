@@ -135,6 +135,7 @@ test(
 		'program_test',
 		'headless/program_test.c',
 		'support/policy.c',
+		'support/process.c',
 		c_args: test_c_args,
 		include_directories: test_support_inc,
 		dependencies: [core_dep, cmocka_dep, test_client_dep],
