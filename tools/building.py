@@ -28,7 +28,7 @@ SANITIZERS = ("address", "undefined", "thread", "memory")
 SANITIZER_GROUPS = (("address", "undefined"), ("thread",), ("memory",))
 
 # MemorySanitizer needs these built with it. All other builds use the system's copies.
-INSTRUMENTED = ("expat", "libdrm", "libxkbcommon", "pixman", "wayland")
+INSTRUMENTED = ("basu", "expat", "libdrm", "libxkbcommon", "pixman", "wayland")
 
 # Tests must never reach the message bus, the services and the settings of whoever runs
 # them. They start their own bus where they need one.

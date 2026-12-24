@@ -1,0 +1,7 @@
+[wrap-git]
+url = https://git.sr.ht/~emersion/basu
+revision = v0.2.1
+depth = 1
+
+[provide]
+dependency_names = basu

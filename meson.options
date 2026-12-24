@@ -1,4 +1,10 @@
 option(
+	'dbus',
+	type: 'feature',
+	value: 'enabled',
+	description: 'Talk to D-Bus and systemd, through sd-bus from systemd, elogind or basu',
+)
+option(
 	'mimalloc',
 	type: 'boolean',
 	value: true,

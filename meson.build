@@ -87,6 +87,25 @@ if get_option('mimalloc')
 	mimalloc_dep = subproject('mimalloc').get_variable('mimalloc_dep')
 endif
 
+# sd-bus, from systemd, elogind or basu. It needs none of them running.
+sd_bus_args = []
+if 'memory' in get_option('b_sanitize')
+	# The one that can be built with the sanitizer, see tools/building.py.
+	sd_bus_dep = dependency(
+		'basu',
+		required: get_option('dbus'),
+		default_options: ['default_library=static', 'audit=disabled', 'libcap=disabled'],
+	)
+	sd_bus_args += '-DPOOP_SD_BUS_BUNDLED'
+else
+	sd_bus_dep = dependency('libsystemd', 'libelogind', 'basu', required: get_option('dbus'))
+	if sd_bus_dep.found()
+		sd_bus_args += '-DPOOP_SD_BUS_FROM_' + sd_bus_dep.name().to_upper()
+	endif
+endif
+# Its headers are not strict C11.
+sd_bus_dep = sd_bus_dep.as_system()
+
 cmocka_dep = dependency('cmocka', version: '>=2.0').as_system()
 
 poopwm_inc = include_directories('include')

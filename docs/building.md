@@ -22,6 +22,10 @@ and linked statically. The other pins are only for the
 [memory sanitizer](testing.md#sanitizers). Everything else comes from the system as shared libraries,
 so release optimization does not reach it.
 
+D-Bus needs the sd-bus library from systemd, elogind or basu, whichever is installed.
+None of them has to run. `-Ddbus=disabled` leaves D-Bus and systemd support out, and
+`tools/dev test --no-dbus` tests that.
+
 When a pin changes, the next `tools/dev` command updates the checkout.
 
 `tools/dev bump-wlroots` moves the wlroots pin. If its API changed, adapt our code

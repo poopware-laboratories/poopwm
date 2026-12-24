@@ -3,7 +3,7 @@
   "permissions": {
     "allow": [
       "Bash(tools/dev build)",
-      "Bash(tools/dev test)",
+      "Bash(tools/dev test:*)",
       "Bash(tools/dev lint)",
       "Bash(tools/dev commits:*)",
       "Bash(tools/dev sanitize:*)",

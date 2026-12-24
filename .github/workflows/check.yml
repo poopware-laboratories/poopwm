@@ -31,6 +31,7 @@ jobs:
           - { name: lint, command: lint }
           - { name: test, command: test }
           - { name: test on musl, command: test, image: "alpine:edge" }
+          - { name: test without D-Bus, command: test --no-dbus }
           - { name: tdd, command: tdd --base origin/main }
           - { name: address sanitizer, command: sanitize address }
           - { name: undefined behavior sanitizer, command: sanitize undefined }
@@ -74,6 +75,7 @@ jobs:
         uses: actions/cache@v6.1.0
         with:
           path: |
+            subprojects/basu
             subprojects/expat-*
             subprojects/libdrm
             subprojects/libxkbcommon

@@ -1,7 +1,9 @@
 bash
+basu-dev
 clang
 cmocka-dev
 compiler-rt
+dbus
 eudev-dev
 gcc
 git
