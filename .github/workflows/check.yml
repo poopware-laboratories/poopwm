@@ -2,6 +2,8 @@ name: check
 
 on:
   pull_request:
+    # "edited" because the title becomes the message of the merge commit.
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 
@@ -21,6 +23,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { name: commits, command: 'commits --base origin/main --title "$PR_TITLE"' }
           - { name: lint, command: lint }
           - { name: test, command: test }
           - { name: tdd, command: tdd --base origin/main }
@@ -51,8 +54,10 @@ jobs:
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       # After a merge, main has nothing left to replay: the pull request did it.
-      - name: tools/dev ${{ matrix.command }}
+      - name: Run tools/dev
         if: matrix.name != 'tdd' || github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
         run: tools/dev ${{ matrix.command }}
 
   # The one check that the ruleset for main requires.
