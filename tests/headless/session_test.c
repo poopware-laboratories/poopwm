@@ -322,6 +322,10 @@ POOP_TEST(session, normal, prints_its_version) {
 	expect_first_line("--version", "poopwm-session ", 0, false);
 }
 
+POOP_TEST(session, normal, version_is_semantic) {
+	poop_expect_semantic_version("POOPWM_SESSION_BINARY");
+}
+
 POOP_TEST(session, failure, rejects_unknown_options) {
 	expect_first_line("--nope", "--nope", 2, true);
 }
@@ -336,6 +340,7 @@ int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(session, normal, apps_can_connect_until_logout),
 		POOP_CASE(session, normal, prints_its_version),
+		POOP_CASE(session, normal, version_is_semantic),
 		POOP_CASE(session, edge, socket_survives_a_crash),
 		POOP_CASE(session, edge, logout_ends_the_session),
 		POOP_CASE(session, edge, our_own_socket_is_no_parent_session),

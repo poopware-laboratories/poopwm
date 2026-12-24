@@ -121,6 +121,10 @@ static void expect_version(const char *const *without) {
 
 POOP_TEST(program_options, normal, prints_its_version) { expect_version(none); }
 
+POOP_TEST(program_options, normal, version_is_semantic) {
+	poop_expect_semantic_version("POOPWM_BINARY");
+}
+
 POOP_TEST(program_options, edge, version_needs_no_session) {
 	static const char *const nothing[] = {"WAYLAND_DISPLAY", "WAYLAND_SOCKET",
 		"DISPLAY", "WLR_BACKENDS", "XDG_RUNTIME_DIR", NULL};
@@ -296,6 +300,7 @@ int main(void) {
 		POOP_CASE(program, failure, refusing_a_bare_tty_has_its_own_status),
 		POOP_CASE(program, normal, is_realtime_if_allowed_but_not_in_safe_mode),
 		POOP_CASE(program_options, normal, prints_its_version),
+		POOP_CASE(program_options, normal, version_is_semantic),
 		POOP_CASE(program_options, edge, version_needs_no_session),
 		POOP_CASE(program_options, edge, safe_mode_survives_a_broken_gpu_setup),
 		POOP_CASE(program_options, failure, rejects_unknown_options),
