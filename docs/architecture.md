@@ -46,6 +46,22 @@ fails:
 - `poopwm` prints its `WAYLAND_DISPLAY=` line after each start. The session prints
   only errors.
 
+### The message bus
+
+Before the first program, the session looks for a message bus: the one in
+`DBUS_SESSION_BUS_ADDRESS`, then the one in the runtime directory. If there is none, it
+starts `dbus-daemon`, and ends it at logout. Nothing waits for a bus for longer than two
+seconds, and the session goes on without one.
+
+Programs that the bus or systemd start don't inherit our environment. So once `poopwm`
+is ready, the session tells both about `WAYLAND_DISPLAY` and the `XDG_` variables. At
+logout, systemd forgets them again. **A bus has no way to do that,** so one that outlives
+the session keeps them until the next session replaces them.
+
+All sessions of a user share the bus and systemd. If there is another one, we leave both
+alone, and programs they start keep opening there. Signs of one are an inherited
+display, another Wayland socket that answers, and an active `graphical-session.target`.
+
 ## Core
 
 Plain C11 that takes values and returns values. It doesn't read the environment,

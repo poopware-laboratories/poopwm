@@ -15,6 +15,9 @@ struct poop_session_env {
 	const char *session_type; // XDG_SESSION_TYPE
 };
 
+// Whether these come from a session that we run inside of.
+bool poop_session_env_is_nested(const struct poop_session_env *env);
+
 struct poop_assignment {
 	const char *name;
 	const char *value;

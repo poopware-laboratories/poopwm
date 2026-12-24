@@ -1,7 +1,9 @@
 #include "poopwm/platform/session_bus.h"
 
+#include "poopwm/core/announce.h"
 #include "poopwm/core/bus_choice.h"
 #include "poopwm/core/error.h"
+#include "poopwm/core/shared.h"
 #include "poopwm/platform/bus.h"
 #include "poopwm/platform/clock.h"
 #include "poopwm/platform/probe.h"
@@ -168,6 +170,77 @@ void poop_session_bus_process(struct poop_session_bus *bus) {
 	go_on_without("lost the message bus");
 	poop_bus_destroy(bus->connection);
 	bus->connection = NULL;
+}
+
+static void note_announced(void *data, const char *problem) {
+	(void)data;
+	if (problem != NULL)
+		(void)fprintf(stderr,
+			"poopwm-session: could not announce the session: %s\n", problem);
+}
+
+static void announce_if_alone(struct poop_session_bus *bus) {
+	if (poop_shared_is_ours(&bus->facts)) {
+		bus->told = POOP_TOLD_ALL;
+		poop_bus_announce(
+			bus->connection, &bus->announcement, note_announced, bus);
+		return;
+	}
+	bus->told = POOP_TOLD_OVER;
+	(void)fputs(
+		"poopwm-session: you have another session, so programs that "
+		"D-Bus or systemd start will open there\n",
+		stderr);
+}
+
+static void note_systemd(
+	void *data, bool present, bool graphical_session_active) {
+	(void)present;
+	struct poop_session_bus *bus = data;
+	// It may be too late: the user logs out, or the bus is gone.
+	if (bus->told != POOP_TOLD_ASKING || poop_bus_fd(bus->connection) < 0)
+		return;
+	bus->facts.graphical_session_active = graphical_session_active;
+	announce_if_alone(bus);
+}
+
+void poop_session_bus_announce(struct poop_session_bus *bus,
+	const struct poop_shared_facts *facts,
+	const struct poop_announcement *what) {
+	if (bus->connection == NULL || bus->told != POOP_TOLD_NOBODY)
+		return;
+	bus->facts = *facts;
+	bus->announcement = *what;
+	if (!poop_shared_is_ours(facts)) {
+		announce_if_alone(bus);
+		return;
+	}
+	bus->told = POOP_TOLD_ASKING;
+	poop_bus_find_systemd(bus->connection, note_systemd, bus);
+}
+
+static void note_taken_back(void *data, const char *problem) {
+	struct poop_session_bus *bus = data;
+	bus->told = POOP_TOLD_OVER;
+	if (problem != NULL)
+		(void)fprintf(stderr,
+			"poopwm-session: could not take back what systemd knows about the "
+			"session: %s\n",
+			problem);
+}
+
+void poop_session_bus_take_back(struct poop_session_bus *bus) {
+	if (bus->told != POOP_TOLD_ALL || bus->connection == NULL) {
+		bus->told = POOP_TOLD_OVER;
+		return;
+	}
+	bus->told = POOP_TOLD_TAKING_BACK;
+	poop_bus_withdraw(
+		bus->connection, &bus->announcement, note_taken_back, bus);
+}
+
+bool poop_session_bus_is_taking_back(const struct poop_session_bus *bus) {
+	return bus->told == POOP_TOLD_TAKING_BACK;
 }
 
 void poop_session_bus_end(struct poop_session_bus *bus) {

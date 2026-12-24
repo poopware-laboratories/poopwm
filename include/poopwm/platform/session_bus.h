@@ -1,12 +1,24 @@
 #ifndef POOPWM_PLATFORM_SESSION_BUS_H
 #define POOPWM_PLATFORM_SESSION_BUS_H
 
+#include "poopwm/core/announce.h"
+#include "poopwm/core/shared.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
 
 struct poop_bus;
+
+// How far we are with telling others about the session.
+enum poop_told {
+	POOP_TOLD_NOBODY,
+	POOP_TOLD_ASKING, // systemd, whether another session runs
+	POOP_TOLD_ALL,
+	POOP_TOLD_TAKING_BACK,
+	POOP_TOLD_OVER, // there is nothing left to tell
+};
 
 // The message bus of a session, for its poll() loop. If anything goes wrong, it
 // prints one line, and the session goes on without a bus.
@@ -17,6 +29,9 @@ struct poop_session_bus {
 	int64_t deadline_ms; // for that
 	char address[512];
 	size_t length;
+	enum poop_told told;
+	struct poop_shared_facts facts;
+	struct poop_announcement announcement;
 };
 
 // Finds a bus or starts one. Sets DBUS_SESSION_BUS_ADDRESS once it is known.
@@ -30,6 +45,17 @@ int poop_session_bus_fd(const struct poop_session_bus *bus);
 short poop_session_bus_events(const struct poop_session_bus *bus);
 int64_t poop_session_bus_deadline_ms(const struct poop_session_bus *bus);
 void poop_session_bus_process(struct poop_session_bus *bus);
+
+// Once the compositor is ready: tells the bus and systemd about the session,
+// unless another one uses them. Later calls do nothing. facts need not know
+// about systemd. The strings in what have to stay valid.
+void poop_session_bus_announce(struct poop_session_bus *bus,
+	const struct poop_shared_facts *facts,
+	const struct poop_announcement *what);
+
+// Begins to take that back. Go on until it is over.
+void poop_session_bus_take_back(struct poop_session_bus *bus);
+bool poop_session_bus_is_taking_back(const struct poop_session_bus *bus);
 
 // Hangs up, and asks our dbus-daemon to end.
 void poop_session_bus_end(struct poop_session_bus *bus);

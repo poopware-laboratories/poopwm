@@ -7,7 +7,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 enum {
 	ANSWER_TIMEOUT_MS = 2000,
@@ -17,7 +19,26 @@ enum {
 
 struct poop_bus {
 	sd_bus *connection; // NULL once it is lost
+	struct request *requests; // those without an answer
+	bool has_systemd;
 	int64_t login_deadline_ms; // sd-bus itself would wait for much longer
+};
+
+static const char gone[] = "the message bus is gone";
+
+// What one of our callers asked for. It takes one or two method calls.
+struct request {
+	struct request *next;
+	struct poop_bus *bus;
+	sd_bus_slot *calls[2];
+	int open; // calls that wait for an answer
+	char problem[128]; // the first one, or empty
+	void (*read)(struct request *request, sd_bus_message *answer); // or NULL
+	void (*finish)(const struct request *request);
+	poop_bus_done done;
+	poop_bus_found_systemd found;
+	void *data;
+	bool graphical_session_active;
 };
 
 enum poop_error poop_bus_connect(
@@ -40,15 +61,66 @@ enum poop_error poop_bus_connect(
 	return POOP_OK;
 }
 
-static void hang_up(struct poop_bus *bus) {
+static struct request *take_first_request(struct poop_bus *bus) {
+	struct request *request = bus->requests;
+	if (request != NULL)
+		bus->requests = request->next;
+	return request;
+}
+
+static void take_out(struct request *request) {
+	struct request **link = &request->bus->requests;
+	while (*link != NULL && *link != request)
+		link = &(*link)->next;
+	if (*link != NULL)
+		*link = request->next;
+}
+
+static void release(struct request *request) {
+	// Without its slot, a call can't come back to us.
+	sd_bus_slot_unref(request->calls[0]);
+	sd_bus_slot_unref(request->calls[1]);
+	free(request);
+}
+
+// For a request that is not in the list any more.
+static void answer_caller(struct request *request) {
+	request->finish(request);
+	release(request);
+}
+
+static void finish(struct request *request) {
+	take_out(request);
+	answer_caller(request);
+}
+
+static void note_problem(struct request *request, const char *problem) {
+	if (request->problem[0] == '\0')
+		(void)snprintf(
+			request->problem, sizeof(request->problem), "%s", problem);
+}
+
+static void disconnect(struct poop_bus *bus) {
 	sd_bus_close(bus->connection);
 	bus->connection = sd_bus_unref(bus->connection);
+}
+
+static void lose(struct poop_bus *bus) {
+	disconnect(bus);
+	struct request *request = NULL;
+	while ((request = take_first_request(bus)) != NULL) {
+		note_problem(request, gone);
+		answer_caller(request);
+	}
 }
 
 void poop_bus_destroy(struct poop_bus *bus) {
 	if (bus == NULL)
 		return;
-	hang_up(bus);
+	struct request *request = NULL;
+	while ((request = take_first_request(bus)) != NULL)
+		release(request);
+	disconnect(bus);
 	free(bus);
 }
 
@@ -91,27 +163,206 @@ bool poop_bus_process(struct poop_bus *bus) {
 		!poop_bus_is_ready(bus) && poop_now_ms() >= bus->login_deadline_ms;
 	if (result >= 0 && sd_bus_is_open(bus->connection) > 0 && !is_late)
 		return true;
-	hang_up(bus);
+	lose(bus);
 	return false;
 }
 
-// Stubs.
+static int on_answer(
+	sd_bus_message *answer, void *data, sd_bus_error *returned_error) {
+	(void)returned_error;
+	struct request *request = data;
+	const sd_bus_error *error = sd_bus_message_get_error(answer);
+	if (error != NULL)
+		note_problem(
+			request, error->message != NULL ? error->message : error->name);
+	else if (request->read != NULL)
+		request->read(request, answer);
+	request->open--;
+	if (request->open == 0)
+		finish(request);
+	return 0;
+}
+
+static struct request *add_request(struct poop_bus *bus) {
+	struct request *request = calloc(1, sizeof(*request));
+	if (request == NULL)
+		return NULL;
+	request->bus = bus;
+	request->next = bus->requests;
+	bus->requests = request;
+	return request;
+}
+
+struct service {
+	const char *name;
+	const char *path;
+	const char *interface;
+};
+
+static const struct service bus_itself = {
+	"org.freedesktop.DBus",
+	"/org/freedesktop/DBus",
+	"org.freedesktop.DBus",
+};
+
+static const struct service systemd = {
+	"org.freedesktop.systemd1",
+	"/org/freedesktop/systemd1",
+	"org.freedesktop.systemd1.Manager",
+};
+
+// Sends a call. fill adds what goes into it.
+static void send_call(struct request *request, const struct service *service,
+	const char *method,
+	int (*fill)(sd_bus_message *call, const struct poop_announcement *what),
+	const struct poop_announcement *what) {
+	sd_bus *connection = request->bus->connection;
+	if (connection == NULL) {
+		note_problem(request, gone);
+		return;
+	}
+	sd_bus_message *call = NULL;
+	int result = sd_bus_message_new_method_call(connection, &call,
+		service->name, service->path, service->interface, method);
+	// We talk to services that run. Starting one is not for us to decide.
+	if (result >= 0)
+		result = sd_bus_message_set_auto_start(call, 0);
+	if (result >= 0)
+		result = fill(call, what);
+	if (result >= 0)
+		result = sd_bus_call_async(connection, &request->calls[request->open],
+			call, on_answer, request, ANSWER_TIMEOUT_MS * UINT64_C(1000));
+	sd_bus_message_unref(call);
+	if (result >= 0)
+		request->open++;
+	else
+		note_problem(request, strerror(-result));
+}
+
+static int fill_unit_name(
+	sd_bus_message *call, const struct poop_announcement *what) {
+	(void)what;
+	return sd_bus_message_append(call, "as", 1, "graphical-session.target");
+}
+
+static void read_unit_state(struct request *request, sd_bus_message *answer) {
+	const char *state = NULL; // the fourth of ten values
+	if (sd_bus_message_enter_container(answer, 'a', "(ssssssouso)") <= 0 ||
+		sd_bus_message_enter_container(answer, 'r', "ssssssouso") <= 0 ||
+		sd_bus_message_read(answer, "ssss", NULL, NULL, NULL, &state) <= 0)
+		return;
+	request->graphical_session_active = strcmp(state, "active") == 0 ||
+		strcmp(state, "activating") == 0 || strcmp(state, "reloading") == 0;
+}
+
+static void finish_search(const struct request *request) {
+	bool present = request->problem[0] == '\0';
+	request->bus->has_systemd = present;
+	request->found(
+		request->data, present, present && request->graphical_session_active);
+}
+
 void poop_bus_find_systemd(
 	struct poop_bus *bus, poop_bus_found_systemd found, void *data) {
-	(void)bus;
-	found(data, false, false);
+	struct request *request = add_request(bus);
+	if (request == NULL) {
+		found(data, false, false);
+		return;
+	}
+	request->read = read_unit_state;
+	request->finish = finish_search;
+	request->found = found;
+	request->data = data;
+	send_call(request, &systemd, "ListUnitsByNames", fill_unit_name, NULL);
+	if (request->open == 0)
+		finish(request);
+}
+
+static int fill_dictionary(
+	sd_bus_message *call, const struct poop_announcement *what) {
+	int result = sd_bus_message_open_container(call, 'a', "{ss}");
+	for (size_t i = 0; i < what->set_count && result >= 0; i++)
+		result = sd_bus_message_append(
+			call, "{ss}", what->set[i].name, what->set[i].value);
+	return result < 0 ? result : sd_bus_message_close_container(call);
+}
+
+static int append_assignment(
+	sd_bus_message *call, const struct poop_assignment *assignment) {
+	size_t name = strlen(assignment->name);
+	size_t value = strlen(assignment->value);
+	char *text = NULL;
+	int result =
+		sd_bus_message_append_string_space(call, name + 1 + value, &text);
+	if (result < 0)
+		return result;
+	memcpy(text, assignment->name, name);
+	text[name] = '=';
+	memcpy(text + name + 1, assignment->value, value);
+	return 0;
+}
+
+static int fill_unset_and_set(
+	sd_bus_message *call, const struct poop_announcement *what) {
+	int result = sd_bus_message_open_container(call, 'a', "s");
+	for (size_t i = 0; i < what->unset_count && result >= 0; i++)
+		result = sd_bus_message_append(call, "s", what->unset[i]);
+	if (result >= 0)
+		result = sd_bus_message_close_container(call);
+	if (result >= 0)
+		result = sd_bus_message_open_container(call, 'a', "s");
+	for (size_t i = 0; i < what->set_count && result >= 0; i++)
+		result = append_assignment(call, &what->set[i]);
+	return result < 0 ? result : sd_bus_message_close_container(call);
+}
+
+static int fill_names(
+	sd_bus_message *call, const struct poop_announcement *what) {
+	int result = sd_bus_message_open_container(call, 'a', "s");
+	for (size_t i = 0; i < what->set_count && result >= 0; i++)
+		result = sd_bus_message_append(call, "s", what->set[i].name);
+	return result < 0 ? result : sd_bus_message_close_container(call);
+}
+
+static void finish_change(const struct request *request) {
+	request->done(
+		request->data, request->problem[0] != '\0' ? request->problem : NULL);
+}
+
+static struct request *add_change(
+	struct poop_bus *bus, poop_bus_done done, void *data) {
+	struct request *request = add_request(bus);
+	if (request == NULL) {
+		done(data, poop_error_string(POOP_ERR_MEMORY));
+		return NULL;
+	}
+	request->finish = finish_change;
+	request->done = done;
+	request->data = data;
+	return request;
 }
 
 void poop_bus_announce(struct poop_bus *bus,
 	const struct poop_announcement *what, poop_bus_done done, void *data) {
-	(void)bus;
-	(void)what;
-	done(data, "not yet");
+	struct request *request = add_change(bus, done, data);
+	if (request == NULL)
+		return;
+	send_call(request, &bus_itself, "UpdateActivationEnvironment",
+		fill_dictionary, what);
+	if (bus->has_systemd)
+		send_call(request, &systemd, "UnsetAndSetEnvironment",
+			fill_unset_and_set, what);
+	if (request->open == 0)
+		finish(request);
 }
 
 void poop_bus_withdraw(struct poop_bus *bus,
 	const struct poop_announcement *what, poop_bus_done done, void *data) {
-	(void)bus;
-	(void)what;
-	done(data, "not yet");
+	struct request *request = add_change(bus, done, data);
+	if (request == NULL)
+		return;
+	if (bus->has_systemd)
+		send_call(request, &systemd, "UnsetEnvironment", fill_names, what);
+	if (request->open == 0)
+		finish(request);
 }
