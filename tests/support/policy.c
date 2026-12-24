@@ -1,10 +1,13 @@
 #include "policy.h"
 
+#include "poop_test.h"
+
 #include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -39,4 +42,11 @@ bool poop_realtime_allowed(void) {
 	int status = 0;
 	return child > 0 && waitpid(child, &status, 0) == child &&
 		WIFEXITED(status) && WEXITSTATUS(status) == 1;
+}
+
+void poop_realtime_forbid(bool forbid) {
+	struct rlimit limit;
+	assert_int_equal(getrlimit(RLIMIT_RTPRIO, &limit), 0);
+	limit.rlim_cur = forbid ? 0 : limit.rlim_max;
+	assert_int_equal(setrlimit(RLIMIT_RTPRIO, &limit), 0);
 }

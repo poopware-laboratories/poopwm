@@ -37,7 +37,7 @@ static void note_ready(void) {
 	FILE *log = path != NULL ? fopen(path, "a") : NULL;
 	if (log == NULL)
 		return;
-	(void)fputs("ready\n", log);
+	(void)fprintf(log, "ready %ld\n", (long)getpid());
 	(void)fclose(log);
 }
 
@@ -48,11 +48,12 @@ static int descriptor(int argc, char *argv[], const char *option) {
 	return -1;
 }
 
-static void announce(int argc, char *argv[]) {
+static void announce(int argc, char *argv[], bool wants_priority) {
 	note_ready();
 	int fd = descriptor(argc, argv, "--ready-fd");
 	if (fd >= 0)
-		(void)dprintf(fd, "X=1\n\n");
+		(void)dprintf(
+			fd, "X=1\n%s\n", wants_priority ? "PRIORITY=normal\n" : "");
 }
 
 // Until a signal comes, or the session is gone, as in poopwm.
@@ -88,7 +89,8 @@ int main(int argc, char *argv[]) {
 		stay(argc, argv);
 	if (strcmp(action, "slow") == 0)
 		poll(NULL, 0, 300);
-	announce(argc, argv);
+	bool wants_priority = strcmp(action, "ask for priority") == 0;
+	announce(argc, argv, wants_priority);
 	if (strcmp(action, "late crash") == 0) {
 		poll(NULL, 0, 200);
 		(void)raise(SIGKILL);
@@ -97,7 +99,8 @@ int main(int argc, char *argv[]) {
 		(void)signal(SIGTERM, SIG_IGN);
 		stay(argc, argv);
 	}
-	if (strcmp(action, "run") == 0 || strcmp(action, "slow") == 0)
+	if (strcmp(action, "run") == 0 || strcmp(action, "slow") == 0 ||
+		wants_priority)
 		stay(argc, argv);
 	return EXIT_SUCCESS; // logout
 }

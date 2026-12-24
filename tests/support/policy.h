@@ -12,4 +12,8 @@ int poop_kernel_policy(pid_t pid);
 // Whether this user may use realtime scheduling at all.
 bool poop_realtime_allowed(void);
 
+// Takes the right to realtime scheduling from the programs that we start, or
+// gives it back. It has no effect on root and others with CAP_SYS_NICE.
+void poop_realtime_forbid(bool forbid);
+
 #endif

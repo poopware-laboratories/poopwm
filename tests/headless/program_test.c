@@ -109,6 +109,34 @@ POOP_TEST(program, normal, is_realtime_if_allowed_but_not_in_safe_mode) {
 		policy_with(none), poop_realtime_allowed() ? SCHED_RR : SCHED_OTHER);
 }
 
+// Whether poopwm asks its session for priority, with this argument or NULL.
+static bool asks_for_priority(const char *argument) {
+	int ready[2];
+	assert_int_equal(pipe(ready), 0);
+	char number[16];
+	(void)snprintf(number, sizeof(number), "%d", ready[1]);
+	const char *const arguments[] = {"--ready-fd", number, argument, NULL};
+	struct poop_process program = spawn_with(arguments, none);
+	close(ready[1]);
+	char text[256];
+	poop_read_text(ready[0], text, sizeof(text), false);
+	close(ready[0]);
+	assert_int_equal(kill(program.pid, SIGTERM), 0);
+	assert_int_equal(poop_process_finish(&program), 0);
+	assert_int_equal(strncmp(text, "WAYLAND_DISPLAY=", 16), 0);
+	return strstr(text, "\nPRIORITY=normal\n") != NULL;
+}
+
+POOP_TEST(program, edge, asks_for_priority_if_realtime_is_forbidden) {
+	poop_realtime_forbid(true);
+	bool allowed = poop_realtime_allowed(); // as root
+	bool asks = asks_for_priority(NULL);
+	bool asks_in_safe_mode = asks_for_priority("--safe");
+	poop_realtime_forbid(false);
+	assert_int_equal(asks, !allowed);
+	assert_false(asks_in_safe_mode);
+}
+
 static void expect_version(const char *const *without) {
 	static const char *const arguments[] = {"--version", NULL};
 	struct poop_process program = spawn_with(arguments, without);
@@ -227,7 +255,11 @@ POOP_TEST(program_handover, edge, announcement_ends_with_an_empty_line) {
 	struct handover handover = hand_over("handover-2", true);
 	char text[128];
 	poop_read_text(handover.ready, text, sizeof(text), false);
-	assert_string_equal(text, "WAYLAND_DISPLAY=handover-2\n\n");
+	const char *start = "WAYLAND_DISPLAY=handover-2\n";
+	assert_int_equal(strncmp(text, start, strlen(start)), 0);
+	const char *end = strstr(text, "\n\n");
+	assert_non_null(end);
+	assert_int_equal(end[2], '\0');
 	end_handover(&handover);
 }
 
@@ -299,6 +331,7 @@ int main(void) {
 		POOP_CASE(program, failure, refuses_and_says_why),
 		POOP_CASE(program, failure, refusing_a_bare_tty_has_its_own_status),
 		POOP_CASE(program, normal, is_realtime_if_allowed_but_not_in_safe_mode),
+		POOP_CASE(program, edge, asks_for_priority_if_realtime_is_forbidden),
 		POOP_CASE(program_options, normal, prints_its_version),
 		POOP_CASE(program_options, normal, version_is_semantic),
 		POOP_CASE(program_options, edge, version_needs_no_session),

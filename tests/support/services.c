@@ -49,6 +49,17 @@ int poop_services_count(const char *start) {
 	return count;
 }
 
+void poop_services_read(const char *start, char *line, size_t size) {
+	FILE *log = fopen(poop_require_env("SERVICES_LOG"), "r");
+	assert_non_null(log);
+	bool found = false;
+	while (!found && fgets(line, (int)size, log) != NULL)
+		found = strncmp(line, start, strlen(start)) == 0;
+	(void)fclose(log);
+	if (!found)
+		fail_msg("nobody noted \"%s\"", start);
+}
+
 bool poop_services_wait_for(const char *start, int count) {
 	for (int waited = 0; waited < TIMEOUT_MS; waited += 5) {
 		if (poop_services_count(start) >= count)

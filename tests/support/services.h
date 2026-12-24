@@ -6,8 +6,10 @@
 #include "process.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 
 #define POOP_SYSTEMD "org.freedesktop.systemd1"
+#define POOP_RTKIT "org.freedesktop.RealtimeKit1"
 
 // Starts one that takes this name on the session bus, and forgets the calls
 // that earlier ones noted.
@@ -16,6 +18,9 @@ void poop_services_stop(const struct poop_process *services);
 
 // How many of the noted lines start with this.
 int poop_services_count(const char *start);
+
+// Copies the first noted line that starts with this. Fails if there is none.
+void poop_services_read(const char *start, char *line, size_t size);
 
 // Whether that many come within a few seconds.
 bool poop_services_wait_for(const char *start, int count);
