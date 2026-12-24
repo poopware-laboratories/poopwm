@@ -8,3 +8,14 @@ core_dep = declare_dependency(
 	),
 	include_directories: poopwm_inc,
 )
+
+# Everything that touches Wayland or wlroots.
+platform_dep = declare_dependency(
+	link_with: static_library(
+		'poopwm-platform',
+		'platform/server.c',
+		include_directories: poopwm_inc,
+		dependencies: [core_dep, wlroots_dep],
+	),
+	dependencies: [core_dep, wlroots_dep],
+)

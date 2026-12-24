@@ -33,3 +33,32 @@ foreach name : ['error', 'host']
 		protocol: 'tap',
 	)
 endforeach
+
+# Fault injection: calls to these functions go to __wrap_ versions in the test.
+server_faults = [
+	'calloc',
+	'wl_display_create',
+	'wl_event_loop_add_signal',
+	'wlr_backend_autocreate',
+	'wlr_renderer_autocreate',
+	'wlr_allocator_autocreate',
+	'wlr_scene_create',
+	'wlr_backend_start',
+]
+server_fault_args = []
+foreach name : server_faults
+	server_fault_args += '-Wl,--wrap=' + name
+endforeach
+
+test(
+	'server',
+	executable(
+		'server_test',
+		'headless/server_test.c',
+		include_directories: test_support_inc,
+		dependencies: [platform_dep, mimalloc_dep, cmocka_dep],
+		link_args: server_fault_args,
+	),
+	env: test_env,
+	protocol: 'tap',
+)
