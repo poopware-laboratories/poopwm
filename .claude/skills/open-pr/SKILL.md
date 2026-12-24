@@ -26,11 +26,13 @@ Every pull request starts as a draft and becomes ready when all of its work is d
 5. Tick the box in `TODO.md`, if the task has one. Fill in the template. Under "Not
    verified", be honest: real displays and GPU rendering are usually not tested.
 6. Push, and wait for CI. If it fails, fix the cause and push again.
-7. Run `gh pr ready` without asking. If something from the list is missing, it stays a
-   draft: finish it, or tell the user what blocks it.
+7. Run `gh pr ready` and `gh pr merge --auto --merge` without asking. Check that both
+   worked: `gh pr view --json isDraft,autoMergeRequest`. Right after the first, the
+   second can fail; then run it again.
 
-Then stop. **Don't merge, and don't enable auto-merge**, unless the user told you to.
-No approval is required, so auto-merge is a merge.
+**Nobody has to approve, so ready means merged as soon as CI passes.** If something from
+the list is missing, it stays a draft: finish it, or tell the user what blocks it. Do
+this only for your own pull requests, and never merge past a failing check.
 
 If GitHub says the branch is out of date, merge `main` into it. The rebase option
 creates unsigned commits, which `main` rejects. Resolve conflicts in the merge commit
