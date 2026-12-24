@@ -1,5 +1,14 @@
 test_support_inc = include_directories('support')
 
+# Profiles describe poopwm, not its tests. Every test has a main of its own,
+# which would clash with the one in the profile.
+test_c_args = []
+if get_option('b_pgo') == 'generate'
+	test_c_args += '-fno-profile-generate'
+elif get_option('b_pgo') == 'use'
+	test_c_args += '-fno-profile-use'
+endif
+
 # No GPU and no real display: tests must run anywhere, including CI.
 test_env = environment({
 	'WLR_BACKENDS': 'headless',
@@ -12,6 +21,7 @@ if get_option('mimalloc')
 		executable(
 			'allocator_test',
 			'unit/allocator_test.c',
+			c_args: test_c_args,
 			include_directories: test_support_inc,
 			dependencies: [wlroots_dep, mimalloc_dep, cmocka_dep],
 		),
@@ -26,6 +36,7 @@ foreach name : ['error', 'host']
 		executable(
 			name + '_test',
 			'unit/' + name + '_test.c',
+			c_args: test_c_args,
 			include_directories: test_support_inc,
 			dependencies: [core_dep, mimalloc_dep, cmocka_dep],
 		),
@@ -55,6 +66,7 @@ test(
 	executable(
 		'server_test',
 		'headless/server_test.c',
+		c_args: test_c_args,
 		include_directories: test_support_inc,
 		dependencies: [platform_dep, mimalloc_dep, cmocka_dep],
 		link_args: server_fault_args,
@@ -72,6 +84,7 @@ test(
 	executable(
 		'program_test',
 		'headless/program_test.c',
+		c_args: test_c_args,
 		include_directories: test_support_inc,
 		dependencies: [core_dep, cmocka_dep],
 	),
