@@ -97,11 +97,16 @@ LLVM style, enforced by `tools/dev lint`, with these points settled for us:
 - Sign every commit and tag. Never use `--no-gpg-sign` or `--no-verify`.
 - Update a branch by merging `main` into it. Resolve conflicts in the merge commit,
   and change nothing else there.
-- For a task in [TODO.md](TODO.md), open a draft pull request with the first commit, so
-  that nobody does it twice. Tick its box in the same pull request.
-- Open pull requests, but never merge one or enable auto-merge unless told to.
+- Open every pull request as a draft, with the first commit. That claims the work, so
+  that nobody does it twice. Do the rest in the same pull request, and tick the box in
+  [TODO.md](TODO.md) if it has one.
+- Once everything in it is done, as defined below, run `gh pr ready` and then
+  `gh pr merge --auto --merge`. Don't ask first, and don't do it earlier: nobody has to
+  approve it, so GitHub merges it as soon as CI passes.
+- That is only for your own pull requests. Leave those of others to the maintainer, and
+  never merge past a failing check.
 
 ## Done means
 
-`tools/dev check` passes, the docs match the change, and the pull request says
-what was verified and what was not.
+`tools/dev check` passes, the docs match the change, nothing the pull request promises
+is missing, and it says what was verified and what was not.

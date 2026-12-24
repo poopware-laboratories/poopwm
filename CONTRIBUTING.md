@@ -48,6 +48,9 @@ Looking for something to do? [TODO.md](TODO.md) lists open tasks, and how to cla
 
 ## Open a pull request
 
+- Open it as a draft as soon as you have a first commit, so that others see what you are
+  working on. CI may fail until you are done.
+- When everything in it is done and `tools/dev check` passes, mark it ready for review.
 - Titles follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/),
   such as `feat(core): add tiling layouts`. The title becomes the merge commit.
 - CI runs the same checks as `tools/dev check`, one job for each.
