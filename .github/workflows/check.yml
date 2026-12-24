@@ -14,6 +14,10 @@ concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+defaults:
+  run:
+    shell: bash # with pipefail, unlike the default in a container
+
 jobs:
   # The same steps as "tools/dev check", one job each. CI is set here, so builds
   # target any x86-64 CPU instead of the runner's.
@@ -53,17 +57,40 @@ jobs:
         run: pacman -S --noconfirm --needed - < tools/arch-packages.txt
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # Saves a clone per job, and keeps CI working when freedesktop.org is down.
+      - name: Cache wlroots and mimalloc
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            subprojects/wlroots
+            subprojects/mimalloc
+          key: subprojects-${{ hashFiles('subprojects/*.wrap') }}
       # After a merge, main has nothing left to replay: the pull request did it.
       - name: Run tools/dev
         if: matrix.name != 'tdd' || github.event_name == 'pull_request'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-        run: tools/dev ${{ matrix.command }}
+          PYTHONUNBUFFERED: 1
+        run: tools/dev ${{ matrix.command }} 2>&1 | tee "$RUNNER_TEMP/output"
+      - name: Show what needs a reviewer
+        if: always() && matrix.name == 'tdd' && github.event_name == 'pull_request'
+        run: |
+          test -f "$RUNNER_TEMP/output" || exit 0
+          { echo '```'; cat "$RUNNER_TEMP/output"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the logs of a failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs of ${{ matrix.name }}
+          path: build/*/meson-logs/
+          if-no-files-found: ignore
+          retention-days: 7
 
   # The one check that the ruleset for main requires.
   check:
     needs: run
     if: always()
+    permissions: {}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
