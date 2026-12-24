@@ -101,6 +101,51 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # GitHub's actions don't run inside Alpine containers on ARM64, so they run on the
+  # host here, and only the tests run in the container.
+  arm64:
+    name: test on ARM64 with ${{ matrix.libc }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Arch has no official image for ARM64.
+          - { libc: glibc, image: "fedora:rawhide", packages: fedora, install: dnf install -y }
+          - { libc: musl, image: "alpine:edge", packages: alpine, install: apk add --no-cache }
+    runs-on: ubuntu-26.04-arm # there is no "latest" label for ARM64
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Cache wlroots and mimalloc
+        uses: actions/cache@v6.1.0
+        with:
+          path: |
+            subprojects/wlroots
+            subprojects/mimalloc
+          key: subprojects-${{ hashFiles('subprojects/*.wrap') }}
+      - name: Run tools/dev
+        env:
+          IMAGE: ${{ matrix.image }}
+          INSTALL: ${{ matrix.install }}
+          PACKAGES: tools/${{ matrix.packages }}-packages.txt
+        run: |
+          docker run --rm --env CI --env INSTALL --env PACKAGES --env PYTHONUNBUFFERED=1 \
+            --volume "$PWD:/src" --workdir /src "$IMAGE" sh -ec '
+              $INSTALL $(cat "$PACKAGES")
+              git config --global --add safe.directory "*"
+              tools/dev test'
+      - name: Keep the logs of a failure
+        if: failure()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: logs of ARM64 with ${{ matrix.libc }}
+          path: build/*/meson-logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The runner itself only runs the commits in actions.lock. This also catches
   # tags that were moved upstream.
   lockfile:
@@ -114,7 +159,7 @@ jobs:
 
   # The one check that the ruleset for main requires.
   check:
-    needs: [run, lockfile]
+    needs: [run, arm64, lockfile]
     if: always()
     permissions: {}
     runs-on: ubuntu-latest
@@ -123,4 +168,4 @@ jobs:
       - name: Require every job to have passed
         env:
           RESULTS: ${{ join(needs.*.result) }}
-        run: test "$RESULTS" = success,success
+        run: test "$RESULTS" = success,success,success

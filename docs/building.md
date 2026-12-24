@@ -60,8 +60,11 @@ Clang's own runtime libraries, which profiling and the sanitizers link in.
 ## CI
 
 Each check runs in a rolling Arch Linux container (glibc), and the tests also run
-on Alpine Linux edge (musl). The container images are not pinned, so that we notice
+on Alpine Linux edge (musl). On ARM64 the tests run on Fedora Rawhide (glibc) and
+Alpine Linux edge (musl). The container images are not pinned, so that we notice
 early when a new library or compiler breaks something.
+
+`tools/{arch,fedora,alpine}-packages.txt` list what each of them needs.
 
 Actions are pinned in `.github/workflows/actions.lock`. After changing a `uses:`
 line, update it with GitHub's extension and commit the result:
