@@ -19,3 +19,10 @@ platform_dep = declare_dependency(
 	),
 	dependencies: [core_dep, wlroots_dep],
 )
+
+poopwm_exe = executable(
+	'poopwm',
+	'main.c',
+	dependencies: [platform_dep, mimalloc_dep],
+	install: true,
+)

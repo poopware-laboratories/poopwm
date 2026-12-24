@@ -62,3 +62,20 @@ test(
 	env: test_env,
 	protocol: 'tap',
 )
+
+# Black-box tests. tools/dev release runs them against the optimized binary by
+# overriding POOPWM_BINARY, so they must not depend on anything else.
+program_env = test_env
+program_env.set('POOPWM_BINARY', poopwm_exe.full_path())
+test(
+	'program',
+	executable(
+		'program_test',
+		'headless/program_test.c',
+		include_directories: test_support_inc,
+		dependencies: [core_dep, cmocka_dep],
+	),
+	env: program_env,
+	depends: poopwm_exe,
+	protocol: 'tap',
+)
