@@ -1,1 +1,33 @@
-# poopwm
+# PoopWM
+
+A Wayland compositor in strict C11, built on the development branch of
+[wlroots](https://gitlab.freedesktop.org/wlroots/wlroots).
+
+**Status: not usable yet.** It starts, accepts Wayland clients and shuts down
+cleanly. It does not show windows or handle input.
+
+## Try it
+
+You need the packages listed in [CONTRIBUTING.md](CONTRIBUTING.md#set-up).
+
+```sh
+tools/dev build
+WLR_BACKENDS=headless build/debug/src/poopwm
+```
+
+It prints the socket name for clients and runs until Ctrl+C. Without
+`WLR_BACKENDS` it connects to your current Wayland or X11 session. It refuses to
+start on a bare TTY, because without input handling you could not get out.
+
+## Documentation
+
+- [Contributing](CONTRIBUTING.md): set-up, workflow and pull requests
+- [Architecture](docs/architecture.md), [building](docs/building.md) and
+  [testing](docs/testing.md)
+- [Decisions](docs/decisions/): why things are the way they are
+- [Security](SECURITY.md) and [accessibility](ACCESSIBILITY.md)
+- [AGENTS.md](AGENTS.md): rules for AI agents, and a good summary for people
+
+## License
+
+[AGPL-3.0](LICENSE)
