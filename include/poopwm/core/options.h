@@ -13,7 +13,7 @@ struct poop_options {
 
 // Fills in out. On failure, returns false and points *bad at the argument that
 // made no sense. File descriptors 0 to 2 are refused: they are the standard
-// streams.
+// streams. The two may not be equal.
 bool poop_options_parse(
 	int argc, char *const argv[], struct poop_options *out, const char **bad);
 

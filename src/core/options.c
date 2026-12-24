@@ -24,6 +24,7 @@ static bool parse_fd(const char *text, int *fd) {
 bool poop_options_parse(
 	int argc, char *const argv[], struct poop_options *out, const char **bad) {
 	*out = (struct poop_options){.socket_fd = -1, .ready_fd = -1};
+	const char *last_fd = NULL;
 	for (int i = 1; i < argc; i++) {
 		*bad = argv[i];
 		int *fd = NULL;
@@ -44,7 +45,10 @@ bool poop_options_parse(
 		*bad = argv[i];
 		if (!parse_fd(argv[i], fd))
 			return false;
+		last_fd = argv[i];
 	}
-	*bad = NULL;
-	return true;
+	// One descriptor cannot do both jobs: whichever ends first would close it.
+	bool same = out->socket_fd >= 0 && out->socket_fd == out->ready_fd;
+	*bad = same ? last_fd : NULL;
+	return !same;
 }

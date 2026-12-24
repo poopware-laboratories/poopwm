@@ -12,9 +12,9 @@ struct poop_server;
 enum poop_error poop_server_create(struct poop_server **out);
 
 // Starts the backend and serves clients on socket_fd, or on a new socket if it
-// is -1. socket_fd must be bound to a path, which stays when the server is
-// destroyed. The server owns the descriptor from here on, even on error. On
-// error, destroy the server.
+// is -1. socket_fd must be bound to a path in XDG_RUNTIME_DIR, where clients
+// look for it. The path stays when the server is destroyed. The server owns the
+// descriptor from here on, even on error. On error, destroy the server.
 enum poop_error poop_server_start(struct poop_server *server, int socket_fd);
 
 // The name for WAYLAND_DISPLAY, or NULL before a successful start.

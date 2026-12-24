@@ -9,7 +9,9 @@
 
 #include <wlr/util/log.h>
 
+#include <fcntl.h>
 #include <signal.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -41,6 +43,16 @@ static enum poop_error serve(
 	return poop_server_run(*server) != 0 ? POOP_OK : POOP_ERR_BACKEND_LOST;
 }
 
+// Whether the caller really passed fd to us. If not, the number would soon
+// belong to a file that wlroots opens. Also keeps fd from programs that we
+// start.
+static bool claim(int fd) {
+	if (fd < 0 || fcntl(fd, F_SETFD, FD_CLOEXEC) == 0)
+		return true;
+	(void)fprintf(stderr, "poopwm: file descriptor %d is not open\n", fd);
+	return false;
+}
+
 int main(int argc, char *argv[]) {
 	struct poop_options options;
 	const char *bad = NULL;
@@ -52,6 +64,8 @@ int main(int argc, char *argv[]) {
 		printf("poopwm %s\n", POOP_VERSION_FULL);
 		return EXIT_SUCCESS;
 	}
+	if (!claim(options.socket_fd) || !claim(options.ready_fd))
+		return EXIT_BAD_ARGUMENTS;
 
 	const struct poop_host_env env = {
 		.wayland_display = getenv("WAYLAND_DISPLAY"),
