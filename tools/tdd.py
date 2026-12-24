@@ -78,7 +78,11 @@ def behavior_of(test):
 
 
 def _git(repo, *args, check=True):
-    env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+    }
     done = subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True, text=True)
     if check and done.returncode != 0:
         raise RuntimeError(f"git {' '.join(args)}: {done.stderr.strip()}")
@@ -105,7 +109,9 @@ def _check_merge(repo, base, parents, sha):
     """
     if len(parents) != 2 or not _is_ancestor(repo, parents[1], base):
         return ["merge of something other than the base branch"], []
-    automatic, *rest = _fields(repo, "merge-tree", "--write-tree", "--name-only", "-z", *parents, check=False)
+    automatic, *rest = _fields(
+        repo, "merge-tree", "--write-tree", "--name-only", "-z", *parents, check=False
+    )
     conflicts = rest[: rest.index("")] if "" in rest else []
     changed = _fields(repo, "diff-tree", "-r", "--name-only", "--no-renames", "-z", automatic, sha)
     extra = sorted(set(filter(None, changed)) - set(conflicts))
@@ -150,9 +156,11 @@ def check_history(repo, base, run):
     """
     commits = _lines(repo, "rev-list", "--reverse", "--first-parent", f"{base}..HEAD")
     if _git(repo, "cat-file", "-e", f"{base}:{VERIFIER}", check=False).returncode != 0:
-        added = _lines(repo, "log", "--reverse", "--diff-filter=A", "--format=%H", "HEAD", "--", VERIFIER)
+        added = _lines(
+            repo, "log", "--reverse", "--diff-filter=A", "--format=%H", "HEAD", "--", VERIFIER
+        )
         skipped = [sha for sha in commits if added and _is_ancestor(repo, sha, added[0])]
-        commits = commits[len(skipped):]
+        commits = commits[len(skipped) :]
         if skipped:
             print(f"skipping {len(skipped)} commit(s) made before the verifier existed")
     if not commits:
@@ -200,7 +208,9 @@ def _replay(repo, base, run, tree, commits):
 
         found = []
         new, removed = tests - before, before - tests
-        fields = _fields(repo, "diff-tree", "--no-commit-id", "--name-status", "-r", "--no-renames", "-z", sha)
+        fields = _fields(
+            repo, "diff-tree", "--no-commit-id", "--name-status", "-r", "--no-renames", "-z", sha
+        )
         changes = dict(zip(fields[1::2], fields[0::2]))  # path: status
 
         kind = messages.kind_of(subject)
@@ -211,11 +221,16 @@ def _replay(repo, base, run, tree, commits):
             forbidden = SOURCES
         for path in changes:
             if path.startswith(forbidden):
-                found.append(f"a {kind}: commit must not change {path}" + (" without new tests" if kind == "test" else ""))
+                found.append(
+                    f"a {kind}: commit must not change {path}"
+                    + (" without new tests" if kind == "test" else "")
+                )
 
         allowed = set(re.findall(r"^Removes-Behavior: *(\S+)", body, re.MULTILINE))
         for behavior in sorted({behavior_of(test) for test in removed} - allowed):
-            found.append(f"removes tests of {behavior} without a 'Removes-Behavior: {behavior}' trailer")
+            found.append(
+                f"removes tests of {behavior} without a 'Removes-Behavior: {behavior}' trailer"
+            )
 
         if red and kind not in ("feat", "fix"):
             problems.append(f"{red}: not followed by a feat: or fix: commit")

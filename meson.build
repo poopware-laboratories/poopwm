@@ -14,10 +14,14 @@ project(
 
 cc = meson.get_compiler('c')
 if cc.get_id() != 'clang'
-	error('PoopWM only builds with Clang, found ' + cc.get_id() + '. Use tools/dev, or set CC=clang.')
+	error(
+		'PoopWM only builds with Clang, found ' + cc.get_id() + '. Use tools/dev, or set CC=clang.',
+	)
 endif
 if cc.get_linker_id() != 'ld.lld'
-	error('PoopWM only links with LLD, found ' + cc.get_linker_id() + '. Use tools/dev, or set CC_LD=lld.')
+	error(
+		'PoopWM only links with LLD, found ' + cc.get_linker_id() + '. Use tools/dev, or set CC_LD=lld.',
+	)
 endif
 
 add_project_arguments(

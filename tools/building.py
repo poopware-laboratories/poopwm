@@ -39,7 +39,9 @@ def build_env(**extra):
 def run(*args, env=None, quiet=False):
     """Runs a command. With quiet, its output appears only if it fails."""
     args = [str(a) for a in args]
-    capture = {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True} if quiet else {}
+    capture = (
+        {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT, "text": True} if quiet else {}
+    )
     done = subprocess.run(args, env=env or build_env(), cwd=ROOT, **capture)
     if done.returncode != 0:
         output = "\n".join((done.stdout or "").splitlines()[-40:])
@@ -71,7 +73,9 @@ def sync_subprojects(source):
         relative = overlay.relative_to(overlays)
         target = source / "subprojects" / relative
         checkout = source / "subprojects" / relative.parts[0]
-        if checkout.is_dir() and not (target.exists() and filecmp.cmp(overlay, target, shallow=False)):
+        if checkout.is_dir() and not (
+            target.exists() and filecmp.cmp(overlay, target, shallow=False)
+        ):
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(overlay, target)
 
@@ -87,7 +91,12 @@ def configure(name, options, native=None, c_args=()):
     if native is None:
         native = not os.environ.get("CI")
     sync_subprojects(ROOT)
-    return setup(ROOT / "build" / name, ROOT, [*options, c_args_option([*march(native), *c_args])], quiet=True)
+    return setup(
+        ROOT / "build" / name,
+        ROOT,
+        [*options, c_args_option([*march(native), *c_args])],
+        quiet=True,
+    )
 
 
 def sanitizer_options(names):
@@ -115,7 +124,14 @@ def compile_all(build, quiet=False):
 def run_tests(build, quiet=False, **extra_env):
     with tempfile.TemporaryDirectory(prefix="poopwm-") as runtime:
         run(
-            "meson", "test", "-C", build, "--no-rebuild", "--print-errorlogs", "--num-processes", JOBS,
+            "meson",
+            "test",
+            "-C",
+            build,
+            "--no-rebuild",
+            "--print-errorlogs",
+            "--num-processes",
+            JOBS,
             env=build_env(XDG_RUNTIME_DIR=runtime, **extra_env),
             quiet=quiet,
         )

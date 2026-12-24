@@ -135,7 +135,10 @@ class HistoryTest(unittest.TestCase):
     def test_red_commit_that_breaks_an_existing_test(self):
         self.commit(
             "test: specify b",
-            {"tests/b.c": declare("new"), "results": results("new", "fail") + "old__edge__works fail\n"},
+            {
+                "tests/b.c": declare("new"),
+                "results": results("new", "fail") + "old__edge__works fail\n",
+            },
         )
         self.green()
         self.assert_problem("old__edge__works")
@@ -297,7 +300,9 @@ class HistoryTest(unittest.TestCase):
         self.git("switch", "-q", "main")
         self.commit("docs: elsewhere", {"README.md": "theirs\n"})
         self.git("switch", "-q", "work")
-        subprocess.run(["git", "merge", "-q", "main"], cwd=self.repo, env=GIT_ENV, capture_output=True)
+        subprocess.run(
+            ["git", "merge", "-q", "main"], cwd=self.repo, env=GIT_ENV, capture_output=True
+        )
         self.commit("Merge branch 'main'", {"README.md": "ours\ntheirs\n", **resolution})
 
     def test_resolved_conflict_is_accepted_and_shown(self):
@@ -359,7 +364,12 @@ ok 4 - b__edge__x # SKIP
 """
         self.assertEqual(
             tdd.parse_tap(text),
-            {"a__normal__x": "pass", "a__edge__x": "fail", "a__failure__x": "crash", "b__edge__x": "skip"},
+            {
+                "a__normal__x": "pass",
+                "a__edge__x": "fail",
+                "a__failure__x": "crash",
+                "b__edge__x": "skip",
+            },
         )
 
     def test_empty_output(self):

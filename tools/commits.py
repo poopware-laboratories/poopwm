@@ -22,7 +22,9 @@ def message_problems(message):
     problems = []
     match = HEADER.fullmatch(header)
     if not match:
-        problems.append("the first line must look like 'type(scope): description'; the scope is optional")
+        problems.append(
+            "the first line must look like 'type(scope): description'; the scope is optional"
+        )
     elif match["type"] not in TYPES:
         problems.append(f"unknown type '{match['type']}'; use {', '.join(TYPES)}")
     if rest and rest[0]:

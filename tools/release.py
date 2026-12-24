@@ -62,7 +62,10 @@ def build(native=False):
     print("release: 3/6 building with the profile, then running all tests", flush=True)
     # BOLT needs the relocations to move functions around.
     optimized = configure(
-        "release-use", [*THIN_LTO, "-Db_pgo=use", "-Dc_link_args=-Wl,--emit-relocs"], native, HARDENING
+        "release-use",
+        [*THIN_LTO, "-Db_pgo=use", "-Dc_link_args=-Wl,--emit-relocs"],
+        native,
+        HARDENING,
     )
     # Clang looks for this name in the build directory. Ninja does not track it,
     # so a new profile needs a clean build.
@@ -75,8 +78,13 @@ def build(native=False):
     print("release: 4/6 recording the BOLT profile", flush=True)
     instrumented = OUTPUT / "poopwm-instrumented"
     run(
-        "llvm-bolt", linked, "-o", instrumented, "-instrument",
-        f"-instrumentation-file={profiles / 'bolt'}", "-instrumentation-file-append-pid",
+        "llvm-bolt",
+        linked,
+        "-o",
+        instrumented,
+        "-instrument",
+        f"-instrumentation-file={profiles / 'bolt'}",
+        "-instrumentation-file-append-pid",
         quiet=True,
     )
     exercise(optimized, instrumented)
@@ -87,8 +95,14 @@ def build(native=False):
     print("release: 5/6 optimizing the layout with BOLT", flush=True)
     final = OUTPUT / "poopwm"
     run(
-        "llvm-bolt", linked, "-o", final, f"-data={layout}",
-        "-reorder-blocks=ext-tsp", "-reorder-functions=cdsort", "-split-functions",
+        "llvm-bolt",
+        linked,
+        "-o",
+        final,
+        f"-data={layout}",
+        "-reorder-blocks=ext-tsp",
+        "-reorder-functions=cdsort",
+        "-split-functions",
         quiet=True,
     )
     instrumented.unlink()

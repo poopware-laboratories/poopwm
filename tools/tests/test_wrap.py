@@ -55,7 +55,9 @@ class IsCurrentTest(unittest.TestCase):
         env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
         identity = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"]
         command = ["git", *identity, *args]
-        return subprocess.run(command, cwd=self.checkout, env=env, check=True, capture_output=True, text=True).stdout.strip()
+        return subprocess.run(
+            command, cwd=self.checkout, env=env, check=True, capture_output=True, text=True
+        ).stdout.strip()
 
     def commit(self, message):
         self.git("commit", "-q", "--allow-empty", "-m", message)

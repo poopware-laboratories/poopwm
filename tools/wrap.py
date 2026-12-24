@@ -27,8 +27,10 @@ def revision(wrap_text):
 
 def is_current(checkout, wanted):
     """Whether a Git checkout is at the wanted commit or tag."""
+
     def resolve(name):
         command = ["git", "rev-parse", "--verify", "--quiet", f"{name}^{{commit}}"]
         return subprocess.run(command, cwd=checkout, capture_output=True, text=True).stdout.strip()
+
     head = resolve("HEAD")
     return bool(head) and head == resolve(wanted)
