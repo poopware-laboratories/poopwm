@@ -28,11 +28,11 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
   [design](docs/architecture.md#conventions)
 - [x] **Installing:** `make install` and `make uninstall`\
   [design](docs/installing.md)
-- [ ] **Message bus:** use the one that runs or start one, and tell it and systemd about
+- [x] **Message bus:** use the one that runs or start one, and tell it and systemd about
   the session\
-  C, D-Bus
-- [ ] **Priority through rtkit,** if the user's own limit forbids realtime\
-  C, D-Bus · needs the message bus · [design](docs/architecture.md#conventions)
+  [design](docs/architecture.md#the-message-bus)
+- [x] **Priority through rtkit,** if the user's own limit forbids realtime\
+  [design](docs/architecture.md#priority)
 - [ ] **Services with systemd:** start autostart apps and portals, and stop them at logout\
   C, systemd · needs the message bus
 - [ ] **Built-in services:** the same without systemd, with restarts and nothing left

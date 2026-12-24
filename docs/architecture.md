@@ -62,6 +62,13 @@ All sessions of a user share the bus and systemd. If there is another one, we le
 alone, and programs they start keep opening there. Signs of one are an inherited
 display, another Wayland socket that answers, and an active `graphical-session.target`.
 
+### Priority
+
+`poopwm` gives itself realtime priority if the user's limits allow it. If they don't, it
+adds `PRIORITY=normal` to its message on `--ready-fd`. The session then asks rtkit, over
+the system bus, for a nice level of -10. **`poopwm` doesn't ask itself,** because its main
+loop must never wait for an answer. With `--safe`, it wants neither.
+
 ## Core
 
 Plain C11 that takes values and returns values. It doesn't read the environment,
