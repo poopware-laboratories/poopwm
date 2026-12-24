@@ -35,8 +35,9 @@ POOP_TEST(error_string, edge, success_is_no_error)
 
 POOP_TEST(error_string, failure, unknown_value)
 {
-	volatile int out_of_range = 999;
-	assert_string_equal(poop_error_string((enum poop_error)out_of_range), "unknown error");
+	/* NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): the point of this test */
+	enum poop_error out_of_range = (enum poop_error)999;
+	assert_string_equal(poop_error_string(out_of_range), "unknown error");
 }
 
 int main(void)
