@@ -60,6 +60,9 @@ Keep decisions out of it: gather the facts, ask `core`, apply the answer.
 
 ## Conventions
 
+- **Threads:** everything that touches Wayland or wlroots runs on the main thread, which
+  never waits for slow work. See
+  [the decision](decisions/0006-processes-and-threads.md).
 - **Errors:** functions that can fail return `enum poop_error` and hand results
   back through an `out` parameter, which is `NULL` on error. Each error has one
   description in `src/core/error.c`.
