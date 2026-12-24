@@ -18,7 +18,14 @@ from building import ROOT, CommandFailed, build_env, compile_all, configure, run
 
 THIN_LTO = ["--buildtype=release", "-Db_lto=true", "-Db_lto_mode=thin"]
 # meson.build hardens our own code. This covers wlroots, which parses what clients send.
-HARDENING = ["-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=3", "-fstack-protector-strong"]
+# Zeroing local variables is for release builds only: elsewhere it would hide forgotten
+# assignments from the tests and MemorySanitizer.
+HARDENING = [
+    "-U_FORTIFY_SOURCE",
+    "-D_FORTIFY_SOURCE=3",
+    "-fstack-protector-strong",
+    "-ftrivial-auto-var-init=zero",
+]
 OUTPUT = ROOT / "build" / "release"
 
 

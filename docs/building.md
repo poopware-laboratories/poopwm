@@ -44,6 +44,11 @@ BOLT uses instrumentation because not every CPU can record branches. The profile
 come from the headless backend, so they say nothing about DRM or GPU rendering.
 Nobody has benchmarked the result yet.
 
+Local variables that nobody filled hold zeros instead of leftovers, in our code, wlroots
+and mimalloc. This limits the damage of a mistake that got past lint and the memory
+sanitizer. Those look for it in the other builds, where nothing is zeroed. Memory from
+`malloc` and the system's libraries are not covered.
+
 Everything is optimized with `-O3`, wlroots and mimalloc too, both when compiling and
 when linking. Debug and sanitizer builds are not optimized at all, because the
 optimizer can hide bugs.

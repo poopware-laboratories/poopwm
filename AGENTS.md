@@ -72,6 +72,9 @@ LLVM style, enforced by `tools/dev lint`, with these points settled for us:
 - Never silence a warning, skip a test or weaken an assertion to get green. If a
   clang-tidy finding is wrong, write `NOLINTNEXTLINE(check-name): reason`.
 - Names start with `poop_` or `POOP_`. Not `pw_`: that is PipeWire's.
+- Give every number and pointer a value where it is declared. Leave a struct or buffer
+  empty if the next call fills it: a needless zero hides mistakes from the memory
+  sanitizer. Release builds zero them.
 - Check every allocation. mimalloc is fast, but it does not prevent memory errors.
 - The wlroots API is unstable. Read the pinned source in `subprojects/wlroots`;
   don't rely on memory or on documentation for a release.

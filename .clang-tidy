@@ -4,6 +4,7 @@ Checks: >
   -*,
   bugprone-*,
   clang-analyzer-*,
+  cppcoreguidelines-init-variables,
   misc-include-cleaner,
   llvm-*,
   -bugprone-easily-swappable-parameters,
