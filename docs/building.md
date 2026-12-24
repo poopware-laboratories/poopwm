@@ -18,7 +18,8 @@ The target applies to wlroots and mimalloc too.
 ## Dependencies
 
 wlroots and mimalloc are downloaded at the versions pinned in `subprojects/*.wrap`
-and linked statically. Everything else comes from the system as shared libraries,
+and linked statically. The other pins are only for the
+[memory sanitizer](testing.md#sanitizers). Everything else comes from the system as shared libraries,
 so release optimization does not reach it.
 
 When a pin changes, the next `tools/dev` command updates the checkout.

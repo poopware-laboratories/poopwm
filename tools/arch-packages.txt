@@ -1,4 +1,5 @@
 actionlint
+bison
 clang
 cmocka
 compiler-rt

@@ -12,7 +12,13 @@ import wrap
 
 ROOT = Path(__file__).resolve().parent.parent
 
-TOOLCHAIN = {"CC": "clang", "CC_LD": "lld", "AR": "llvm-ar", "NM": "llvm-nm"}
+TOOLCHAIN = {
+    "CC": "clang",
+    "CC_LD": "lld",
+    "CXX": "clang++",  # only for tests of libxkbcommon
+    "AR": "llvm-ar",
+    "NM": "llvm-nm",
+}
 # Flags exported by the user's shell would make builds differ between machines.
 IGNORED_ENV = ("CFLAGS", "CPPFLAGS", "LDFLAGS")
 
@@ -20,6 +26,9 @@ DEBUG = ["--buildtype=debug"]
 SANITIZERS = ("address", "undefined", "thread", "memory")
 # What one local run covers. Only address and undefined can share a build.
 SANITIZER_GROUPS = (("address", "undefined"), ("thread",), ("memory",))
+
+# MemorySanitizer needs these built with it. All other builds use the system's copies.
+INSTRUMENTED = ("expat", "libdrm", "libxkbcommon", "pixman", "wayland")
 
 # tools/dev check runs several steps at once and splits the cores between them.
 JOBS = int(os.environ.get("POOP_JOBS") or os.cpu_count() or 1)
@@ -59,9 +68,11 @@ def sync_subprojects(source):
     """Meson leaves existing checkouts alone, so moved pins and edited packagefiles need a push."""
     for path in sorted((source / "subprojects").glob("*.wrap")):
         checkout = path.with_suffix("")
+        if not checkout.is_dir():  # or an archive, whose directory has the version in its name
+            continue
         wanted = wrap.revision(path.read_text())
         # A link leads to our own checkouts, which share_subprojects found to match.
-        if not checkout.is_dir() or checkout.is_symlink() or wrap.is_current(checkout, wanted):
+        if checkout.is_symlink() or wrap.is_current(checkout, wanted):
             continue
         print(f"{checkout.name}: moving to {wanted}", flush=True)
         run("meson", "subprojects", "update", "--sourcedir", source, checkout.name, quiet=True)
@@ -102,7 +113,14 @@ def configure(name, options, native=None, c_args=()):
 def sanitizer_options(names):
     """The sanitizers bring their own allocator, so mimalloc stays out. No optimization:
     the optimizer can delete a bug, such as an unused leaked malloc, before it is seen."""
-    return [*DEBUG, "-Db_sanitize=" + ",".join(names), "-Db_lundef=false", "-Dmimalloc=false"]
+    options = [*DEBUG, "-Db_sanitize=" + ",".join(names), "-Db_lundef=false", "-Dmimalloc=false"]
+    if "memory" in names:
+        options.append("--force-fallback-for=" + ",".join(INSTRUMENTED))
+        for library in INSTRUMENTED:
+            # Our warnings are not their concern.
+            options += [f"-D{library}:werror=false", f"-D{library}:warning_level=0"]
+        options += ["-Dwayland:dtd_validation=false", "-Dpixman:tests=disabled"]
+    return options
 
 
 def setup(build, source, options, quiet=False):
@@ -130,6 +148,8 @@ def run_tests(build, quiet=False, **extra_env):
             build,
             "--no-rebuild",
             "--print-errorlogs",
+            "--suite",
+            "poopwm",  # not the libraries' own tests
             "--num-processes",
             JOBS,
             env=build_env(XDG_RUNTIME_DIR=runtime, **extra_env),
