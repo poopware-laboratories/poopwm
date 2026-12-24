@@ -1,0 +1,105 @@
+#!/usr/bin/env python3
+"""The one entry point for developing PoopWM. Run tools/dev --help."""
+
+import argparse
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+ROOT = Path(__file__).resolve().parent.parent
+
+TOOLCHAIN = {"CC": "clang", "CC_LD": "lld", "AR": "llvm-ar", "NM": "llvm-nm"}
+# Flags exported by the user's shell would make builds differ between machines.
+IGNORED_ENV = ("CFLAGS", "CPPFLAGS", "LDFLAGS")
+
+DEBUG = ["--buildtype=debug"]
+
+
+class CommandFailed(Exception):
+    pass
+
+
+def build_env(**extra):
+    env = {k: v for k, v in os.environ.items() if k not in IGNORED_ENV}
+    env.update(TOOLCHAIN)
+    env.update(extra)
+    return env
+
+
+def run(*args, env=None):
+    args = [str(a) for a in args]
+    if subprocess.run(args, env=env or build_env(), cwd=ROOT).returncode != 0:
+        raise CommandFailed(" ".join(args))
+
+
+def march(native):
+    """CPU target. Passed through c_args so that subprojects get it too."""
+    if native:
+        return ["-march=native"]
+    return ["-march=x86-64"] if platform.machine() == "x86_64" else []
+
+
+def configure(name, options, native=None):
+    """Sets up build/<name>, wiping it only when the options changed."""
+    if native is None:
+        native = not os.environ.get("CI")
+    options = [*options, "-Dc_args=" + ",".join(march(native))]
+    build = ROOT / "build" / name
+    stamp = build / ".poop-options"
+    wanted = "\n".join(options)
+    if (build / "build.ninja").exists() and stamp.exists() and stamp.read_text() == wanted:
+        return build
+    if build.exists():
+        shutil.rmtree(build)
+    run("meson", "setup", build, ROOT, *options)
+    stamp.write_text(wanted)
+    return build
+
+
+def compile_all(build):
+    run("meson", "compile", "-C", build)
+
+
+def run_tests(build, **extra_env):
+    with tempfile.TemporaryDirectory(prefix="poopwm-") as runtime:
+        run(
+            "meson", "test", "-C", build, "--no-rebuild", "--print-errorlogs",
+            env=build_env(XDG_RUNTIME_DIR=runtime, **extra_env),
+        )
+
+
+def cmd_build(_args):
+    compile_all(configure("debug", DEBUG))
+
+
+def cmd_test(_args):
+    build = configure("debug", DEBUG)
+    compile_all(build)
+    run_tests(build)
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="tools/dev", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True, metavar="command")
+    for name, function, text in (
+        ("build", cmd_build, "build for debugging into build/debug"),
+        ("test", cmd_test, "build, then run all tests"),
+    ):
+        commands.add_parser(name, help=text, description=text).set_defaults(function=function)
+    args = parser.parse_args()
+    try:
+        args.function(args)
+    except CommandFailed as failure:
+        print(f"tools/dev {args.command}: FAILED: {failure}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
