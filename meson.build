@@ -70,4 +70,7 @@ endif
 
 cmocka_dep = dependency('cmocka', version: '>=2.0').as_system()
 
+poopwm_inc = include_directories('include')
+
+subdir('src')
 subdir('tests')

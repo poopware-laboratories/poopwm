@@ -19,3 +19,17 @@ if get_option('mimalloc')
 		protocol: 'tap',
 	)
 endif
+
+foreach name : ['error', 'host']
+	test(
+		name,
+		executable(
+			name + '_test',
+			'unit/' + name + '_test.c',
+			include_directories: test_support_inc,
+			dependencies: [core_dep, mimalloc_dep, cmocka_dep],
+		),
+		env: test_env,
+		protocol: 'tap',
+	)
+endforeach

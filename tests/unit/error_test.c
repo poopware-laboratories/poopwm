@@ -1,0 +1,50 @@
+#include "poopwm/core/error.h"
+
+#include <stddef.h>
+
+#include "poop_test.h"
+
+POOP_TEST(error_string, normal, describes_every_error)
+{
+	static const struct {
+		enum poop_error error;
+		const char *text;
+	} expected[] = {
+		{POOP_ERR_NO_HOST,
+			"refusing to start on a bare TTY: input is not supported yet; run inside a "
+			"Wayland or X11 session, or set WLR_BACKENDS"},
+		{POOP_ERR_MEMORY, "out of memory"},
+		{POOP_ERR_DISPLAY, "could not create the Wayland display"},
+		{POOP_ERR_SIGNAL, "could not install signal handlers"},
+		{POOP_ERR_BACKEND, "could not create a wlroots backend"},
+		{POOP_ERR_RENDERER, "could not create a renderer"},
+		{POOP_ERR_ALLOCATOR, "could not create a buffer allocator"},
+		{POOP_ERR_SCENE, "could not create the scene graph"},
+		{POOP_ERR_SOCKET, "could not open a Wayland socket; is XDG_RUNTIME_DIR set?"},
+		{POOP_ERR_START, "could not start the backend"},
+	};
+	for (size_t i = 0; i < sizeof(expected) / sizeof(expected[0]); i++) {
+		assert_string_equal(poop_error_string(expected[i].error), expected[i].text);
+	}
+}
+
+POOP_TEST(error_string, edge, success_is_no_error)
+{
+	assert_string_equal(poop_error_string(POOP_OK), "no error");
+}
+
+POOP_TEST(error_string, failure, unknown_value)
+{
+	volatile int out_of_range = 999;
+	assert_string_equal(poop_error_string((enum poop_error)out_of_range), "unknown error");
+}
+
+int main(void)
+{
+	const struct CMUnitTest cases[] = {
+		POOP_CASE(error_string, normal, describes_every_error),
+		POOP_CASE(error_string, edge, success_is_no_error),
+		POOP_CASE(error_string, failure, unknown_value),
+	};
+	return POOP_RUN(cases);
+}
