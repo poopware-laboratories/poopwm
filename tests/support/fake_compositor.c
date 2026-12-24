@@ -10,6 +10,11 @@
 
 enum { EXIT_NO_HOST = 3 };
 
+static const char *variable(const char *name) {
+	const char *value = getenv(name);
+	return value != NULL ? value : "(unset)";
+}
+
 static bool note(int argc, char *argv[]) {
 	const char *path = getenv("FAKE_LOG");
 	FILE *log = path != NULL ? fopen(path, "a") : NULL;
@@ -17,7 +22,10 @@ static bool note(int argc, char *argv[]) {
 		return false;
 	for (int i = 0; i < argc; i++)
 		(void)fprintf(log, "%s ", argv[i]);
-	return fputs("\n", log) >= 0 && fclose(log) == 0;
+	(void)fprintf(log, "WAYLAND_DISPLAY=%s ", variable("WAYLAND_DISPLAY"));
+	(void)fprintf(
+		log, "XDG_CURRENT_DESKTOP=%s\n", variable("XDG_CURRENT_DESKTOP"));
+	return fclose(log) == 0;
 }
 
 static void announce(int argc, char *argv[]) {
@@ -57,5 +65,7 @@ int main(int argc, char *argv[]) {
 		for (;;)
 			pause();
 	}
+	if (strcmp(action, "run") == 0)
+		pause();
 	return EXIT_SUCCESS; // logout
 }

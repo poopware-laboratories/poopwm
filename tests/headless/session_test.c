@@ -67,6 +67,19 @@ static bool has_ended(const struct poop_process *process) {
 	return result == 0 && info.si_pid == process->pid;
 }
 
+static void expect_logged(const char *text) {
+	FILE *log = fopen(fake_log, "r");
+	if (log == NULL)
+		fail_msg("the compositor was not started");
+	char line[512] = "";
+	bool found = false;
+	while (!found && fgets(line, sizeof(line), log) != NULL)
+		found = strstr(line, text) != NULL;
+	(void)fclose(log);
+	if (!found)
+		fail_msg("\"%s\" is missing in: %s", text, line);
+}
+
 static void wait_for_starts(const struct poop_process *session, int count) {
 	for (int waited = 0; read_starts().all < count; waited += 5) {
 		if (waited >= POOP_TIMEOUT_MS || has_ended(session))
@@ -118,6 +131,11 @@ POOP_TEST(session, normal, apps_can_connect_until_logout) {
 	pid_t compositor = poop_peer_pid(address.sun_path);
 	assert_int_not_equal(compositor, session.pid);
 
+	// It is not taken for silent once --ready-timeout is over.
+	poll(NULL, 0, 1300);
+	expect_answer(&address);
+	assert_int_equal(poop_peer_pid(address.sun_path), compositor);
+
 	assert_int_equal(kill(session.pid, SIGTERM), 0);
 	assert_int_equal(poop_process_finish(&session), 0);
 	assert_int_equal(kill(compositor, 0), -1);
@@ -143,16 +161,23 @@ POOP_TEST(session, edge, socket_survives_a_crash) {
 	assert_int_not_equal(second, first);
 	assert_int_not_equal(second, session.pid);
 
-	assert_int_equal(kill(session.pid, SIGTERM), 0);
+	assert_int_equal(kill(session.pid, SIGHUP), 0); // the terminal closed
 	assert_int_equal(poop_process_finish(&session), 0);
 }
 
 POOP_TEST(session, edge, logout_ends_the_session) {
+	// As if started inside Sway, which the compositor needs to find.
+	setenv("WAYLAND_DISPLAY", "wayland-7", 1);
+	setenv("XDG_CURRENT_DESKTOP", "sway:wlroots", 1);
 	struct poop_process session = start_with_fake("logout");
+	unsetenv("WAYLAND_DISPLAY");
+	unsetenv("XDG_CURRENT_DESKTOP");
 	assert_int_equal(poop_process_finish(&session), 0);
 	struct starts starts = read_starts();
 	assert_int_equal(starts.all, 1);
 	assert_true(starts.named_poopwm);
+	expect_logged("WAYLAND_DISPLAY=wayland-7 ");
+	expect_logged("XDG_CURRENT_DESKTOP=poopwm:wlroots\n");
 }
 
 POOP_TEST(session, edge, signal_ends_the_wait_for_a_restart) {
@@ -160,7 +185,7 @@ POOP_TEST(session, edge, signal_ends_the_wait_for_a_restart) {
 	wait_for_starts(&session, 2); // the third start is a second away
 	poll(NULL, 0, 100);
 	int64_t start = now_ms();
-	assert_int_equal(kill(session.pid, SIGTERM), 0);
+	assert_int_equal(kill(session.pid, SIGINT), 0);
 	assert_int_equal(poop_process_finish(&session), 0);
 	assert_true(now_ms() - start < 500);
 	assert_int_equal(read_starts().all, 2);
@@ -171,7 +196,7 @@ POOP_TEST(session, edge, signal_ends_the_wait_for_a_restart) {
 POOP_TEST(session, edge, works_without_standard_streams) {
 	(void)unlink(fake_log);
 	setenv("FAKE_LOG", fake_log, 1);
-	setenv("FAKE_DO", "logout", 1);
+	setenv("FAKE_DO", "run", 1);
 	setenv("SHELL_BINARY", "/bin/sh", 1);
 	const char *const arguments[] = {"-c",
 		"exec \"$0\" --compositor \"$1\" <&- >&- 2>&-",
@@ -186,6 +211,8 @@ POOP_TEST(session, edge, works_without_standard_streams) {
 	struct poop_process session =
 		poop_process_start("SHELL_BINARY", arguments, none);
 	assert_int_equal(sigprocmask(SIG_SETMASK, &before, NULL), 0);
+	wait_for_starts(&session, 1);
+	assert_int_equal(kill(session.pid, SIGTERM), 0);
 	assert_int_equal(poop_process_finish(&session), 0);
 	assert_int_equal(read_starts().all, 1);
 }
