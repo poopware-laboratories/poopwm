@@ -1,0 +1,15 @@
+# DeprecatedOrUnsafeBufferHandling is off because it asks for C11 Annex K functions
+# such as snprintf_s, which glibc does not provide.
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  misc-include-cleaner,
+  llvm-*,
+  -bugprone-easily-swappable-parameters,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
+WarningsAsErrors: '*'
+HeaderFilterRegex: '/(src|include/poopwm|tests)/'
+CheckOptions:
+  # glibc declares these in private headers behind <poll.h> and <errno.h>.
+  misc-include-cleaner.IgnoreHeaders: 'sys/poll\.h;bits/.*;asm/.*;asm-generic/.*;linux/errno\.h'

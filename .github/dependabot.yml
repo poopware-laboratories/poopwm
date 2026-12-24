@@ -1,0 +1,15 @@
+version: 2
+updates:
+  # Keeps the actions in .github/workflows on the latest releases, and actions.lock too.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Malicious releases are usually found within days.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci

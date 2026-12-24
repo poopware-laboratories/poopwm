@@ -1,0 +1,75 @@
+# Testing
+
+## Writing a test
+
+```c
+#include "poopwm/core/error.h"
+
+#include "poop_test.h"
+
+POOP_TEST(error_string, edge, success_is_no_error) {
+	assert_string_equal(poop_error_string(POOP_OK), "no error");
+}
+
+int main(void) {
+	const struct CMUnitTest cases[] = {
+		POOP_CASE(error_string, edge, success_is_no_error),
+	};
+	return POOP_RUN(cases);
+}
+```
+
+`POOP_TEST` takes a behavior, a kind (`normal`, `edge` or `failure`) and a name.
+A misspelled kind, or a test missing from `main`, does not compile. The assertions
+come from [cmocka](https://cmocka.org). Add new files to `tests/meson.build`.
+
+## Red commits
+
+Every new test must fail against the stub. If one passes, it can't tell working
+code from missing code. Two ways to fix that:
+
+- Assert something the stub gets wrong, not only that nothing crashed.
+- For a yes-or-no answer, assert both outcomes in the test, so that no constant
+  can pass.
+
+Check a result before using it. A test that crashes on a stub's `NULL` is
+rejected, because a crash doesn't show what was expected.
+
+## Testing failures
+
+To make a library call fail, wrap it with the linker. `tests/meson.build` lists the
+wrapped functions, and `tests/headless/server_test.c` shows how to use them. Turn
+the fault off again before asserting.
+
+## Removing a behavior
+
+Delete its tests in a `test:` commit whose message ends with
+`Removes-Behavior: <behavior>`, then remove the code in a `refactor:` commit.
+
+## Sanitizers
+
+| Name | Finds | Covers |
+|---|---|---|
+| `address` | Overflows, use after free, leaks | Everything |
+| `undefined` | Undefined behavior | Everything |
+| `thread` | Data races | Everything |
+| `memory` | Uninitialized reads | `core` only |
+
+The memory sanitizer needs every library instrumented, and the system's Wayland
+libraries are not. PoopWM is single-threaded so far, so `thread` mostly guards
+against future mistakes. Sanitizer builds are not optimized and don't use mimalloc.
+
+## What the checks can't do
+
+`tools/dev tdd` proves that the tests of a `feat:` or `fix:` commit failed before its
+code existed. It can't judge:
+
+- whether an assertion is worth anything
+- whether a `refactor:`, `perf:` or `style:` commit really changes no behavior
+- whether an edit to an existing test weakens it
+- whether a change to `tools/`, the build files or CI weakens the checks. A pull
+  request is checked with its own copy of them
+
+It prints each file in the last three groups as `review:`. Read those in review.
+
+No test covers GPU rendering or real displays.

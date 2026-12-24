@@ -1,0 +1,4 @@
+[wrap-git]
+url = https://gitlab.freedesktop.org/wlroots/wlroots.git
+revision = fb74a500fe0b0fb1b66847f4e0da7cec9e23c536
+depth = 1

@@ -1,0 +1,240 @@
+#include "poop_test.h"
+
+#include "poopwm/core/error.h"
+
+#include <errno.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+enum { TIMEOUT_MS = 10000, MAX_ENV = 256 };
+
+#define READY "WAYLAND_DISPLAY="
+
+struct program {
+	pid_t pid;
+	int out; // read end of its stdout
+	int err; // read end of its stderr
+};
+
+// Programs not yet waited for.
+static pid_t running[8];
+
+static void replace_running(pid_t old, pid_t new) {
+	for (size_t i = 0; i < sizeof(running) / sizeof(running[0]); i++) {
+		if (running[i] == old) {
+			running[i] = new;
+			return;
+		}
+	}
+	fail_msg("too many programs at once");
+}
+
+// Like getenv, but a missing variable fails the test.
+static const char *require_env(const char *name) {
+	const char *value = getenv(name);
+	if (value == NULL)
+		fail_msg("%s is not set; run the tests with tools/dev test", name);
+	return value;
+}
+
+static bool names_variable(const char *entry, const char *name) {
+	size_t length = strlen(name);
+	return strncmp(entry, name, length) == 0 && entry[length] == '=';
+}
+
+// Starts poopwm with our environment minus the variables in without.
+static struct program spawn_program(const char *const *without) {
+	extern char **environ;
+	char *env[MAX_ENV] = {NULL};
+	size_t count = 0;
+	for (char **entry = environ; *entry != NULL; entry++) {
+		bool keep = true;
+		for (const char *const *name = without; *name != NULL; name++)
+			keep = keep && !names_variable(*entry, *name);
+		if (keep) {
+			assert_true(count < MAX_ENV - 1);
+			env[count++] = *entry;
+		}
+	}
+
+	int out[2];
+	int err[2];
+	assert_int_equal(pipe(out), 0);
+	assert_int_equal(pipe(err), 0);
+	posix_spawn_file_actions_t actions;
+	assert_int_equal(posix_spawn_file_actions_init(&actions), 0);
+	posix_spawn_file_actions_adddup2(&actions, out[1], STDOUT_FILENO);
+	posix_spawn_file_actions_adddup2(&actions, err[1], STDERR_FILENO);
+	for (int i = 0; i < 2; i++) {
+		posix_spawn_file_actions_addclose(&actions, out[i]);
+		posix_spawn_file_actions_addclose(&actions, err[i]);
+	}
+
+	struct program program = {.out = out[0], .err = err[0]};
+	const char *path = require_env("POOPWM_BINARY");
+	char *argv[] = {(char *)path, NULL};
+	assert_int_equal(
+		posix_spawn(&program.pid, path, &actions, NULL, argv, env), 0);
+	replace_running(0, program.pid);
+	posix_spawn_file_actions_destroy(&actions);
+	close(out[1]);
+	close(err[1]);
+	return program;
+}
+
+// Reads until end of file, or up to a newline if line is set.
+static void read_text(int fd, char *text, size_t size, bool line) {
+	size_t length = 0;
+	while (length < size - 1) {
+		struct pollfd ready = {.fd = fd, .events = POLLIN};
+		if (poll(&ready, 1, TIMEOUT_MS) != 1)
+			fail_msg("poopwm printed nothing for %d ms", TIMEOUT_MS);
+		if (read(fd, text + length, 1) != 1)
+			break;
+		if (line && text[length] == '\n')
+			break;
+		length++;
+	}
+	text[length] = '\0';
+}
+
+// Waits for the ready line and returns the socket name in name.
+static void wait_until_ready(
+	const struct program *program, char *name, size_t size) {
+	char text[128];
+	read_text(program->out, text, sizeof(text), true);
+	assert_int_equal(strncmp(text, READY, strlen(READY)), 0);
+	(void)snprintf(name, size, "%s", text + strlen(READY));
+	assert_true(name[0] != '\0');
+}
+
+// Waits for the program to end and returns its exit status, or -1 if killed.
+static int finish(const struct program *program) {
+	int status = 0;
+	for (int waited = 0; waitpid(program->pid, &status, WNOHANG) == 0;
+		waited += 10) {
+		if (waited >= TIMEOUT_MS) {
+			kill(program->pid, SIGKILL);
+			waitpid(program->pid, &status, 0);
+			break;
+		}
+		poll(NULL, 0, 10);
+	}
+	replace_running(program->pid, 0);
+	close(program->out);
+	close(program->err);
+	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+static struct sockaddr_un socket_address(const char *name) {
+	struct sockaddr_un address = {.sun_family = AF_UNIX};
+	int length = snprintf(address.sun_path, sizeof(address.sun_path), "%s/%s",
+		require_env("XDG_RUNTIME_DIR"), name);
+	assert_int_in_range(length, 1, sizeof(address.sun_path) - 1);
+	return address;
+}
+
+// Runs poopwm without some variables and expects it to refuse with error.
+static void expect_refusal(const char *const *without, enum poop_error error) {
+	struct program program = spawn_program(without);
+	char text[1024];
+	read_text(program.err, text, sizeof(text), false);
+	assert_int_equal(finish(&program), 1);
+
+	char expected[256];
+	(void)snprintf(
+		expected, sizeof(expected), "poopwm: %s\n", poop_error_string(error));
+	assert_non_null(strstr(text, expected));
+}
+
+static const char *const keep_all[] = {NULL};
+
+// A failed assertion skips the rest of its test, so stop what it left running.
+static void stop_leftovers(void) {
+	for (size_t i = 0; i < sizeof(running) / sizeof(running[0]); i++) {
+		if (running[i] != 0) {
+			kill(running[i], SIGKILL);
+			waitpid(running[i], NULL, 0);
+			running[i] = 0;
+		}
+	}
+}
+
+POOP_TEST(program, normal, serves_clients_until_sigterm) {
+	struct program program = spawn_program(keep_all);
+	char name[64];
+	wait_until_ready(&program, name, sizeof(name));
+
+	struct sockaddr_un address = socket_address(name);
+	int client = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (client < 0)
+		fail_msg("could not create a client socket");
+	assert_int_equal(
+		connect(client, (const struct sockaddr *)&address, sizeof(address)), 0);
+
+	assert_int_equal(kill(program.pid, SIGTERM), 0);
+	assert_int_equal(finish(&program), 0);
+	assert_int_equal(access(address.sun_path, F_OK), -1);
+	assert_int_equal(errno, ENOENT);
+	close(client);
+}
+
+POOP_TEST(program, edge, two_instances_run_side_by_side) {
+	struct program first = spawn_program(keep_all);
+	struct program second = spawn_program(keep_all);
+	char first_name[64];
+	char second_name[64];
+	wait_until_ready(&first, first_name, sizeof(first_name));
+	wait_until_ready(&second, second_name, sizeof(second_name));
+	assert_string_not_equal(first_name, second_name);
+	assert_int_equal(kill(first.pid, SIGINT), 0);
+	assert_int_equal(kill(second.pid, SIGINT), 0);
+	assert_int_equal(finish(&first), 0);
+	assert_int_equal(finish(&second), 0);
+}
+
+POOP_TEST(program, failure, refuses_and_says_why) {
+	static const char *const no_host[] = {
+		"WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY", "WLR_BACKENDS", NULL};
+	static const char *const no_runtime_dir[] = {"XDG_RUNTIME_DIR", NULL};
+	expect_refusal(no_host, POOP_ERR_NO_HOST);
+	expect_refusal(no_runtime_dir, POOP_ERR_SOCKET);
+}
+
+// Other tests run at the same time and could take a socket name we just freed,
+// so use a runtime directory of our own. Returns whether that worked.
+static bool enter_own_runtime_dir(char *path, size_t size) {
+	const char *parent = getenv("XDG_RUNTIME_DIR");
+	if (parent == NULL)
+		return false;
+	int length = snprintf(path, size, "%s/program-XXXXXX", parent);
+	return length > 0 && (size_t)length < size && mkdtemp(path) != NULL &&
+		setenv("XDG_RUNTIME_DIR", path, 1) == 0;
+}
+
+int main(void) {
+	char runtime_dir[128];
+	if (!enter_own_runtime_dir(runtime_dir, sizeof(runtime_dir))) {
+		(void)fprintf(stderr, "run the tests with tools/dev test\n");
+		return EXIT_FAILURE;
+	}
+	const struct CMUnitTest cases[] = {
+		POOP_CASE(program, normal, serves_clients_until_sigterm),
+		POOP_CASE(program, edge, two_instances_run_side_by_side),
+		POOP_CASE(program, failure, refuses_and_says_why),
+	};
+	int failed = POOP_RUN(cases);
+	stop_leftovers();
+	(void)rmdir(runtime_dir);
+	return failed;
+}

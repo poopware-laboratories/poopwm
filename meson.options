@@ -1,0 +1,6 @@
+option(
+	'mimalloc',
+	type: 'boolean',
+	value: true,
+	description: 'Replace malloc with mimalloc. Turn off for sanitizers, which need their own allocator',
+)

@@ -1,0 +1,59 @@
+# Building
+
+`tools/dev` sets the toolchain and options. Configuration fails with anything
+other than Clang and LLD. `CFLAGS`, `CPPFLAGS` and `LDFLAGS` from your shell are
+ignored, so that builds don't differ between machines.
+
+## CPU target
+
+| Build | Runs on |
+|---|---|
+| Local builds | This CPU (`-march=native`) |
+| CI, or any build with `CI` set | Any CPU of the architecture |
+| `tools/dev release` | Any CPU of the architecture |
+| `tools/dev release --native` | This CPU |
+
+The target applies to wlroots and mimalloc too.
+
+## Dependencies
+
+wlroots and mimalloc are downloaded at the versions pinned in `subprojects/*.wrap`
+and linked statically. Everything else comes from the system as shared libraries,
+so release optimization does not reach it.
+
+When a pin changes, the next `tools/dev` command updates the checkout.
+
+`tools/dev bump-wlroots` moves the wlroots pin. If its API changed, adapt our code
+in a `refactor:` commit that includes the new pin, so that each commit builds.
+
+## Release pipeline
+
+1. Build with ThinLTO and PGO instrumentation.
+2. Run the black-box tests to record a profile.
+3. Rebuild with that profile, and run all tests.
+4. Instrument the result with BOLT and record a second profile.
+5. Let BOLT rearrange the code.
+6. Run the black-box tests on the final binary, `build/release/poopwm`.
+
+BOLT uses instrumentation because not every CPU can record branches. The profiles
+come from the headless backend, so they say nothing about DRM or GPU rendering.
+Nobody has benchmarked the result yet.
+
+Identical code folding is on only in the final build. LLD cannot apply it to
+Clang's own runtime libraries, which profiling and the sanitizers link in.
+
+## CI
+
+Each check runs in a rolling Arch Linux container (glibc), and the tests also run
+on Alpine Linux edge (musl). The container images are not pinned, so that we notice
+early when a new library or compiler breaks something.
+
+Actions are pinned in `.github/workflows/actions.lock`. After changing a `uses:`
+line, update it with GitHub's extension and commit the result:
+
+```sh
+gh extension install github/gh-actions-lock
+gh actions-lock
+```
+
+Dependabot updates both by itself.

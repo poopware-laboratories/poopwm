@@ -53,3 +53,11 @@ dkms.conf
 
 # debug information files
 *.dwo
+
+# PoopWM
+/build/
+/subprojects/*/
+!/subprojects/packagefiles/
+/subprojects/.wraplock
+/.claude/settings.local.json
+__pycache__/
