@@ -40,6 +40,7 @@ JOBS = int(os.environ.get("POOP_JOBS") or os.cpu_count() or 1)
 
 CODE_DIRS = ("src", "include", "tests")
 SUPPRESSION = re.compile(r"NOLINT(?:NEXTLINE|BEGIN|END)?(?P<rest>.*)")
+PLATFORM_INCLUDE = re.compile(r'\s*#\s*include\s*[<"](wlr/|wayland-|poopwm/platform/)')
 EXPLAINED = re.compile(r"\([\w.-]+(, *[\w.-]+)*\): \S")
 
 
@@ -187,6 +188,16 @@ def cmd_tdd(args):
         raise CommandFailed(f"{len(problems)} problem(s) in the commit history")
 
 
+def impure_core(files):
+    """src/core must stay testable without a compositor."""
+    for path in files:
+        name = path.relative_to(ROOT).as_posix()
+        if name.startswith(("src/core/", "include/poopwm/core/")):
+            for number, line in enumerate(path.read_text().splitlines(), 1):
+                if PLATFORM_INCLUDE.match(line):
+                    yield f"{name}:{number}: core must not include Wayland, wlroots or platform headers"
+
+
 def unexplained_suppressions(files):
     for path in files:
         for number, line in enumerate(path.read_text().splitlines(), 1):
@@ -199,7 +210,7 @@ def cmd_lint(_args):
     files = sorted(p for d in CODE_DIRS for p in (ROOT / d).rglob("*") if p.suffix in (".c", ".h"))
     build = configure("debug", DEBUG)
     compile_all(build, quiet=True)  # clang-tidy needs the generated headers
-    failures = list(unexplained_suppressions(files))
+    failures = [*unexplained_suppressions(files), *impure_core(files)]
 
     def attempt(*command):
         try:
