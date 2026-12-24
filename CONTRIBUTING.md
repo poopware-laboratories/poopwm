@@ -10,6 +10,9 @@ sudo pacman -S --needed - < tools/arch-packages.txt
 tools/dev test
 ```
 
+On Alpine Linux edge, install `tools/alpine-packages.txt` instead:
+`xargs apk add < tools/alpine-packages.txt`.
+
 `main` only accepts signed commits. To sign with an SSH key, add it to GitHub as a
 **signing** key, then:
 

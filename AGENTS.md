@@ -68,6 +68,7 @@ LLVM style, enforced by `tools/dev lint`, with these points settled for us:
 ## Rules
 
 - Strict C11. All of C11 is fine; GNU extensions are not. POSIX 2008 is available.
+- Works on glibc and musl. CI runs the tests on both, so use no libc-specific API.
 - Never silence a warning, skip a test or weaken an assertion to get green. If a
   clang-tidy finding is wrong, write `NOLINTNEXTLINE(check-name): reason`.
 - Names start with `poop_` or `POOP_`. Not `pw_`: that is PipeWire's.
