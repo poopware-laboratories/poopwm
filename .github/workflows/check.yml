@@ -30,6 +30,7 @@ jobs:
           - { name: commits, command: 'commits --base origin/main --title "$PR_TITLE"' }
           - { name: lint, command: lint }
           - { name: test, command: test }
+          - { name: test on musl, command: test, image: "alpine:edge" }
           - { name: tdd, command: tdd --base origin/main }
           - { name: address sanitizer, command: sanitize address }
           - { name: undefined behavior sanitizer, command: sanitize undefined }
@@ -39,14 +40,17 @@ jobs:
     timeout-minutes: 20
     container:
       # Rolling, because wlroots' development branch needs current libraries.
-      image: archlinux:base-devel
+      # Arch has glibc and Alpine has musl.
+      image: ${{ matrix.image || 'archlinux:base-devel' }}
       # LeakSanitizer needs ptrace. The thread and memory sanitizers need
       # personality(), which the default seccomp profile blocks.
       options: --cap-add SYS_PTRACE --security-opt seccomp=unconfined
     steps:
       # Without Git, checkout would download an archive with no history.
       - name: Install Git
-        run: pacman -Syu --noconfirm --needed git
+        shell: sh # Alpine has no Bash yet
+        run: |
+          if command -v apk; then apk add --no-cache bash git; else pacman -Syu --noconfirm --needed git; fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The commits under review, not GitHub's temporary merge of them.
@@ -54,7 +58,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Install dependencies
-        run: pacman -S --noconfirm --needed - < tools/arch-packages.txt
+        run: |
+          if command -v apk; then
+            xargs apk add --no-cache < tools/alpine-packages.txt
+          else
+            pacman -S --noconfirm --needed - < tools/arch-packages.txt
+          fi
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       # Saves a clone per job, and keeps CI working when freedesktop.org is down.
