@@ -1,0 +1,29 @@
+line-length = 100
+extend-include = ["tools/dev"]
+
+[lint]
+select = [
+	"A",   # shadowed builtins
+	"ARG", # unused arguments
+	"B",   # likely bugs
+	"C4",  # comprehensions
+	"E",   # pycodestyle
+	"F",   # pyflakes
+	"I",   # import order
+	"N",   # naming
+	"PTH", # pathlib instead of os.path
+	"RET", # return statements
+	"RUF",
+	"S",   # security
+	"SIM", # simplifications
+	"UP",  # current syntax
+	"W",   # pycodestyle warnings
+]
+ignore = [
+	"N818", # CommandFailed and BuildError read fine as they are
+	"S603", # we run commands from argument lists, never through a shell
+	"S607", # tools come from PATH on purpose
+]
+
+[lint.per-file-ignores]
+"tools/dev" = ["E402"] # it turns off bytecode before importing its helpers

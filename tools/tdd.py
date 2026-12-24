@@ -120,7 +120,7 @@ def _check_merge(repo, base, parents, sha):
 
 def _not_passing(results, tests):
     return [
-        f"{test} should pass, but {'gave no result' if test not in results else 'result: ' + results[test]}"
+        f"{test} should pass, but gave {results.get(test, 'no result')}"
         for test in sorted(tests)
         if results.get(test) != "pass"
     ]
@@ -211,7 +211,7 @@ def _replay(repo, base, run, tree, commits):
         fields = _fields(
             repo, "diff-tree", "--no-commit-id", "--name-status", "-r", "--no-renames", "-z", sha
         )
-        changes = dict(zip(fields[1::2], fields[0::2]))  # path: status
+        changes = dict(zip(fields[1::2], fields[0::2], strict=False))  # path: status
 
         kind = messages.kind_of(subject)
         if kind is None:

@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import tdd  # noqa: E402
+import tdd
 
 KINDS = ("normal", "edge", "failure")
 GIT_ENV = {
@@ -37,7 +37,7 @@ def fake_run(tree):
     """Reads results from a file in the tree. Unlisted tests pass."""
     if (tree / "broken").exists():
         raise tdd.BuildError("compiler says no")
-    outcome = {test: "pass" for test in tdd.declared_tests(tree)}
+    outcome = dict.fromkeys(tdd.declared_tests(tree), "pass")
     listed = tree / "results"
     for line in listed.read_text().splitlines() if listed.exists() else []:
         test, value = line.split()

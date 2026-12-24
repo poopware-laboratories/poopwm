@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import commits  # noqa: E402
+import commits
 
 
 class MessageProblemsTest(unittest.TestCase):
@@ -30,7 +30,8 @@ class MessageProblemsTest(unittest.TestCase):
     def test_body_and_footers(self):
         self.assert_valid(
             "fix: keep focus on close\n\nThe next window got none.\n\n"
-            "BREAKING CHANGE: focus events arrive earlier\nRefs: #12\nCo-Authored-By: A <a@example.invalid>\n"
+            "BREAKING CHANGE: focus events arrive earlier\n"
+            "Refs: #12\nCo-Authored-By: A <a@example.invalid>\n"
         )
         self.assert_valid("fix: keep focus\n\nBREAKING-CHANGE: focus events arrive earlier")
 

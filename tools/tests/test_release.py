@@ -7,8 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import release  # noqa: E402
-from building import CommandFailed  # noqa: E402
+import release
+from building import CommandFailed
 
 
 class RequireProfilesTest(unittest.TestCase):

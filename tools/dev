@@ -2,6 +2,7 @@
 """The one entry point for developing PoopWM. Run tools/dev --help."""
 
 import argparse
+import contextlib
 import filecmp
 import json
 import os
@@ -9,17 +10,16 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 
-import commits  # noqa: E402
-import release  # noqa: E402
-import tdd  # noqa: E402
-import wrap  # noqa: E402
-from building import (  # noqa: E402
+import commits
+import release
+import tdd
+import wrap
+from building import (
     DEBUG,
     JOBS,
     ROOT,
@@ -39,6 +39,7 @@ from building import (  # noqa: E402
 )
 
 CODE_DIRS = ("src", "include", "tests")
+LINTERS = ("clang-format", "clang-tidy", "ruff", "actionlint", "shellcheck", "shfmt")
 SUPPRESSION = re.compile(r"NOLINT(?:NEXTLINE|BEGIN|END)?(?P<rest>.*)")
 SPACE_INDENT = re.compile(r"\t* ")
 PLATFORM_INCLUDE = re.compile(r'\s*#\s*include\s*[<"](wlr/|wayland-|poopwm/platform/)')
@@ -54,16 +55,16 @@ def same_tree(left, right):
 
 def share_subprojects(tree):
     """Links our downloaded subprojects into another checkout if it pins the same ones."""
-    for wrap in (ROOT / "subprojects").glob("*.wrap"):
-        name = wrap.stem
+    for pin in (ROOT / "subprojects").glob("*.wrap"):
+        name = pin.stem
         ours, theirs = ROOT / "subprojects", tree / "subprojects"
         link = theirs / name
         if link.is_symlink():
             link.unlink()
         same = (
             (ours / name).is_dir()
-            and (theirs / wrap.name).exists()
-            and filecmp.cmp(wrap, theirs / wrap.name, shallow=False)
+            and (theirs / pin.name).exists()
+            and filecmp.cmp(pin, theirs / pin.name, shallow=False)
             and same_tree(ours / "packagefiles" / name, theirs / "packagefiles" / name)
         )
         if same:
@@ -84,10 +85,9 @@ def replay_run(tree):
         raise tdd.BuildError(str(failure)) from None
     log = build / "meson-logs" / "testlog.json"
     log.unlink(missing_ok=True)
-    try:
+    # Red commits fail on purpose. The log says which tests did.
+    with contextlib.suppress(CommandFailed):
         run_tests(build, quiet=True)
-    except CommandFailed:
-        pass  # Red commits fail on purpose. The log says which tests did.
     results = {}
     if log.exists():
         for line in log.read_text().splitlines():
@@ -125,7 +125,7 @@ def impure_core(files):
         if name.startswith(("src/core/", "include/poopwm/core/")):
             for number, line in enumerate(path.read_text().splitlines(), 1):
                 if PLATFORM_INCLUDE.match(line):
-                    yield f"{name}:{number}: core must not include Wayland, wlroots or platform headers"
+                    yield f"{name}:{number}: core must not include platform headers"
 
 
 def space_indentation(files):
@@ -133,7 +133,7 @@ def space_indentation(files):
     for path in files:
         for number, line in enumerate(path.read_text().splitlines(), 1):
             if SPACE_INDENT.match(line):
-                yield f"{path.relative_to(ROOT)}:{number}: indent with tabs only, and use // for comments"
+                yield f"{path.relative_to(ROOT)}:{number}: use tabs to indent, and // for comments"
 
 
 def unexplained_suppressions(files):
@@ -144,8 +144,57 @@ def unexplained_suppressions(files):
                 yield f"{path.relative_to(ROOT)}:{number}: write NOLINT(check-name): reason"
 
 
+def our_files(*patterns):
+    """Files that Git tracks or would add, so never downloads or build output."""
+    command = [
+        "git",
+        "ls-files",
+        "-z",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+        *patterns,
+    ]
+    listed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+    if listed.returncode != 0:
+        raise CommandFailed(listed.stderr.strip())
+    paths = {ROOT / name for name in listed.stdout.split("\0") if name}
+    return sorted(path for path in paths if path.is_file())
+
+
+def c_files():
+    return our_files(*(f"{top}/*.[ch]" for top in CODE_DIRS))
+
+
+def formatters(fix):
+    """The command that checks, or fixes, the format of each language."""
+    meson = ["meson", "format", "--configuration", ROOT / "meson.format"]
+    commands = [
+        ["clang-format", *(["-i"] if fix else ["--dry-run", "--Werror"]), *c_files()],
+        ["ruff", "format", "--no-cache", *([] if fix else ["--diff"])],
+        [
+            *meson,
+            "--inplace" if fix else "--check-diff",
+            *our_files("*meson.build", "*meson.options"),
+        ],
+    ]
+    if shell := our_files("*.sh"):
+        commands.append(["shfmt", "--write" if fix else "--diff", *shell])
+    return commands
+
+
+def cmd_format(_args):
+    run("ruff", "check", "--no-cache", "--quiet", "--select=I", "--fix")  # sorts imports
+    for command in formatters(fix=True):
+        run(*command, quiet=True)
+
+
 def cmd_lint(_args):
-    files = sorted(p for d in CODE_DIRS for p in (ROOT / d).rglob("*") if p.suffix in (".c", ".h"))
+    missing = [tool for tool in LINTERS if not shutil.which(tool)]
+    if missing:
+        raise CommandFailed(f"missing {', '.join(missing)}; install tools/arch-packages.txt")
+    files = c_files()
     build = configure("debug", DEBUG)
     compile_all(build, quiet=True)  # clang-tidy needs the generated headers
     failures = [*unexplained_suppressions(files), *space_indentation(files), *impure_core(files)]
@@ -157,13 +206,19 @@ def cmd_lint(_args):
             return str(failure)
         return None
 
-    commands = [("clang-format", "--dry-run", "--Werror", *files)]
+    commands = [
+        *formatters(fix=False),
+        ["ruff", "check", "--no-cache", "--output-format=concise"],
+        ["actionlint"],  # runs shellcheck on the scripts inside workflows
+    ]
+    if shell := our_files("*.sh"):
+        commands.append(["shellcheck", *shell])
     commands += [("clang-tidy", "--quiet", "-p", build, p) for p in files if p.suffix == ".c"]
     with ThreadPoolExecutor(JOBS) as pool:
         failures += filter(None, pool.map(lambda command: attempt(*command), commands))
     if failures:
         raise CommandFailed("\n\n".join(failures))
-    print(f"lint: {len(files)} files are clean")
+    print(f"lint: {len(files)} C files, the scripts, the build files and the workflows are clean")
 
 
 def cmd_sanitize(args):
@@ -219,9 +274,8 @@ def cmd_check(args):
     with ThreadPoolExecutor(len(steps)) as pool:
         finished = list(pool.map(attempt, steps))
     for step, done in sorted(finished, key=lambda item: item[1].returncode != 0):
-        print(
-            f"===== {step}: {'ok' if done.returncode == 0 else 'FAILED'} =====\n{done.stdout.strip()}\n"
-        )
+        result = "ok" if done.returncode == 0 else "FAILED"
+        print(f"===== {step}: {result} =====\n{done.stdout.strip()}\n")
     failed = [step for step, done in finished if done.returncode != 0]
     if failed:
         raise CommandFailed(", ".join(failed))
@@ -257,7 +311,8 @@ def main():
     for name, function, text in (
         ("build", cmd_build, "build for debugging into build/debug"),
         ("test", cmd_test, "build, then run all tests"),
-        ("lint", cmd_lint, "check formatting and run clang-tidy"),
+        ("lint", cmd_lint, "check the format and quality of C, Python, Meson, shell and workflows"),
+        ("format", cmd_format, "fix the format of C, Python, Meson and shell files"),
     ):
         commands.add_parser(name, help=text, description=text).set_defaults(function=function)
     for name, function, text in (

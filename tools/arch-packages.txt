@@ -1,3 +1,4 @@
+actionlint
 clang
 cmocka
 compiler-rt
@@ -21,7 +22,10 @@ ninja
 pixman
 pkgconf
 python
+ruff
 seatd
+shellcheck
+shfmt
 systemd-libs
 vulkan-headers
 vulkan-icd-loader

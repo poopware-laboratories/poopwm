@@ -13,13 +13,12 @@ Use `tools/dev` for everything. Don't call Meson or Ninja directly.
 | `tools/dev test` | Build, then run all tests |
 | `tools/dev sanitize [name...]` | Run tests under `address`, `undefined`, `thread`, `memory`; all by default |
 | `tools/dev commits` | Check commit messages against Conventional Commits |
-| `tools/dev lint` | clang-format, clang-tidy and project rules |
+| `tools/dev lint` | Check C (clang-format, clang-tidy, project rules), Python (Ruff), Meson, shell (ShellCheck, shfmt) and workflows (actionlint) |
+| `tools/dev format` | Fix the format of all of those except workflows |
 | `tools/dev tdd` | Replay this branch's commits to verify the TDD rules |
-| `tools/dev check` | All of the above except `build`. **Required before a pull request** |
+| `tools/dev check` | `commits`, `lint`, `test`, `sanitize` and `tdd`. **Required before a pull request** |
 | `tools/dev release` | ThinLTO, PGO and BOLT build in `build/release` |
 | `tools/dev bump-wlroots` | Pin the latest wlroots commit, then run `check` |
-
-To fix formatting: `clang-format -i <files>`.
 
 ## Layout
 

@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import wrap  # noqa: E402
+import wrap
 
 OLD, NEW = "a" * 40, "b" * 40
 TEXT = f"[wrap-git]\nurl = https://example.invalid/x.git\nrevision = {OLD}\ndepth = 1\n"
