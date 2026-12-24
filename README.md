@@ -25,9 +25,16 @@ It prints the socket name for clients and runs until Ctrl+C. Without
 `WLR_BACKENDS` it connects to your current Wayland or X11 session. It refuses to
 start on a bare TTY, because without input handling you could not get out.
 
+## Install
+
+`make install` builds an optimized version for your CPU and adds PoopWM to the login
+screen. See [installing](docs/installing.md). Choosing it there does nothing useful yet:
+without input handling it refuses to start on a real screen.
+
 ## Documentation
 
 - [Contributing](CONTRIBUTING.md): set-up, workflow and pull requests
+- [Installing](docs/installing.md)
 - [Architecture](docs/architecture.md), [building](docs/building.md) and
   [testing](docs/testing.md)
 - [Decisions](docs/decisions/): why things are the way they are

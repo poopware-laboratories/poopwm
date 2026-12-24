@@ -18,6 +18,7 @@ Use `tools/dev` for everything. Don't call Meson or Ninja directly.
 | `tools/dev tdd` | Replay this branch's commits to verify the TDD rules |
 | `tools/dev check` | `commits`, `lint`, `test`, `sanitize` and `tdd`. **Required before a pull request** |
 | `tools/dev release` | ThinLTO, PGO and BOLT build in `build/release` |
+| `tools/dev install`, `uninstall` | What `make install` and `make uninstall` run. **Only with `--destdir`, unless the user asks** |
 | `tools/dev bump-wlroots` | Pin the latest wlroots commit, then run `check` |
 
 ## Layout
@@ -28,6 +29,7 @@ Use `tools/dev` for everything. Don't call Meson or Ninja directly.
 | `src/platform/`, `include/poopwm/platform/` | Everything that touches Wayland or wlroots |
 | `src/main.c`, `src/session.c` | The programs `poopwm` and `poopwm-session` |
 | `tests/unit/`, `tests/headless/` | Tests without and with a running compositor |
+| `data/` | What gets installed besides the programs |
 | `tools/` | `dev` and its helpers |
 | `subprojects/` | Pinned wlroots and mimalloc, and libraries for the memory sanitizer |
 

@@ -10,12 +10,14 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 
 import commits
+import install
 import release
 import tdd
 import wrap
@@ -286,6 +288,50 @@ def cmd_release(args):
     release.build(native=args.native)
 
 
+def find_elevation():
+    """How to run one command as root. Tried now, because the build takes a while."""
+    for command, probe in (("sudo", ["-v"]), ("doas", ["true"]), ("run0", ["true"])):
+        if shutil.which(command):
+            run(command, *probe)
+            return [command]
+    raise CommandFailed("installing into the system needs sudo, doas or run0")
+
+
+def destination(args):
+    """The directory that stands for the root of the system."""
+    if args.destdir:
+        return install.prepare_destdir(args.destdir)
+    if os.geteuid() == 0:
+        raise CommandFailed("run this as yourself; it asks for more rights when it needs them")
+    return Path("/")
+
+
+def installer(elevation, *arguments):
+    # -I: nothing that the user's environment or directory says may lead Python elsewhere.
+    run(*elevation, sys.executable, "-I", "-B", ROOT / "tools" / "install.py", *arguments)
+
+
+def cmd_install(args):
+    files = install.plan(args.prefix, release.OUTPUT)
+    targets = [file.target for file in files]
+    destdir = destination(args)
+    install.check_conflicts(targets, destdir, args.prefix)
+    elevation = [] if args.destdir else find_elevation()
+    release.build(native=not args.universal, prefix=args.prefix)
+    with tempfile.TemporaryDirectory(prefix="poopwm-") as folder:
+        install.stage(files, args.prefix, Path(folder))
+        installer(elevation, "apply", folder, destdir, args.prefix)
+    print(f"install: PoopWM is in {install.below(destdir, install.clean_prefix(args.prefix))}")
+
+
+def cmd_uninstall(args):
+    destdir = destination(args)
+    install.require_installed(destdir, args.prefix)
+    elevation = [] if args.destdir else find_elevation()
+    installer(elevation, "remove", destdir, args.prefix)
+    print("uninstall: PoopWM is gone")
+
+
 def cmd_bump_wlroots(args):
     path = ROOT / "subprojects" / "wlroots.wrap"
     text = path.read_text()
@@ -346,13 +392,31 @@ def main():
         "--native", action="store_true", help="tune for this CPU instead; may not run on others"
     )
     command.set_defaults(function=cmd_release)
+    for name, function, text in (
+        ("install", cmd_install, "build the release for this computer and install it"),
+        ("uninstall", cmd_uninstall, "remove what install has installed"),
+    ):
+        command = commands.add_parser(name, help=text, description=text)
+        command.add_argument(
+            "--prefix", default="/usr/local", help="where to (default: %(default)s)"
+        )
+        command.add_argument(
+            "--destdir", help="put everything below this directory instead, to make a package"
+        )
+        if name == "install":
+            command.add_argument(
+                "--universal",
+                action="store_true",
+                help="build for any CPU of this architecture, not just this one",
+            )
+        command.set_defaults(function=function)
     args = parser.parse_args()
     unknown = set(getattr(args, "sanitizers", ())) - set(SANITIZERS)
     if unknown:
         parser.error(f"unknown sanitizer: {', '.join(sorted(unknown))}")
     try:
         args.function(args)
-    except CommandFailed as failure:
+    except (CommandFailed, install.InstallError) as failure:
         print(f"tools/dev {args.command}: FAILED: {failure}", file=sys.stderr)
         return 1
     return 0
