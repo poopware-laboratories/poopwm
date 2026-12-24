@@ -35,6 +35,7 @@ without input handling it refuses to start on a real screen.
 
 ## Documentation
 
+- [TODO](TODO.md): what is planned, and what you can take
 - [Contributing](CONTRIBUTING.md): set-up, workflow and pull requests
 - [Installing](docs/installing.md)
 - [Architecture](docs/architecture.md), [building](docs/building.md) and

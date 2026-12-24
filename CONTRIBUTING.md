@@ -34,6 +34,8 @@ and it shows the same findings as `tools/dev lint`. The configuration is in
 
 ## Make a change
 
+Looking for something to do? [TODO.md](TODO.md) lists open tasks, and how to claim one.
+
 1. Branch from `main`.
 2. Write the tests and a stub. Run `tools/dev test` and watch them fail. Commit
    as `test: specify <behavior>`.
