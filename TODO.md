@@ -8,7 +8,8 @@ What is done, what is planned and what you can take. The order is a plan, not a 
    [open drafts](https://github.com/poopware-laboratories/poopwm/pulls?q=is%3Apr+is%3Aopen+draft%3Atrue).
 2. **Open a draft pull request** as soon as you have a first commit. That claims the
    task.
-3. **Tick its box here** in the same pull request once it is done.
+3. **Finish it there.** Once everything is done, tick the box here in the same pull
+   request and mark it ready for review.
 
 The line under a task names the skills it takes, what has to be done first, and the
 design behind it. No design yet? Propose one in an
