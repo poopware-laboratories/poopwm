@@ -62,7 +62,6 @@ if get_option('buildtype') == 'release'
 	endif
 endif
 
-have_platform = true
 wlroots_options = ['c_std=c11', 'default_library=static', 'examples=false', 'tests=false']
 if 'memory' in get_option('b_sanitize')
 	# MemorySanitizer takes memory that other libraries write for uninitialized, so

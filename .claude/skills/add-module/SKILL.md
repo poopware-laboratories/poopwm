@@ -28,7 +28,7 @@ For a core module `layout`:
 | `tests/meson.build` | Add the name to the `foreach` over unit tests |
 
 A platform module goes in `platform/`, in the `poopwm-platform` sources, with tests
-in `tests/headless/` and its own `test()` after the `have_platform` check.
+in `tests/headless/` and its own `test()`.
 
 All of this belongs in the red commit, with stubs. Follow the `tdd-cycle` skill.
 
