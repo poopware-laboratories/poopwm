@@ -36,6 +36,8 @@ in a file, and point `gpg.ssh.allowedSignersFile` at it.
 
 ## Open a pull request
 
+- Titles follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/),
+  such as `feat(core): add tiling layouts`. The title becomes the merge commit.
 - CI runs the same checks as `tools/dev check`, one job for each.
 - Pull requests are merged with a merge commit. Squashing would erase the
   test-first history, and GitHub cannot sign commits it rebases.

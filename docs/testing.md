@@ -7,13 +7,11 @@
 
 #include "poop_test.h"
 
-POOP_TEST(error_string, edge, success_is_no_error)
-{
+POOP_TEST(error_string, edge, success_is_no_error) {
 	assert_string_equal(poop_error_string(POOP_OK), "no error");
 }
 
-int main(void)
-{
+int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(error_string, edge, success_is_no_error),
 	};

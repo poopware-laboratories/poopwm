@@ -12,6 +12,7 @@ Use `tools/dev` for everything. Don't call Meson or Ninja directly.
 | `tools/dev build` | Debug build in `build/debug` |
 | `tools/dev test` | Build, then run all tests |
 | `tools/dev sanitize [name...]` | Run tests under `address`, `undefined`, `thread`, `memory`; all by default |
+| `tools/dev commits` | Check commit messages against Conventional Commits |
 | `tools/dev lint` | clang-format, clang-tidy and project rules |
 | `tools/dev tdd` | Replay this branch's commits to verify the TDD rules |
 | `tools/dev check` | All of the above except `build`. **Required before a pull request** |
@@ -50,8 +51,19 @@ Every behavior has at least one `normal`, one `edge` and one `failure` test.
 |---|---|---|
 | `test:` | | Fail only in its new tests. Without new tests it is maintenance, and everything passes |
 | `feat:` `fix:` | `tests/` | Directly follow a `test:` commit that adds tests |
-| `refactor:` | `tests/` | Keep everything passing |
-| `docs:` `build:` `ci:` | `src/`, `include/`, `tests/` | Keep everything passing |
+| `refactor:` `perf:` `style:` | `tests/` | Keep everything passing |
+| `docs:` `build:` `ci:` `chore:` | `src/`, `include/`, `tests/` | Keep everything passing |
+
+## C style
+
+LLVM style, enforced by `tools/dev lint`, with these points settled for us:
+
+- Indent with tabs only. No line starts with a space, and nothing is aligned with
+  spaces. A tab counts as 4 columns towards the limit of 80.
+- Comments use `//`. Block comments would indent with a space.
+- No braces around a single statement. `else` never follows a `return`.
+- Includes: own header, local, project, libraries, system.
+- Names are `snake_case`, as in wlroots, not LLVM's `CamelCase`.
 
 ## Rules
 
@@ -68,6 +80,10 @@ Every behavior has at least one `normal`, one `edge` and one `failure` test.
 ## Git
 
 - Work on a branch. `main` only accepts pull requests that pass `check`.
+- Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
+  `type(scope): description`, with `!` or a `BREAKING CHANGE:` footer for breaking
+  changes. Pull request titles too, because they become the merge commit's message.
+  To undo work, remove its behavior; there is no `revert:` type.
 - Sign every commit and tag. Never use `--no-gpg-sign` or `--no-verify`.
 - Update a branch by merging `main` into it.
 - Open pull requests, but never merge one or enable auto-merge unless told to.

@@ -13,7 +13,8 @@ description: Use when work on a branch is finished and the user wants it pushed,
    means unsigned. If signing fails, tell the user. Never work around it.
 4. Read `git diff origin/main...HEAD` as a reviewer would. Look for leftover debug
    code, private details, and docs that no longer match.
-5. Push the branch and run `gh pr create`. Fill in the template. Under "Not verified",
+5. Push the branch and run `gh pr create`. The title follows Conventional Commits,
+   because it becomes the merge commit's message. Fill in the template. Under "Not verified",
    be honest: real displays and GPU rendering are usually not tested.
 6. Wait for CI. If it fails, fix the cause and push again.
 
