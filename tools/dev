@@ -22,7 +22,8 @@ from building import (  # noqa: E402
     DEBUG,
     JOBS,
     ROOT,
-    SANITIZE,
+    SANITIZER_GROUPS,
+    SANITIZERS,
     CommandFailed,
     build_env,
     compile_all,
@@ -30,6 +31,7 @@ from building import (  # noqa: E402
     march,
     run,
     run_tests,
+    sanitizer_options,
     setup,
 )
 
@@ -150,10 +152,17 @@ def cmd_lint(_args):
     print(f"lint: {len(files)} files are clean")
 
 
-def cmd_sanitize(_args):
-    build = configure("sanitize", SANITIZE)
-    compile_all(build)
-    run_tests(build, ASAN_OPTIONS="detect_leaks=1", UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+def cmd_sanitize(args):
+    for names in [tuple(args.sanitizers)] if args.sanitizers else SANITIZER_GROUPS:
+        print(f"sanitize: {', '.join(names)}", flush=True)
+        build = configure("sanitize-" + "-".join(names), sanitizer_options(names))
+        compile_all(build, quiet=True)
+        run_tests(
+            build,
+            ASAN_OPTIONS="detect_leaks=1",
+            UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1",
+            TSAN_OPTIONS="halt_on_error=1",
+        )
 
 
 def cmd_check(args):
@@ -206,7 +215,6 @@ def main():
     for name, function, text in (
         ("build", cmd_build, "build for debugging into build/debug"),
         ("test", cmd_test, "build, then run all tests"),
-        ("sanitize", cmd_sanitize, "run the tests under ASan, UBSan and LSan"),
         ("lint", cmd_lint, "check formatting and run clang-tidy"),
     ):
         commands.add_parser(name, help=text, description=text).set_defaults(function=function)
@@ -220,11 +228,18 @@ def main():
             "--base", default="origin/main", help="tdd checks the commits after this one (default: %(default)s)"
         )
         command.set_defaults(function=function)
+    text = "run the tests under Clang's sanitizers; all of them unless named"
+    command = commands.add_parser("sanitize", help=text, description=text)
+    command.add_argument("sanitizers", nargs="*", metavar="sanitizer", help=f"one of: {', '.join(SANITIZERS)}")
+    command.set_defaults(function=cmd_sanitize)
     text = "build build/release/poopwm with ThinLTO, PGO and BOLT, for any CPU of this architecture"
     command = commands.add_parser("release", help=text, description=text)
     command.add_argument("--native", action="store_true", help="tune for this CPU instead; may not run on others")
     command.set_defaults(function=cmd_release)
     args = parser.parse_args()
+    unknown = set(getattr(args, "sanitizers", ())) - set(SANITIZERS)
+    if unknown:
+        parser.error(f"unknown sanitizer: {', '.join(sorted(unknown))}")
     try:
         args.function(args)
     except CommandFailed as failure:

@@ -15,14 +15,9 @@ TOOLCHAIN = {"CC": "clang", "CC_LD": "lld", "AR": "llvm-ar", "NM": "llvm-nm"}
 IGNORED_ENV = ("CFLAGS", "CPPFLAGS", "LDFLAGS")
 
 DEBUG = ["--buildtype=debug"]
-# The sanitizers bring their own allocator, so mimalloc stays out. No optimization:
-# the optimizer can delete a bug, such as an unused leaked malloc, before it is seen.
-SANITIZE = [
-    "--buildtype=debug",
-    "-Db_sanitize=address,undefined",
-    "-Db_lundef=false",
-    "-Dmimalloc=false",
-]
+SANITIZERS = ("address", "undefined", "thread", "memory")
+# What one local run covers. Only address and undefined can share a build.
+SANITIZER_GROUPS = (("address", "undefined"), ("thread",), ("memory",))
 
 # tools/dev check runs several steps at once and splits the cores between them.
 JOBS = int(os.environ.get("POOP_JOBS") or os.cpu_count() or 1)
@@ -74,6 +69,12 @@ def configure(name, options, native=None):
         native = not os.environ.get("CI")
     sync_packagefiles(ROOT)
     return setup(ROOT / "build" / name, ROOT, [*options, "-Dc_args=" + ",".join(march(native))], quiet=True)
+
+
+def sanitizer_options(names):
+    """The sanitizers bring their own allocator, so mimalloc stays out. No optimization:
+    the optimizer can delete a bug, such as an unused leaked malloc, before it is seen."""
+    return [*DEBUG, "-Db_sanitize=" + ",".join(names), "-Db_lundef=false", "-Dmimalloc=false"]
 
 
 def setup(build, source, options, quiet=False):
