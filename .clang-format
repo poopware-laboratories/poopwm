@@ -1,17 +1,30 @@
+# LLVM style, with tabs only. Everything below the first line exists to keep
+# spaces out of indentation and to stop clang-format from aligning with them.
 BasedOnStyle: LLVM
-ColumnLimit: 100
-IndentWidth: 8
-ContinuationIndentWidth: 8
-TabWidth: 8
-UseTab: ForContinuationAndIndentation
-BreakBeforeBraces: Linux
-AllowShortFunctionsOnASingleLine: None
-AllowShortIfStatementsOnASingleLine: Never
-AllowShortLoopsOnASingleLine: false
-AlignEscapedNewlines: DontAlign
+Language: C
+UseTab: Always
+TabWidth: 4
+IndentWidth: 4
+ContinuationIndentWidth: 4
 AlignAfterOpenBracket: DontAlign
-IndentCaseLabels: false
-InsertBraces: true
+AlignArrayOfStructures: None
+AlignEscapedNewlines: DontAlign
+AlignOperands: DontAlign
+AlignTrailingComments:
+  Kind: Never
+# From the LLVM Coding Standards, but not on by default in clang-format.
+RemoveBracesLLVM: true
 InsertNewlineAtEOF: true
-SortIncludes: CaseSensitive
-IncludeBlocks: Preserve
+AlwaysBreakBeforeMultilineStrings: true
+# LLVM's include order: own header, local, project, libraries, system.
+IncludeBlocks: Regroup
+IncludeIsMainRegex: '(_test)?$'
+IncludeCategories:
+  - Regex: '^"poopwm/'
+    Priority: 2
+  - Regex: '^"'
+    Priority: 1
+  - Regex: '^<(wlr/|wayland-|mimalloc|cmocka)'
+    Priority: 3
+  - Regex: '^<'
+    Priority: 4

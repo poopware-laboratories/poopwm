@@ -5,6 +5,7 @@ Checks: >
   bugprone-*,
   clang-analyzer-*,
   misc-include-cleaner,
+  llvm-*,
   -bugprone-easily-swappable-parameters,
   -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
 WarningsAsErrors: '*'
