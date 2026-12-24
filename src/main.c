@@ -18,7 +18,7 @@ static enum poop_error serve(struct poop_server **server) {
 	enum poop_error error = poop_server_create(server);
 	if (error != POOP_OK)
 		return error;
-	error = poop_server_start(*server);
+	error = poop_server_start(*server, -1);
 	if (error != POOP_OK)
 		return error;
 

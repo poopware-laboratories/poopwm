@@ -1,5 +1,17 @@
 test_support_inc = include_directories('support')
 
+test_client_dep = declare_dependency(
+	link_with: [
+		static_library('test-client', 'support/client.c'),
+		static_library(
+			'test-peer',
+			'support/peer.c',
+			# Asking who owns a socket is not in POSIX.
+			c_args: ['-U_POSIX_C_SOURCE', '-D_GNU_SOURCE'],
+		),
+	],
+)
+
 # Profiles describe poopwm, not its tests. Every test has a main of its own,
 # which would clash with the one in the profile.
 test_c_args = []
@@ -74,7 +86,7 @@ test(
 		'headless/server_test.c',
 		c_args: test_c_args,
 		include_directories: test_support_inc,
-		dependencies: [platform_dep, mimalloc_dep, cmocka_dep],
+		dependencies: [platform_dep, mimalloc_dep, cmocka_dep, test_client_dep],
 		link_args: server_fault_args,
 	),
 	env: test_env,
@@ -92,7 +104,7 @@ test(
 		'headless/program_test.c',
 		c_args: test_c_args,
 		include_directories: test_support_inc,
-		dependencies: [core_dep, cmocka_dep],
+		dependencies: [core_dep, cmocka_dep, test_client_dep],
 	),
 	env: program_env,
 	depends: poopwm_exe,

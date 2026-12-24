@@ -1,3 +1,5 @@
+#include "client.h"
+#include "peer.h"
 #include "poop_test.h"
 
 #include "poopwm/core/error.h"
@@ -12,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/types.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -274,6 +277,84 @@ POOP_TEST(program_options, failure, rejects_unknown_options) {
 	assert_non_null(strstr(text, "--nope"));
 }
 
+// What poopwm-session does: it owns the socket and waits for a sign of life.
+struct handover {
+	struct sockaddr_un address;
+	struct program program;
+	int ready; // read end, or -1
+};
+
+static struct handover hand_over(const char *name, bool someone_listens) {
+	struct handover handover = {.address = socket_address(name)};
+	int listener = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (listener < 0)
+		fail_msg("could not create a socket");
+	int bound = bind(listener, (const struct sockaddr *)&handover.address,
+		sizeof(handover.address));
+	assert_int_equal(bound, 0);
+	assert_int_equal(listen(listener, 1), 0);
+	int ready[2];
+	assert_int_equal(pipe(ready), 0);
+	handover.ready = ready[0];
+	if (!someone_listens) {
+		close(ready[0]);
+		handover.ready = -1;
+	}
+
+	char socket_fd[16];
+	char ready_fd[16];
+	(void)snprintf(socket_fd, sizeof(socket_fd), "%d", listener);
+	(void)snprintf(ready_fd, sizeof(ready_fd), "%d", ready[1]);
+	const char *const arguments[] = {
+		"--socket-fd", socket_fd, "--ready-fd", ready_fd, NULL};
+	handover.program = spawn_with(arguments, none);
+	close(listener);
+	close(ready[1]);
+
+	char printed[64];
+	wait_until_ready(&handover.program, printed, sizeof(printed));
+	assert_string_equal(printed, name);
+	return handover;
+}
+
+static void end_handover(const struct handover *handover) {
+	assert_int_equal(kill(handover->program.pid, SIGTERM), 0);
+	assert_int_equal(finish(&handover->program), 0);
+	if (handover->ready >= 0)
+		close(handover->ready);
+	assert_int_equal(unlink(handover->address.sun_path), 0);
+}
+
+static void expect_answer(const struct sockaddr_un *address) {
+	int client = poop_client_connect(address->sun_path);
+	assert_true(client >= 0);
+	assert_true(poop_client_ask(client));
+	assert_true(poop_client_is_answered(client, TIMEOUT_MS));
+	close(client);
+}
+
+POOP_TEST(program_handover, normal, clients_see_poopwm_as_the_owner) {
+	struct handover handover = hand_over("handover-1", true);
+	expect_answer(&handover.address);
+	assert_int_equal(
+		poop_peer_pid(handover.address.sun_path), handover.program.pid);
+	end_handover(&handover);
+}
+
+POOP_TEST(program_handover, edge, announcement_ends_with_an_empty_line) {
+	struct handover handover = hand_over("handover-2", true);
+	char text[128];
+	read_text(handover.ready, text, sizeof(text), false);
+	assert_string_equal(text, "WAYLAND_DISPLAY=handover-2\n\n");
+	end_handover(&handover);
+}
+
+POOP_TEST(program_handover, failure, survives_if_nobody_waits) {
+	struct handover handover = hand_over("handover-3", false);
+	expect_answer(&handover.address);
+	end_handover(&handover);
+}
+
 // Other tests run at the same time and could take a socket name we just freed,
 // so use a runtime directory of our own. Returns whether that worked.
 static bool enter_own_runtime_dir(char *path, size_t size) {
@@ -300,6 +381,9 @@ int main(void) {
 		POOP_CASE(program_options, edge, version_needs_no_session),
 		POOP_CASE(program_options, edge, safe_mode_survives_a_broken_gpu_setup),
 		POOP_CASE(program_options, failure, rejects_unknown_options),
+		POOP_CASE(program_handover, normal, clients_see_poopwm_as_the_owner),
+		POOP_CASE(program_handover, edge, announcement_ends_with_an_empty_line),
+		POOP_CASE(program_handover, failure, survives_if_nobody_waits),
 	};
 	int failed = POOP_RUN(cases);
 	stop_leftovers();

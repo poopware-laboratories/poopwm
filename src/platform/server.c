@@ -151,7 +151,8 @@ enum poop_error poop_server_create(struct poop_server **out) {
 	return POOP_OK;
 }
 
-enum poop_error poop_server_start(struct poop_server *server) {
+enum poop_error poop_server_start(struct poop_server *server, int socket_fd) {
+	(void)socket_fd;
 	const char *socket = wl_display_add_socket_auto(server->display);
 	if (socket == NULL)
 		return POOP_ERR_SOCKET;
