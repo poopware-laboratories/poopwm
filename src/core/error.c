@@ -33,6 +33,11 @@ const char *poop_error_string(enum poop_error error) {
 		return "could not start the backend";
 	case POOP_ERR_BACKEND_LOST:
 		return "the backend went away; did the parent session end?";
+	case POOP_ERR_RUNTIME_DIR_UNSET:
+	case POOP_ERR_RUNTIME_DIR_MISSING:
+	case POOP_ERR_RUNTIME_DIR_OWNER:
+	case POOP_ERR_RUNTIME_DIR_MODE:
+		return "";
 	}
 	return "unknown error";
 }
