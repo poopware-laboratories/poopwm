@@ -10,10 +10,17 @@
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_scene.h>
 
+#include <fcntl.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+enum { BACKLOG = 128 }; // as in libwayland
 
 struct poop_server {
 	struct wl_display *display;
@@ -26,7 +33,8 @@ struct poop_server {
 	struct wlr_renderer *renderer;
 	struct wlr_allocator *allocator;
 	struct wlr_scene *scene;
-	const char *socket; // owned by the display
+	const char *socket; // owned by the display, or given.sun_path
+	struct sockaddr_un given; // address of a socket passed to us
 	int received_signal; // 0 until one arrives
 };
 
@@ -151,11 +159,29 @@ enum poop_error poop_server_create(struct poop_server **out) {
 	return POOP_OK;
 }
 
+// Serves clients on a socket that is already bound. Returns its name, or NULL.
+static const char *take_socket(struct poop_server *server, int fd) {
+	struct sockaddr_un *address = &server->given;
+	socklen_t size = sizeof(*address);
+	// Listening again makes us the owner that clients see.
+	if (getsockname(fd, (struct sockaddr *)address, &size) != 0 ||
+		address->sun_family != AF_UNIX || address->sun_path[0] == '\0' ||
+		memchr(address->sun_path, '\0', sizeof(address->sun_path)) == NULL ||
+		fcntl(fd, F_SETFD, FD_CLOEXEC) != 0 || listen(fd, BACKLOG) != 0 ||
+		wl_display_add_socket_fd(server->display, fd) != 0) {
+		close(fd);
+		return NULL;
+	}
+	const char *slash = strrchr(address->sun_path, '/');
+	return slash != NULL ? slash + 1 : address->sun_path;
+}
+
 enum poop_error poop_server_start(struct poop_server *server, int socket_fd) {
-	(void)socket_fd;
-	const char *socket = wl_display_add_socket_auto(server->display);
+	const char *socket = socket_fd < 0
+		? wl_display_add_socket_auto(server->display)
+		: take_socket(server, socket_fd);
 	if (socket == NULL)
-		return POOP_ERR_SOCKET;
+		return socket_fd < 0 ? POOP_ERR_SOCKET : POOP_ERR_SOCKET_FD;
 	if (!wlr_backend_start(server->backend))
 		return POOP_ERR_START;
 	server->socket = socket;

@@ -3,10 +3,12 @@
 #include "poopwm/core/error.h"
 #include "poopwm/core/host.h"
 #include "poopwm/core/options.h"
+#include "poopwm/platform/ready.h"
 #include "poopwm/platform/server.h"
 
 #include <wlr/util/log.h>
 
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -14,17 +16,21 @@
 enum { EXIT_BAD_ARGUMENTS = 2, EXIT_NO_HOST = 3 };
 
 // Everything after the environment check. The caller destroys *server.
-static enum poop_error serve(struct poop_server **server) {
+static enum poop_error serve(
+	struct poop_server **server, const struct poop_options *options) {
 	enum poop_error error = poop_server_create(server);
 	if (error != POOP_OK)
 		return error;
-	error = poop_server_start(*server, -1);
+	error = poop_server_start(*server, options->socket_fd);
 	if (error != POOP_OK)
 		return error;
 
 	// Tells scripts and tests that clients can connect, and where.
 	printf("WAYLAND_DISPLAY=%s\n", poop_server_socket(*server));
 	(void)fflush(stdout);
+	if (options->ready_fd >= 0 &&
+		!poop_ready_announce(options->ready_fd, poop_server_socket(*server)))
+		(void)fprintf(stderr, "poopwm: nobody waited for --ready-fd\n");
 
 	return poop_server_run(*server) != 0 ? POOP_OK : POOP_ERR_BACKEND_LOST;
 }
@@ -48,6 +54,8 @@ int main(int argc, char *argv[]) {
 		.wlr_backends = getenv("WLR_BACKENDS"),
 	};
 	wlr_log_init(WLR_INFO, NULL);
+	// Losing whoever reads our output must not end the session.
+	(void)signal(SIGPIPE, SIG_IGN);
 
 	struct poop_server *server = NULL;
 	enum poop_error error = POOP_ERR_NO_HOST;
@@ -55,7 +63,7 @@ int main(int argc, char *argv[]) {
 	if (options.safe && setenv("WLR_RENDERER", "pixman", 1) != 0)
 		error = POOP_ERR_MEMORY;
 	else if (poop_host_allows_start(&env))
-		error = serve(&server);
+		error = serve(&server, &options);
 	poop_server_destroy(server);
 	if (error != POOP_OK) {
 		(void)fprintf(stderr, "poopwm: %s\n", poop_error_string(error));
