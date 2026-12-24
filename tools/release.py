@@ -15,6 +15,8 @@ from pathlib import Path
 from building import ROOT, CommandFailed, build_env, compile_all, configure, run, run_tests
 
 THIN_LTO = ["--buildtype=release", "-Db_lto=true", "-Db_lto_mode=thin"]
+# meson.build hardens our own code. This covers wlroots, which parses what clients send.
+HARDENING = ["-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=3", "-fstack-protector-strong"]
 OUTPUT = ROOT / "build" / "release"
 
 
@@ -49,7 +51,7 @@ def build(native=False):
     profiles.mkdir(parents=True)
 
     print("release: 1/6 building with PGO instrumentation", flush=True)
-    generate = configure("release-generate", [*THIN_LTO, "-Db_pgo=generate"], native)
+    generate = configure("release-generate", [*THIN_LTO, "-Db_pgo=generate"], native, HARDENING)
     compile_all(generate, quiet=True)
 
     print("release: 2/6 recording the PGO profile", flush=True)
@@ -60,7 +62,7 @@ def build(native=False):
     print("release: 3/6 building with the profile, then running all tests", flush=True)
     # BOLT needs the relocations to move functions around.
     optimized = configure(
-        "release-use", [*THIN_LTO, "-Db_pgo=use", "-Dc_link_args=-Wl,--emit-relocs"], native
+        "release-use", [*THIN_LTO, "-Db_pgo=use", "-Dc_link_args=-Wl,--emit-relocs"], native, HARDENING
     )
     # Clang looks for this name in the build directory. Ninja does not track it,
     # so a new profile needs a clean build.

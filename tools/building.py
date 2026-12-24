@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import wrap
+
 ROOT = Path(__file__).resolve().parent.parent
 
 TOOLCHAIN = {"CC": "clang", "CC_LD": "lld", "AR": "llvm-ar", "NM": "llvm-nm"}
@@ -51,8 +53,19 @@ def march(native):
     return ["-march=x86-64"] if platform.machine() == "x86_64" else []
 
 
-def sync_packagefiles(source):
-    """Meson copies packagefiles only on download, so later edits need a push."""
+def sync_subprojects(source):
+    """Meson leaves existing checkouts alone, so moved pins and edited packagefiles need a push."""
+    for path in sorted((source / "subprojects").glob("*.wrap")):
+        checkout = path.with_suffix("")
+        wanted = wrap.revision(path.read_text())
+        # A link leads to our own checkouts, which share_subprojects found to match.
+        if not checkout.is_dir() or checkout.is_symlink() or wrap.is_current(checkout, wanted):
+            continue
+        print(f"{checkout.name}: moving to {wanted}", flush=True)
+        run("meson", "subprojects", "update", "--sourcedir", source, checkout.name, quiet=True)
+        if not wrap.is_current(checkout, wanted):
+            raise CommandFailed(f"{checkout} is not at {wanted}; delete it to download it again")
+
     overlays = source / "subprojects" / "packagefiles"
     for overlay in (path for path in overlays.rglob("*") if path.is_file()):
         relative = overlay.relative_to(overlays)
@@ -63,12 +76,18 @@ def sync_packagefiles(source):
             shutil.copyfile(overlay, target)
 
 
-def configure(name, options, native=None):
-    """Sets up build/<name>, starting over only when the options changed."""
+def c_args_option(flags):
+    return "-Dc_args=[" + ",".join(f"'{flag}'" for flag in flags) + "]"
+
+
+def configure(name, options, native=None, c_args=()):
+    """Sets up build/<name>, starting over only when the options changed.
+
+    c_args apply to wlroots and mimalloc too."""
     if native is None:
         native = not os.environ.get("CI")
-    sync_packagefiles(ROOT)
-    return setup(ROOT / "build" / name, ROOT, [*options, "-Dc_args=" + ",".join(march(native))], quiet=True)
+    sync_subprojects(ROOT)
+    return setup(ROOT / "build" / name, ROOT, [*options, c_args_option([*march(native), *c_args])], quiet=True)
 
 
 def sanitizer_options(names):

@@ -3,11 +3,12 @@
 Every feature starts with a red commit (test:) whose new tests fail, followed by
 a green commit (feat: or fix:) that makes them pass without touching tests.
 Each behavior needs a normal, an edge and a failure test. A test: commit that adds
-no tests is maintenance: everything must still pass, and its edits are printed
-for review.
+no tests is maintenance: everything must still pass.
 
-This proves that tests failed before the code existed. It cannot tell whether an
-assertion is meaningful: that is what review is for.
+This proves that the tests of a feature failed before its code existed. It cannot
+tell whether an assertion is meaningful, whether a refactor: really changes no
+behavior, or whether a change to the checks weakens them. It prints those files
+as "review:", because only a reviewer can judge them.
 """
 
 import os
@@ -25,6 +26,9 @@ TAP_LINE = re.compile(r"(not )?ok \d+ - (\S+)(.*)")
 
 TESTS = ("tests/",)
 SOURCES = ("src/", "include/")
+# Files that decide what gets checked, and how.
+CHECKS = ("tools/", ".github/", ".clang", "meson.", "subprojects/")
+WLROOTS_PIN = "subprojects/wlroots.wrap"
 FORBIDDEN = {
     "test": (),
     "feat": TESTS,
@@ -89,15 +93,23 @@ def _is_ancestor(repo, old, new):
     return _git(repo, "merge-base", "--is-ancestor", old, new, check=False).returncode == 0
 
 
-def _merge_problem(repo, base, parents, sha):
-    """Only untouched merges of the base branch are allowed, as GitHub creates them."""
+def _fields(repo, *args, check=True):
+    """Runs a Git command that separates its output with NUL, so no path gets quoted."""
+    return _git(repo, *args, check=check).stdout.split("\0")
+
+
+def _check_merge(repo, base, parents, sha):
+    """Allows merges of the base branch that change nothing beyond conflicts.
+
+    Returns the problems found and the files whose conflicts were resolved by hand.
+    """
     if len(parents) != 2 or not _is_ancestor(repo, parents[1], base):
-        return "merge of something other than the base branch"
-    merged = _git(repo, "merge-tree", "--write-tree", *parents, check=False)
-    tree = _lines(repo, "rev-parse", f"{sha}^{{tree}}")[0]
-    if merged.returncode != 0 or merged.stdout.split()[0] != tree:
-        return "merge contains changes of its own; rebase instead"
-    return None
+        return ["merge of something other than the base branch"], []
+    automatic, *rest = _fields(repo, "merge-tree", "--write-tree", "--name-only", "-z", *parents, check=False)
+    conflicts = rest[: rest.index("")] if "" in rest else []
+    changed = _fields(repo, "diff-tree", "-r", "--name-only", "--no-renames", "-z", automatic, sha)
+    extra = sorted(set(filter(None, changed)) - set(conflicts))
+    return [f"merge changes {path}, which had no conflict" for path in extra], conflicts
 
 
 def _not_passing(results, tests):
@@ -137,9 +149,9 @@ def check_history(repo, base, run):
     raises BuildError when the tree does not build.
     """
     commits = _lines(repo, "rev-list", "--reverse", "--first-parent", f"{base}..HEAD")
-    added = _lines(repo, "log", "--reverse", "--diff-filter=A", "--format=%H", "HEAD", "--", VERIFIER)
-    if added:
-        skipped = [sha for sha in commits if _is_ancestor(repo, sha, added[0])]
+    if _git(repo, "cat-file", "-e", f"{base}:{VERIFIER}", check=False).returncode != 0:
+        added = _lines(repo, "log", "--reverse", "--diff-filter=A", "--format=%H", "HEAD", "--", VERIFIER)
+        skipped = [sha for sha in commits if added and _is_ancestor(repo, sha, added[0])]
         commits = commits[len(skipped):]
         if skipped:
             print(f"skipping {len(skipped)} commit(s) made before the verifier existed")
@@ -161,37 +173,45 @@ def _replay(repo, base, run, tree, commits):
     before = declared_tests(tree)
     red = None  # the label of a red commit still waiting for its green commit
 
+    def report(label, found, review, note=""):
+        problems.extend(f"{label}: {problem}" for problem in found)
+        print(f"{'FAIL' if found else 'ok'}  {label}{note}")
+        for path in review:
+            print(f"      review: {path}")
+
     for sha in commits:
         subject, _, body = _git(repo, "log", "-1", "--format=%B", sha).stdout.partition("\n")
         label = f"{sha[:7]} {subject}"
-        found = []
         _git(tree, "checkout", "--quiet", "--detach", sha)
-
-        parents = _lines(repo, "log", "-1", "--format=%P", sha)[0].split()
-        if len(parents) > 1:
-            problem = _merge_problem(repo, base, parents, sha)
-            if problem:
-                problems.append(f"{label}: {problem}")
-            before = declared_tests(tree)
-            print(f"{'FAIL' if problem else 'ok'}  {label}")
-            continue
-
         try:
             tests = declared_tests(tree)
         except ValueError as error:
-            problems.append(f"{label}: {error}")
-            print(f"FAIL  {label}")
+            report(label, [str(error)], [])
             continue
+
+        parents = _lines(repo, "log", "-1", "--format=%P", sha)[0].split()
+        if len(parents) > 1:
+            found, resolved = _check_merge(repo, base, parents, sha)
+            if resolved and not red:
+                found += _run_green(run, tree, tests)
+            report(label, found, resolved)
+            before = tests
+            continue
+
+        found = []
         new, removed = tests - before, before - tests
+        fields = _fields(repo, "diff-tree", "--no-commit-id", "--name-status", "-r", "--no-renames", "-z", sha)
+        changes = dict(zip(fields[1::2], fields[0::2]))  # path: status
 
         kind = messages.kind_of(subject)
         if kind is None:
             found.append(f"unknown commit type; use {', '.join(messages.TYPES)}")
-
-        changed = _lines(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", sha)
-        for path in changed:
-            if path.startswith(FORBIDDEN.get(kind, ())):
-                found.append(f"a {kind}: commit must not change {path}")
+        forbidden = FORBIDDEN.get(kind, ())
+        if kind == "test" and not new and WLROOTS_PIN not in changes:
+            forbidden = SOURCES
+        for path in changes:
+            if path.startswith(forbidden):
+                found.append(f"a {kind}: commit must not change {path}" + (" without new tests" if kind == "test" else ""))
 
         allowed = set(re.findall(r"^Removes-Behavior: *(\S+)", body, re.MULTILINE))
         for behavior in sorted({behavior_of(test) for test in removed} - allowed):
@@ -204,30 +224,40 @@ def _replay(repo, base, run, tree, commits):
                 found.append("must directly follow a test: commit that adds tests")
             found += _missing_kinds(tests)
 
-        try:
-            results = run(tree)
-        except BuildError as error:
-            found.append(f"does not build:\n{error}")
+        if kind == "test" and new:
+            found += _run_red(run, tree, tests, new)
         else:
-            if kind == "test":
-                found += _check_red(results, new, tests - new)
-            else:
-                found += _not_passing(results, tests)
+            found += _run_green(run, tree, tests)
 
-        if kind == "test":
-            for path in _edited_tests(repo, sha):
-                print(f"      review: {label} edits existing lines in {path}")
+        driven = kind in ("feat", "fix") or (kind == "test" and new)
+        review = [path for path, status in changes.items() if _needs_review(path, status, driven)]
+        report(label, found, review, f" ({len(new)} new tests)" if new else "")
         red = label if kind == "test" and new else None
         before = tests
-        problems += [f"{label}: {problem}" for problem in found]
-        print(f"{'FAIL' if found else 'ok'}  {label}" + (f" ({len(new)} new tests)" if new else ""))
 
     if red:
         problems.append(f"{red}: not followed by a feat: or fix: commit")
     return problems
 
 
-def _edited_tests(repo, sha):
-    """Files under tests/ in which the commit changed or deleted existing lines."""
-    rows = (line.split("\t") for line in _lines(repo, "diff-tree", "--no-commit-id", "--numstat", "-r", sha))
-    return [path for _, deleted, path in rows if path.startswith(TESTS) and deleted != "0"]
+def _needs_review(path, status, driven):
+    """What a machine can't judge: edited tests, untested code and changed checks."""
+    if path.startswith(TESTS):
+        return status != "A"
+    if path.startswith(SOURCES):
+        return not driven
+    return path.startswith(CHECKS)
+
+
+def _run_red(run, tree, tests, new):
+    try:
+        return _check_red(run(tree), new, tests - new)
+    except BuildError as error:
+        return [f"does not build:\n{error}"]
+
+
+def _run_green(run, tree, tests):
+    try:
+        return _not_passing(run(tree), tests)
+    except BuildError as error:
+        return [f"does not build:\n{error}"]

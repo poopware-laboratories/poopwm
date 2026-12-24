@@ -1,5 +1,7 @@
 """Tests for tools/tdd.py, using small temporary Git repositories."""
 
+import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -82,6 +84,13 @@ class HistoryTest(unittest.TestCase):
 
     def check(self, base="main"):
         return tdd.check_history(self.repo, base, fake_run)
+
+    def printed(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            problems = self.check()
+        self.assertEqual(problems, [])
+        return output.getvalue()
 
     def assert_problem(self, *fragments, count=1):
         problems = self.check()
@@ -214,6 +223,47 @@ class HistoryTest(unittest.TestCase):
         self.commit("stuff", {"notes": "x"})
         self.assert_problem("stuff", "commit type")
 
+    def test_added_lines_in_existing_tests_are_shown(self):
+        self.commit("test: tidy", {"tests/a.c": "// early return\n" + declare("old")})
+        self.assertIn("review: tests/a.c", self.printed())
+
+    def test_new_test_files_are_not_shown(self):
+        self.red()
+        self.green()
+        self.assertNotIn("review: tests/b.c", self.printed())
+
+    def test_untested_source_changes_are_shown(self):
+        self.commit("refactor: tidy", {"src/a.c": "x"})
+        self.assertIn("review: src/a.c", self.printed())
+
+    def test_changes_to_the_checks_are_shown(self):
+        self.commit("build: tidy", {"tools/tdd.py": "y", ".clang-tidy": "x"})
+        output = self.printed()
+        self.assertIn("review: tools/tdd.py", output)
+        self.assertIn("review: .clang-tidy", output)
+
+    def test_maintenance_of_tests_that_edits_source(self):
+        self.commit("test: tidy", {"src/a.c": "x"})
+        self.assert_problem("src/a.c")
+
+    def test_wlroots_update_may_edit_tests_and_source(self):
+        self.commit("test: update wlroots", {"src/a.c": "x", "subprojects/wlroots.wrap": "x"})
+        self.assertIn("review: src/a.c", self.printed())
+
+    def test_paths_with_unusual_characters(self):
+        self.commit("docs: explain", {"src/caf\u00e9 \t.c": "x"})
+        self.assert_problem("src/caf")
+
+    def test_old_commits_are_not_skipped_when_the_base_has_the_verifier(self):
+        self.git("switch", "-q", "--orphan", "stale")
+        self.commit("Initial commit", {"notes": "x"})
+        self.git("switch", "-q", "main")
+        self.git("merge", "-q", "--allow-unrelated-histories", "--no-edit", "stale")
+        self.git("switch", "-q", "stale")
+        self.commit("anything goes", {"src/a.c": "x"})
+        self.commit("build: add the verifier", {"tools/tdd.py": "x"})
+        self.assertTrue(any("anything goes" in problem for problem in self.check()))
+
     def test_commits_up_to_the_verifier_are_skipped(self):
         self.git("switch", "-q", "--orphan", "fresh")
         root = self.commit("Initial commit", {"notes": "x"})
@@ -240,6 +290,36 @@ class HistoryTest(unittest.TestCase):
         self.git("merge", "-q", "--no-commit", "--no-ff", "main")
         self.commit("Merge branch 'main'", {"src/sneaky.c": "x"})
         self.assert_problem("merge")
+
+    def conflict(self, **resolution):
+        """Merges a conflicting main. Extra files are changes smuggled into the merge."""
+        self.commit("docs: here", {"README.md": "ours\n"})
+        self.git("switch", "-q", "main")
+        self.commit("docs: elsewhere", {"README.md": "theirs\n"})
+        self.git("switch", "-q", "work")
+        subprocess.run(["git", "merge", "-q", "main"], cwd=self.repo, env=GIT_ENV, capture_output=True)
+        self.commit("Merge branch 'main'", {"README.md": "ours\ntheirs\n", **resolution})
+
+    def test_resolved_conflict_is_accepted_and_shown(self):
+        self.conflict()
+        self.assertIn("review: README.md", self.printed())
+
+    def test_resolved_conflict_with_other_changes(self):
+        self.conflict(**{"src/sneaky.c": "x"})
+        self.assert_problem("src/sneaky.c")
+
+    def test_resolved_conflict_that_breaks_tests(self):
+        self.conflict(results="old__edge__works fail\n")
+        self.assertTrue(self.check())
+
+    def test_merge_that_brings_in_a_duplicate_test(self):
+        self.red()
+        self.green()
+        self.git("switch", "-q", "main")
+        self.commit("test: elsewhere", {"tests/c.c": declare("new")})
+        self.git("switch", "-q", "work")
+        self.git("merge", "-q", "--no-edit", "main")
+        self.assert_problem("declared twice")
 
     def test_merge_from_another_branch(self):
         self.git("switch", "-q", "-c", "side")

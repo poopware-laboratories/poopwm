@@ -27,6 +27,7 @@ from building import (  # noqa: E402
     SANITIZERS,
     CommandFailed,
     build_env,
+    c_args_option,
     compile_all,
     configure,
     march,
@@ -34,6 +35,7 @@ from building import (  # noqa: E402
     run_tests,
     sanitizer_options,
     setup,
+    sync_subprojects,
 )
 
 CODE_DIRS = ("src", "include", "tests")
@@ -67,14 +69,15 @@ def share_subprojects(tree):
             if link.exists():
                 shutil.rmtree(link)
             link.symlink_to(ours / name, target_is_directory=True)
+    sync_subprojects(tree)
 
 
 def replay_run(tree):
     """Builds another checkout and returns the result of each of its tests."""
     build = tree.parent / "build"
-    share_subprojects(tree)
     try:
-        setup(build, tree, [*DEBUG, "-Dc_args=" + ",".join(march(not os.environ.get("CI")))], quiet=True)
+        share_subprojects(tree)
+        setup(build, tree, [*DEBUG, c_args_option(march(not os.environ.get("CI")))], quiet=True)
         compile_all(build, quiet=True)
     except CommandFailed as failure:
         raise tdd.BuildError(str(failure)) from None
@@ -232,8 +235,7 @@ def cmd_bump_wlroots(args):
         return
     path.write_text(updated)
     print(f"wlroots is now pinned to {sha}; review {path.relative_to(ROOT)} and commit it yourself")
-    run("meson", "subprojects", "update", "wlroots")
-    cmd_check(args)
+    cmd_check(args)  # updates the checkout first
 
 
 def main():
