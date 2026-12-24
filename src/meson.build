@@ -21,6 +21,7 @@ endif
 platform_dep = declare_dependency(
 	link_with: static_library(
 		'poopwm-platform',
+		'platform/listen_socket.c',
 		'platform/ready.c',
 		'platform/server.c',
 		host_machine.system() == 'linux' ? 'platform/realtime_linux.c' : 'platform/realtime_none.c',

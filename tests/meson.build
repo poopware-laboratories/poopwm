@@ -95,6 +95,19 @@ test(
 	protocol: 'tap',
 )
 
+test(
+	'listen_socket',
+	executable(
+		'listen_socket_test',
+		'headless/listen_socket_test.c',
+		c_args: test_c_args,
+		include_directories: test_support_inc,
+		dependencies: [platform_dep, mimalloc_dep, cmocka_dep, test_client_dep],
+	),
+	env: test_env,
+	protocol: 'tap',
+)
+
 if host_machine.system() == 'linux'
 	test(
 		'realtime',
