@@ -39,6 +39,21 @@ BOLT uses instrumentation because not every CPU can record branches. The profile
 come from the headless backend, so they say nothing about DRM or GPU rendering.
 Nobody has benchmarked the result yet.
 
+Everything is optimized with `-O3`, wlroots and mimalloc too, both when compiling and
+when linking. Debug and sanitizer builds are not optimized at all, because the
+optimizer can hide bugs.
+
+These were tried on the headless profile and left out:
+
+| Flag | Result |
+|---|---|
+| `-fno-semantic-interposition` | Identical code: a static program has nothing to interpose |
+| `-Wl,-z,pack-relative-relocs` | Broken program after BOLT |
+| BOLT's `-icf`, `-peepholes`, `-inline-small-functions`, `-simplify-rodata-loads`, `-jump-tables`, `-split-all-cold`, `-split-strategy=cdsplit`, `-frame-opt`, `-sctc-mode` | No change in executed instructions or taken branches |
+| BOLT's `-indirect-call-promotion` | Slightly more instructions |
+
+Try them again once a benchmark renders real windows.
+
 Identical code folding is on only in the final build. LLD cannot apply it to
 Clang's own runtime libraries, which profiling and the sanitizers link in.
 
