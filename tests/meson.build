@@ -44,7 +44,17 @@ if get_option('mimalloc')
 	)
 endif
 
-foreach name : ['bus_choice', 'error', 'host', 'options', 'restart', 'session_env', 'sync']
+foreach name : [
+	'announce',
+	'bus_choice',
+	'error',
+	'host',
+	'options',
+	'restart',
+	'session_env',
+	'shared',
+	'sync',
+]
 	test(
 		name,
 		executable(
