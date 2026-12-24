@@ -1,0 +1,4 @@
+# GitHub's own runners that actionlint doesn't know yet. Remove them once it does.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04-arm
