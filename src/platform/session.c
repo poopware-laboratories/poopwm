@@ -107,7 +107,7 @@ static void end(struct session *session, enum poop_error result) {
 
 static void handle_failure(struct session *session, const char *what) {
 	struct poop_restart_decision next =
-		poop_restart_next(&session->failures, now_ms());
+		poop_restart_next(&session->failures, now_ms(), 0);
 	const char *plan = "starting it again";
 	if (next.action == POOP_RESTART_SAFE)
 		plan = "starting it again in safe mode";

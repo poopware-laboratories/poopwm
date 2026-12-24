@@ -14,7 +14,8 @@ static void forget_old(struct poop_restart *state, int64_t now_ms) {
 }
 
 struct poop_restart_decision poop_restart_next(
-	struct poop_restart *state, int64_t now_ms) {
+	struct poop_restart *state, int64_t now_ms, int64_t starting_ms) {
+	(void)starting_ms;
 	static const int delays_ms[] = {0, 1000, 2000};
 	forget_old(state, now_ms);
 	size_t earlier = state->count;

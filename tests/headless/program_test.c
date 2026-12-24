@@ -7,6 +7,7 @@
 #include "poopwm/core/error.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
 #include <sched.h>
 #include <signal.h>
@@ -242,6 +243,41 @@ static void expect_closed_is_refused(const char *option) {
 	assert_non_null(strstr(text, "99"));
 }
 
+// Starts poopwm with a pipe that only the test keeps open. Returns our end.
+static int start_with_parent(struct poop_process *program) {
+	int ends[2];
+	assert_int_equal(pipe(ends), 0);
+	assert_int_equal(fcntl(ends[1], F_SETFD, FD_CLOEXEC), 0);
+	char parent_fd[16];
+	(void)snprintf(parent_fd, sizeof(parent_fd), "%d", ends[0]);
+	const char *const arguments[] = {"--parent-fd", parent_fd, NULL};
+	*program = spawn_with(arguments, none);
+	close(ends[0]);
+	return ends[1];
+}
+
+POOP_TEST(program_handover, normal, logs_out_when_the_parent_is_gone) {
+	struct poop_process program;
+	int parent = start_with_parent(&program);
+	char name[64];
+	poop_wait_until_ready(&program, name, sizeof(name));
+	struct sockaddr_un address = poop_socket_address(name);
+	expect_answer(&address);
+	close(parent);
+	assert_int_equal(poop_process_finish(&program), 0);
+	assert_int_equal(access(address.sun_path, F_OK), -1);
+}
+
+POOP_TEST(program_handover, edge, notices_a_parent_that_left_early) {
+	struct poop_process program;
+	close(start_with_parent(&program));
+	assert_int_equal(poop_process_finish(&program), 0);
+}
+
+POOP_TEST(program_handover, failure, refuses_a_closed_parent_fd) {
+	expect_closed_is_refused("--parent-fd");
+}
+
 POOP_TEST(program_handover, failure, refuses_descriptors_that_are_not_open) {
 	expect_closed_is_refused("--socket-fd");
 	expect_closed_is_refused("--ready-fd");
@@ -266,6 +302,9 @@ int main(void) {
 		POOP_CASE(program_handover, normal, clients_see_poopwm_as_the_owner),
 		POOP_CASE(program_handover, edge, announcement_ends_with_an_empty_line),
 		POOP_CASE(program_handover, failure, survives_if_nobody_waits),
+		POOP_CASE(program_handover, normal, logs_out_when_the_parent_is_gone),
+		POOP_CASE(program_handover, edge, notices_a_parent_that_left_early),
+		POOP_CASE(program_handover, failure, refuses_a_closed_parent_fd),
 		POOP_CASE(
 			program_handover, failure, refuses_descriptors_that_are_not_open),
 	};

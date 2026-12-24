@@ -180,6 +180,22 @@ POOP_TEST(session, edge, logout_ends_the_session) {
 	expect_logged("XDG_CURRENT_DESKTOP=poopwm:wlroots\n");
 }
 
+// For example in tmux on a TTY, where the variable is left from an old session.
+// poopwm would connect to its own socket and wait for itself.
+POOP_TEST(session, edge, our_own_socket_is_no_parent_session) {
+	setenv("WAYLAND_DISPLAY", "wayland-0", 1); // free, so we take it
+	struct poop_process by_name = start_with_fake("logout");
+	assert_int_equal(poop_process_finish(&by_name), 0);
+	expect_logged("WAYLAND_DISPLAY=(unset) ");
+
+	struct sockaddr_un address = poop_socket_address("wayland-0");
+	setenv("WAYLAND_DISPLAY", address.sun_path, 1);
+	struct poop_process by_path = start_with_fake("logout");
+	unsetenv("WAYLAND_DISPLAY");
+	assert_int_equal(poop_process_finish(&by_path), 0);
+	expect_logged("WAYLAND_DISPLAY=(unset) ");
+}
+
 POOP_TEST(session, edge, signal_ends_the_wait_for_a_restart) {
 	struct poop_process session = start_with_fake("crash");
 	wait_for_starts(&session, 2); // the third start is a second away
@@ -253,6 +269,36 @@ POOP_TEST(session, failure, silence_counts_as_a_crash) {
 	expect_end(&session, 0, "did not answer");
 }
 
+// Otherwise it would go on without anybody to restart it, and the next session
+// would take over its socket.
+POOP_TEST(session, failure, compositor_ends_if_the_session_dies) {
+	struct poop_process session =
+		start_session(poop_require_env("POOPWM_BINARY"));
+	char name[64];
+	poop_wait_until_ready(&session, name, sizeof(name));
+	struct sockaddr_un address = poop_socket_address(name);
+	pid_t compositor = poop_peer_pid(address.sun_path);
+	assert_true(compositor > 1);
+	assert_int_equal(kill(session.pid, SIGKILL), 0);
+	assert_int_equal(poop_process_finish(&session), -1);
+
+	// Nobody listens any more once it is gone.
+	int client = 0;
+	for (int waited = 0; client >= 0 && waited < 3000; waited += 10) {
+		client = poop_client_connect(address.sun_path);
+		if (client >= 0)
+			close(client);
+		poll(NULL, 0, 10);
+	}
+	if (client >= 0)
+		(void)kill(compositor, SIGKILL);
+	assert_int_equal(client, -1);
+	char lock[sizeof(address.sun_path) + 8];
+	(void)snprintf(lock, sizeof(lock), "%s.lock", address.sun_path);
+	assert_int_equal(unlink(lock), 0);
+	assert_int_equal(unlink(address.sun_path), 0);
+}
+
 POOP_TEST(session, failure, bad_runtime_dir_is_explained) {
 	static const char *const no_runtime_dir[] = {"XDG_RUNTIME_DIR", NULL};
 	struct poop_process session =
@@ -292,12 +338,14 @@ int main(void) {
 		POOP_CASE(session, normal, prints_its_version),
 		POOP_CASE(session, edge, socket_survives_a_crash),
 		POOP_CASE(session, edge, logout_ends_the_session),
+		POOP_CASE(session, edge, our_own_socket_is_no_parent_session),
 		POOP_CASE(session, edge, signal_ends_the_wait_for_a_restart),
 		POOP_CASE(session, edge, works_without_standard_streams),
 		POOP_CASE(session, failure, kills_a_compositor_that_ignores_logout),
 		POOP_CASE(session, failure, falls_back_to_safe_mode_then_gives_up),
 		POOP_CASE(session, failure, does_not_repeat_what_cannot_work),
 		POOP_CASE(session, failure, silence_counts_as_a_crash),
+		POOP_CASE(session, failure, compositor_ends_if_the_session_dies),
 		POOP_CASE(session, failure, bad_runtime_dir_is_explained),
 		POOP_CASE(session, failure, rejects_unknown_options),
 	};

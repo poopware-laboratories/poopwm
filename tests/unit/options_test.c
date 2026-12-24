@@ -89,6 +89,33 @@ POOP_TEST(options_parse, failure, names_the_bad_argument) {
 }
 
 // Whichever is closed first would take the other one with it.
+POOP_TEST(options_parse, normal, reads_the_parent_descriptor) {
+	struct poop_options options;
+	const char *bad = NULL;
+	static const char *const none[] = {NULL};
+	assert_true(parse(none, &options, &bad));
+	assert_int_equal(options.parent_fd, -1);
+	static const char *const given[] = {"--parent-fd", "7", NULL};
+	assert_true(parse(given, &options, &bad));
+	assert_int_equal(options.parent_fd, 7);
+}
+
+POOP_TEST(options_parse, failure, parent_descriptor_is_checked_too) {
+	struct poop_options options;
+	const char *bad = NULL;
+	static const char *const stdio[] = {"--parent-fd", "2", NULL};
+	assert_false(parse(stdio, &options, &bad));
+	assert_ptr_equal(bad, stdio[1]);
+	static const char *const like_ready[] = {
+		"--ready-fd", "5", "--parent-fd", "5", NULL};
+	assert_false(parse(like_ready, &options, &bad));
+	assert_ptr_equal(bad, like_ready[3]);
+	static const char *const like_socket[] = {
+		"--parent-fd", "5", "--socket-fd", "5", NULL};
+	assert_false(parse(like_socket, &options, &bad));
+	assert_ptr_equal(bad, like_socket[3]);
+}
+
 POOP_TEST(options_parse, failure, one_descriptor_cannot_do_both) {
 	struct poop_options options;
 	const char *bad = NULL;
@@ -160,6 +187,8 @@ int main(void) {
 		POOP_CASE(options_parse, edge, last_value_wins),
 		POOP_CASE(options_parse, failure, names_the_bad_argument),
 		POOP_CASE(options_parse, failure, one_descriptor_cannot_do_both),
+		POOP_CASE(options_parse, normal, reads_the_parent_descriptor),
+		POOP_CASE(options_parse, failure, parent_descriptor_is_checked_too),
 		POOP_CASE(session_options, normal, reads_every_option),
 		POOP_CASE(
 			session_options, edge, timeout_is_between_a_second_and_an_hour),

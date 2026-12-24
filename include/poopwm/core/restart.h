@@ -27,8 +27,9 @@ struct poop_restart {
 
 // Records a failure at now_ms, on a clock that never goes back, and decides.
 // The third failure within a minute leads to safe mode, and the third one there
-// ends the session.
+// ends the session. The minute doesn't include starting_ms, the time that the
+// compositor spent on starting: one that hangs each time must get there too.
 struct poop_restart_decision poop_restart_next(
-	struct poop_restart *state, int64_t now_ms);
+	struct poop_restart *state, int64_t now_ms, int64_t starting_ms);
 
 #endif
