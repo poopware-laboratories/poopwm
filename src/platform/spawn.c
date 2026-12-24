@@ -33,23 +33,24 @@ static int reset_signals(posix_spawnattr_t *attributes) {
 // Copying a descriptor onto itself keeps it open in the child, although it is
 // marked close-on-exec here.
 static int keep_open(
-	posix_spawn_file_actions_t *actions, int socket_fd, int ready_fd) {
-	int error = posix_spawn_file_actions_adddup2(actions, socket_fd, socket_fd);
-	if (error == 0)
-		error = posix_spawn_file_actions_adddup2(actions, ready_fd, ready_fd);
+	posix_spawn_file_actions_t *actions, const int *fds, size_t count) {
+	int error = 0;
+	for (size_t i = 0; i < count && error == 0; i++)
+		error = posix_spawn_file_actions_adddup2(actions, fds[i], fds[i]);
 	return error;
 }
 
-static int spawn(
-	const char *path, int socket_fd, int ready_fd, bool safe, pid_t *pid) {
+static int start(const struct poop_spawn *spawn, int ready_fd, pid_t *pid) {
 	extern char **environ;
-	char socket_text[NUMBER_SIZE];
-	char ready_text[NUMBER_SIZE];
-	(void)snprintf(socket_text, sizeof(socket_text), "%d", socket_fd);
-	(void)snprintf(ready_text, sizeof(ready_text), "%d", ready_fd);
+	const int fds[] = {spawn->socket_fd, ready_fd, spawn->parent_fd};
+	enum { COUNT = sizeof(fds) / sizeof(fds[0]) };
+	char numbers[COUNT][NUMBER_SIZE];
+	for (size_t i = 0; i < COUNT; i++)
+		(void)snprintf(numbers[i], sizeof(numbers[i]), "%d", fds[i]);
 	// Tools such as fastfetch show the first one as the window manager.
-	char *argv[] = {(char *)"poopwm", (char *)"--socket-fd", socket_text,
-		(char *)"--ready-fd", ready_text, safe ? (char *)"--safe" : NULL, NULL};
+	char *argv[] = {(char *)"poopwm", (char *)"--socket-fd", numbers[0],
+		(char *)"--ready-fd", numbers[1], (char *)"--parent-fd", numbers[2],
+		spawn->safe ? (char *)"--safe" : NULL, NULL};
 
 	posix_spawn_file_actions_t actions;
 	int error = posix_spawn_file_actions_init(&actions);
@@ -58,12 +59,12 @@ static int spawn(
 	posix_spawnattr_t attributes;
 	error = posix_spawnattr_init(&attributes);
 	if (error == 0) {
-		error = keep_open(&actions, socket_fd, ready_fd);
+		error = keep_open(&actions, fds, COUNT);
 		if (error == 0)
 			error = reset_signals(&attributes);
 		if (error == 0)
-			error =
-				posix_spawn(pid, path, &actions, &attributes, argv, environ);
+			error = posix_spawn(
+				pid, spawn->path, &actions, &attributes, argv, environ);
 		posix_spawnattr_destroy(&attributes);
 	}
 	posix_spawn_file_actions_destroy(&actions);
@@ -71,7 +72,7 @@ static int spawn(
 }
 
 int poop_spawn_compositor(
-	const char *path, int socket_fd, bool safe, struct poop_spawned *out) {
+	const struct poop_spawn *spawn, struct poop_spawned *out) {
 	int ends[2];
 	if (pipe(ends) != 0)
 		return errno;
@@ -81,7 +82,7 @@ int poop_spawn_compositor(
 		fcntl(ends[0], F_SETFL, O_NONBLOCK) != 0)
 		error = errno;
 	if (error == 0)
-		error = spawn(path, socket_fd, ends[1], safe, &out->pid);
+		error = start(spawn, ends[1], &out->pid);
 	close(ends[1]);
 	if (error != 0)
 		close(ends[0]);

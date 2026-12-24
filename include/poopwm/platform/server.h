@@ -17,12 +17,18 @@ enum poop_error poop_server_create(struct poop_server **out);
 // descriptor from here on, even on error. On error, destroy the server.
 enum poop_error poop_server_start(struct poop_server *server, int socket_fd);
 
+// Logs out when the other end of a pipe is closed, which also happens if the
+// process that holds it dies. parent_fd must stay open until the server is
+// destroyed.
+enum poop_error poop_server_watch_parent(
+	struct poop_server *server, int parent_fd);
+
 // The name for WAYLAND_DISPLAY, or NULL before a successful start.
 const char *poop_server_socket(const struct poop_server *server);
 
 // Runs until SIGINT or SIGTERM arrives and returns that signal, even if it
-// arrived before the call. Returns 0 if the backend went away instead, for
-// example because the parent session ended.
+// arrived before the call. Returns SIGHUP if the parent is gone. Returns 0 if
+// the backend went away instead, for example because the parent session ended.
 int poop_server_run(struct poop_server *server);
 
 // Disconnects all clients and frees the server. NULL is allowed.

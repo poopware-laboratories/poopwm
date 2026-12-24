@@ -44,7 +44,10 @@ struct session {
 	const struct poop_session_config *config;
 	int socket_fd;
 	int wake_fd; // readable after a signal
+	int parent_fd; // for the compositor to notice that we are gone
 	enum phase phase;
+	int64_t started; // when the compositor was
+	int64_t starting_ms; // until it announced itself or failed
 	int64_t deadline; // when the phase takes too long, or NEVER
 	struct poop_restart failures;
 	bool safe;
@@ -58,6 +61,10 @@ struct session {
 static volatile sig_atomic_t logout_requested;
 static int wake_ends[2];
 
+// Nothing is ever written here. Only we have the write end, so the compositor
+// sees the other one end when we do, no matter how.
+static int life_ends[2];
+
 static void handle_signal(int number) {
 	int interrupted = errno;
 	if (number != SIGCHLD)
@@ -66,13 +73,17 @@ static void handle_signal(int number) {
 	errno = interrupted;
 }
 
-static bool catch_signals(void) {
-	if (pipe(wake_ends) != 0)
+static bool open_pipe(int ends[2]) {
+	if (pipe(ends) != 0)
 		return false;
 	for (int i = 0; i < 2; i++)
-		if (fcntl(wake_ends[i], F_SETFD, FD_CLOEXEC) != 0 ||
-			fcntl(wake_ends[i], F_SETFL, O_NONBLOCK) != 0)
+		if (fcntl(ends[i], F_SETFD, FD_CLOEXEC) != 0 ||
+			fcntl(ends[i], F_SETFL, O_NONBLOCK) != 0)
 			return false;
+	return true;
+}
+
+static bool catch_signals(void) {
 	static const int numbers[] = {SIGCHLD, SIGHUP, SIGINT, SIGTERM};
 	struct sigaction action = {.sa_handler = handle_signal};
 	action.sa_flags = SA_RESTART;
@@ -106,8 +117,11 @@ static void end(struct session *session, enum poop_error result) {
 }
 
 static void handle_failure(struct session *session, const char *what) {
+	int64_t now = now_ms();
+	if (session->phase == PHASE_STARTING)
+		session->starting_ms = now - session->started;
 	struct poop_restart_decision next =
-		poop_restart_next(&session->failures, now_ms(), 0);
+		poop_restart_next(&session->failures, now, session->starting_ms);
 	const char *plan = "starting it again";
 	if (next.action == POOP_RESTART_SAFE)
 		plan = "starting it again in safe mode";
@@ -124,9 +138,16 @@ static void handle_failure(struct session *session, const char *what) {
 
 static void start_compositor(struct session *session) {
 	const char *path = session->config->compositor;
+	const struct poop_spawn spawn = {
+		.path = path,
+		.socket_fd = session->socket_fd,
+		.parent_fd = session->parent_fd,
+		.safe = session->safe,
+	};
 	struct poop_spawned spawned;
-	int error = poop_spawn_compositor(
-		path, session->socket_fd, session->safe, &spawned);
+	session->started = now_ms();
+	session->starting_ms = 0;
+	int error = poop_spawn_compositor(&spawn, &spawned);
 	if (error == 0) {
 		session->compositor = spawned.pid;
 		session->ready_fd = spawned.ready_fd;
@@ -164,8 +185,10 @@ static void read_ready_message(struct session *session) {
 			bool ends_line = text[i] == '\n';
 			if (ends_line && session->at_line_start) {
 				close_ready_fd(session);
-				if (session->phase == PHASE_STARTING)
-					enter(session, PHASE_RUNNING, -1);
+				if (session->phase != PHASE_STARTING)
+					return;
+				session->starting_ms = now_ms() - session->started;
+				enter(session, PHASE_RUNNING, -1);
 				return;
 			}
 			session->at_line_start = ends_line;
@@ -250,6 +273,7 @@ static enum poop_error run(
 		.config = config,
 		.socket_fd = socket_fd,
 		.wake_fd = wake_ends[0],
+		.parent_fd = life_ends[0],
 		.ready_fd = -1,
 	};
 	enter(&session, PHASE_WAITING, 0);
@@ -278,7 +302,14 @@ static enum poop_error check_runtime_dir(const char *path) {
 
 // WAYLAND_DISPLAY and DISPLAY stay as they are: if we run inside another
 // session, poopwm needs them to open its window there.
-static bool describe_session(void) {
+static bool describe_session(const struct poop_listen_socket *listener) {
+	// Unless it names our own socket. Then that session is long gone.
+	const char *display = getenv("WAYLAND_DISPLAY");
+	if (display != NULL &&
+		(strcmp(display, listener->name) == 0 ||
+			strcmp(display, listener->address.sun_path) == 0) &&
+		unsetenv("WAYLAND_DISPLAY") != 0)
+		return false;
 	const struct poop_session_env inherited = {
 		.wayland_display = getenv("WAYLAND_DISPLAY"),
 		.x11_display = getenv("DISPLAY"),
@@ -299,14 +330,15 @@ enum poop_error poop_session_run(const struct poop_session_config *config) {
 	enum poop_error error = check_runtime_dir(runtime_dir);
 	if (error != POOP_OK)
 		return error;
-	if (!catch_signals())
+	if (!open_pipe(wake_ends) || !open_pipe(life_ends) || !catch_signals())
 		return POOP_ERR_SIGNAL;
 	struct poop_listen_socket listener;
 	error = poop_listen_socket_open(runtime_dir, &listener);
 	if (error != POOP_OK)
 		return error;
 	// This may invalidate runtime_dir.
-	error = describe_session() ? run(config, listener.fd) : POOP_ERR_MEMORY;
+	error = describe_session(&listener) ? run(config, listener.fd)
+										: POOP_ERR_MEMORY;
 	poop_listen_socket_close(&listener);
 	return error;
 }

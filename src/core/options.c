@@ -25,6 +25,8 @@ static bool parse_number(const char *text, long min, long max, int *number) {
 	return true;
 }
 
+static bool is_same(int fd, int other_fd) { return fd >= 0 && fd == other_fd; }
+
 bool poop_options_parse(
 	int argc, char *const argv[], struct poop_options *out, const char **bad) {
 	*out =
@@ -41,6 +43,8 @@ bool poop_options_parse(
 			fd = &out->socket_fd;
 		else if (strcmp(argv[i], "--ready-fd") == 0)
 			fd = &out->ready_fd;
+		else if (strcmp(argv[i], "--parent-fd") == 0)
+			fd = &out->parent_fd;
 		else
 			return false;
 		if (fd == NULL)
@@ -52,8 +56,10 @@ bool poop_options_parse(
 			return false;
 		last_fd = argv[i];
 	}
-	// One descriptor cannot do both jobs: whichever ends first would close it.
-	bool same = out->socket_fd >= 0 && out->socket_fd == out->ready_fd;
+	// One descriptor cannot do two jobs: whichever ends first would close it.
+	bool same = is_same(out->socket_fd, out->ready_fd) ||
+		is_same(out->socket_fd, out->parent_fd) ||
+		is_same(out->ready_fd, out->parent_fd);
 	*bad = same ? last_fd : NULL;
 	return !same;
 }

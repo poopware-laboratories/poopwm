@@ -17,6 +17,7 @@
 #include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -32,6 +33,7 @@ struct poop_server {
 	struct wl_display *display;
 	struct wl_event_source *sigint;
 	struct wl_event_source *sigterm;
+	struct wl_event_source *parent; // or NULL
 	struct wlr_backend *backend; // NULL once lost
 	struct wl_listener backend_destroy;
 	struct wl_list parts; // backend_part.link
@@ -210,6 +212,22 @@ enum poop_error poop_server_start(struct poop_server *server, int socket_fd) {
 	return POOP_OK;
 }
 
+static int handle_parent_gone(int fd, uint32_t mask, void *data) {
+	(void)fd;
+	(void)mask;
+	wlr_log(WLR_ERROR, "The session program is gone, logging out");
+	return handle_signal(SIGHUP, data);
+}
+
+enum poop_error poop_server_watch_parent(
+	struct poop_server *server, int parent_fd) {
+	// Without any events asked for, only the end of the pipe is reported.
+	server->parent =
+		wl_event_loop_add_fd(wl_display_get_event_loop(server->display),
+			parent_fd, 0, handle_parent_gone, server);
+	return server->parent != NULL ? POOP_OK : POOP_ERR_PARENT_FD;
+}
+
 const char *poop_server_socket(const struct poop_server *server) {
 	return server->socket;
 }
@@ -236,6 +254,8 @@ void poop_server_destroy(struct poop_server *server) {
 	if (server->renderer != NULL)
 		wlr_renderer_destroy(server->renderer);
 	destroy_backend(server);
+	if (server->parent != NULL)
+		wl_event_source_remove(server->parent);
 	if (server->sigterm != NULL)
 		wl_event_source_remove(server->sigterm);
 	if (server->sigint != NULL)

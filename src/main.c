@@ -22,6 +22,10 @@ static enum poop_error serve(
 	enum poop_error error = poop_server_create(server);
 	if (error != POOP_OK)
 		return error;
+	if (options->parent_fd >= 0)
+		error = poop_server_watch_parent(*server, options->parent_fd);
+	if (error != POOP_OK)
+		return error;
 	error = poop_server_start(*server, options->socket_fd);
 	if (error != POOP_OK)
 		return error;
@@ -62,7 +66,8 @@ int main(int argc, char *argv[]) {
 		printf("poopwm %s\n", POOP_VERSION_FULL);
 		return EXIT_SUCCESS;
 	}
-	if (!claim(options.socket_fd) || !claim(options.ready_fd))
+	if (!claim(options.socket_fd) || !claim(options.ready_fd) ||
+		!claim(options.parent_fd))
 		return POOP_EXIT_BAD_ARGUMENTS;
 
 	const struct poop_host_env env = {
