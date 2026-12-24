@@ -20,8 +20,7 @@ static enum poop_error serve(struct poop_server **server) {
 	printf("WAYLAND_DISPLAY=%s\n", poop_server_socket(*server));
 	(void)fflush(stdout);
 
-	poop_server_run(*server);
-	return POOP_OK;
+	return poop_server_run(*server) != 0 ? POOP_OK : POOP_ERR_BACKEND_LOST;
 }
 
 int main(void) {

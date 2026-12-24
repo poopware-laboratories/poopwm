@@ -30,7 +30,7 @@ const char *poop_error_string(enum poop_error error) {
 	case POOP_ERR_START:
 		return "could not start the backend";
 	case POOP_ERR_BACKEND_LOST:
-		return "";
+		return "the backend went away; did the parent session end?";
 	}
 	return "unknown error";
 }

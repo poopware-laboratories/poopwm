@@ -3,12 +3,15 @@
 #include "poopwm/core/error.h"
 
 #include <wayland-server-core.h>
+#include <wayland-util.h>
 #include <wlr/backend.h>
+#include <wlr/backend/multi.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_scene.h>
 
 #include <signal.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdlib.h>
 
@@ -16,12 +19,22 @@ struct poop_server {
 	struct wl_display *display;
 	struct wl_event_source *sigint;
 	struct wl_event_source *sigterm;
-	struct wlr_backend *backend;
+	struct wlr_backend *backend; // NULL once lost
+	struct wl_listener backend_destroy;
+	struct wl_list parts; // backend_part.link
+	bool parts_incomplete; // out of memory while filling parts
 	struct wlr_renderer *renderer;
 	struct wlr_allocator *allocator;
 	struct wlr_scene *scene;
 	const char *socket; // owned by the display
 	int received_signal; // 0 until one arrives
+};
+
+// One of the backends inside server->backend, such as a parent session.
+struct backend_part {
+	struct wl_list link;
+	struct wl_listener destroy;
+	struct poop_server *server;
 };
 
 static int handle_signal(int number, void *data) {
@@ -31,8 +44,66 @@ static int handle_signal(int number, void *data) {
 	return 0;
 }
 
+static void forget_part(struct backend_part *part) {
+	wl_list_remove(&part->destroy.link);
+	wl_list_remove(&part->link);
+	free(part);
+}
+
+// wlroots destroys the backend by itself when a parent session it detected
+// ends.
+static void handle_backend_destroy(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct poop_server *server =
+		wl_container_of(listener, server, backend_destroy);
+	wl_list_remove(&server->backend_destroy.link);
+	server->backend = NULL;
+	wl_display_terminate(server->display);
+}
+
+// With an explicit WLR_BACKENDS, it leaves an empty backend behind instead.
+static void handle_part_destroy(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct backend_part *part = wl_container_of(listener, part, destroy);
+	struct poop_server *server = part->server;
+	forget_part(part);
+	if (wl_list_empty(&server->parts))
+		wl_display_terminate(server->display);
+}
+
+static void watch_part(struct wlr_backend *backend, void *data) {
+	struct poop_server *server = data;
+	struct backend_part *part = calloc(1, sizeof(*part));
+	if (part == NULL) {
+		server->parts_incomplete = true;
+		return;
+	}
+	part->server = server;
+	part->destroy.notify = handle_part_destroy;
+	wl_signal_add(&backend->events.destroy, &part->destroy);
+	wl_list_insert(&server->parts, &part->link);
+}
+
+static bool watch_backend(struct poop_server *server) {
+	server->backend_destroy.notify = handle_backend_destroy;
+	wl_signal_add(&server->backend->events.destroy, &server->backend_destroy);
+	wlr_multi_for_each_backend(server->backend, watch_part, server);
+	return !server->parts_incomplete;
+}
+
+static void destroy_backend(struct poop_server *server) {
+	struct backend_part *part = NULL;
+	struct backend_part *next = NULL;
+	wl_list_for_each_safe(part, next, &server->parts, link) forget_part(part);
+	if (server->backend != NULL) {
+		wl_list_remove(&server->backend_destroy.link);
+		wlr_backend_destroy(server->backend);
+	}
+}
+
 // Fills in an empty server. On error, the caller releases what exists so far.
 static enum poop_error init(struct poop_server *server) {
+	wl_list_init(&server->parts);
 	server->display = wl_display_create();
 	if (server->display == NULL)
 		return POOP_ERR_DISPLAY;
@@ -51,6 +122,8 @@ static enum poop_error init(struct poop_server *server) {
 	server->backend = wlr_backend_autocreate(loop, NULL);
 	if (server->backend == NULL)
 		return POOP_ERR_BACKEND;
+	if (!watch_backend(server))
+		return POOP_ERR_MEMORY;
 	server->renderer = wlr_renderer_autocreate(server->backend);
 	if (server->renderer == NULL)
 		return POOP_ERR_RENDERER;
@@ -93,7 +166,10 @@ const char *poop_server_socket(const struct poop_server *server) {
 }
 
 int poop_server_run(struct poop_server *server) {
-	wl_display_run(server->display);
+	// wl_display_run forgets an earlier wl_display_terminate, so check whether
+	// a signal was already handled or the backend is already gone.
+	if (server->received_signal == 0 && !wl_list_empty(&server->parts))
+		wl_display_run(server->display);
 	return server->received_signal;
 }
 
@@ -110,8 +186,7 @@ void poop_server_destroy(struct poop_server *server) {
 		wlr_allocator_destroy(server->allocator);
 	if (server->renderer != NULL)
 		wlr_renderer_destroy(server->renderer);
-	if (server->backend != NULL)
-		wlr_backend_destroy(server->backend);
+	destroy_backend(server);
 	if (server->sigterm != NULL)
 		wl_event_source_remove(server->sigterm);
 	if (server->sigint != NULL)
