@@ -51,10 +51,16 @@ poopwm_exe = executable(
 	install: true,
 )
 
+session_c_args = ['-DPOOP_COMPOSITOR="' + get_option('prefix') / get_option('bindir') / 'poopwm"']
+if get_option('b_pgo') == 'use'
+	# The profile is of poopwm. Its main() would be taken for ours.
+	session_c_args += '-fno-profile-use'
+endif
+
 session_exe = executable(
 	'poopwm-session',
 	'session.c',
-	c_args: '-DPOOP_COMPOSITOR="' + get_option('prefix') / get_option('bindir') / 'poopwm"',
+	c_args: session_c_args,
 	dependencies: [platform_dep, mimalloc_dep, version_dep],
 	install: true,
 )
