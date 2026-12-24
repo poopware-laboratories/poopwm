@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "allow": [
+      "Bash(tools/dev build)",
+      "Bash(tools/dev test)",
+      "Bash(tools/dev lint)",
+      "Bash(tools/dev commits:*)",
+      "Bash(tools/dev sanitize:*)",
+      "Bash(tools/dev tdd:*)",
+      "Bash(tools/dev check:*)",
+      "Bash(tools/dev release:*)",
+      "Bash(git status:*)",
+      "Bash(git log:*)",
+      "Bash(git diff:*)",
+      "Bash(git show:*)"
+    ],
+    "deny": [
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push origin main:*)",
+      "Bash(git commit --no-verify:*)",
+      "Bash(git commit --no-gpg-sign:*)",
+      "Bash(git tag --no-sign:*)"
+    ]
+  }
+}
