@@ -53,6 +53,8 @@ const char *poop_error_string(enum poop_error error) {
 		return runtime_dir_owner;
 	case POOP_ERR_RUNTIME_DIR_MODE:
 		return runtime_dir_mode;
+	case POOP_ERR_SESSION:
+		return "the compositor could not be kept running";
 	}
 	return "unknown error";
 }

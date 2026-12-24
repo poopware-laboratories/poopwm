@@ -144,3 +144,23 @@ test(
 	depends: poopwm_exe,
 	protocol: 'tap',
 )
+
+fake_compositor = executable('fake-compositor', 'support/fake_compositor.c', c_args: test_c_args)
+session_env = test_env
+session_env.set('POOPWM_BINARY', poopwm_exe.full_path())
+session_env.set('POOPWM_SESSION_BINARY', session_exe.full_path())
+session_env.set('FAKE_COMPOSITOR', fake_compositor.full_path())
+test(
+	'session',
+	executable(
+		'session_test',
+		'headless/session_test.c',
+		'support/process.c',
+		c_args: test_c_args,
+		include_directories: test_support_inc,
+		dependencies: [cmocka_dep, test_client_dep],
+	),
+	env: session_env,
+	depends: [poopwm_exe, session_exe, fake_compositor],
+	protocol: 'tap',
+)

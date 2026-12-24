@@ -7,16 +7,31 @@
 
 enum { MAX_ARGS = 8 };
 
-// Parses a NULL-terminated list of arguments that follow the program name.
+struct command_line {
+	int argc;
+	char *argv[MAX_ARGS + 2];
+};
+
+// Puts a program name before a NULL-terminated list of arguments.
+static struct command_line command_line(const char *const *arguments) {
+	struct command_line line = {.argc = 1, .argv = {(char *)"program"}};
+	for (; arguments[line.argc - 1] != NULL; line.argc++) {
+		assert_true(line.argc <= MAX_ARGS);
+		line.argv[line.argc] = (char *)arguments[line.argc - 1];
+	}
+	return line;
+}
+
 static bool parse(const char *const *arguments, struct poop_options *options,
 	const char **bad) {
-	char *argv[MAX_ARGS + 2] = {(char *)"poopwm"};
-	int argc = 1;
-	for (; arguments[argc - 1] != NULL; argc++) {
-		assert_true(argc <= MAX_ARGS);
-		argv[argc] = (char *)arguments[argc - 1];
-	}
-	return poop_options_parse(argc, argv, options, bad);
+	struct command_line line = command_line(arguments);
+	return poop_options_parse(line.argc, line.argv, options, bad);
+}
+
+static bool parse_session(const char *const *arguments,
+	struct poop_session_options *options, const char **bad) {
+	struct command_line line = command_line(arguments);
+	return poop_session_options_parse(line.argc, line.argv, options, bad);
 }
 
 POOP_TEST(options_parse, normal, reads_every_option) {
@@ -87,12 +102,68 @@ POOP_TEST(options_parse, failure, one_descriptor_cannot_do_both) {
 	assert_int_equal(options.socket_fd, 6);
 }
 
+POOP_TEST(session_options, normal, reads_every_option) {
+	struct poop_session_options options;
+	const char *bad = NULL;
+	static const char *const none[] = {NULL};
+	assert_true(parse_session(none, &options, &bad));
+	assert_false(options.version);
+	assert_null(options.compositor);
+	assert_int_equal(options.ready_timeout_s, 30);
+
+	static const char *const all[] = {"--version", "--compositor",
+		"build/debug/src/poopwm", "--ready-timeout", "5", NULL};
+	assert_true(parse_session(all, &options, &bad));
+	assert_true(options.version);
+	assert_string_equal(options.compositor, "build/debug/src/poopwm");
+	assert_int_equal(options.ready_timeout_s, 5);
+}
+
+POOP_TEST(session_options, edge, timeout_is_between_a_second_and_an_hour) {
+	struct poop_session_options options;
+	const char *bad = NULL;
+	static const char *const shortest[] = {"--ready-timeout", "1", NULL};
+	assert_true(parse_session(shortest, &options, &bad));
+	assert_int_equal(options.ready_timeout_s, 1);
+	static const char *const longest[] = {"--ready-timeout", "3600", NULL};
+	assert_true(parse_session(longest, &options, &bad));
+	assert_int_equal(options.ready_timeout_s, 3600);
+	static const char *const too_long[] = {"--ready-timeout", "3601", NULL};
+	assert_false(parse_session(too_long, &options, &bad));
+	assert_string_equal(bad, "3601");
+}
+
+POOP_TEST(session_options, failure, names_the_bad_argument) {
+	// The last argument is the bad one.
+	static const char *const cases[][3] = {
+		{"--safe", NULL},
+		{"--compositor", NULL},
+		{"--compositor", "poopwm", NULL},
+		{"--compositor", "", NULL},
+		{"--ready-timeout", NULL},
+		{"--ready-timeout", "0", NULL},
+		{"--ready-timeout", "-1", NULL},
+		{"--ready-timeout", "5s", NULL},
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		const char *last = cases[i][1] != NULL ? cases[i][1] : cases[i][0];
+		struct poop_session_options options;
+		const char *bad = NULL;
+		assert_false(parse_session(cases[i], &options, &bad));
+		assert_ptr_equal(bad, last);
+	}
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(options_parse, normal, reads_every_option),
 		POOP_CASE(options_parse, edge, last_value_wins),
 		POOP_CASE(options_parse, failure, names_the_bad_argument),
 		POOP_CASE(options_parse, failure, one_descriptor_cannot_do_both),
+		POOP_CASE(session_options, normal, reads_every_option),
+		POOP_CASE(
+			session_options, edge, timeout_is_between_a_second_and_an_hour),
+		POOP_CASE(session_options, failure, names_the_bad_argument),
 	};
 	return POOP_RUN(cases);
 }

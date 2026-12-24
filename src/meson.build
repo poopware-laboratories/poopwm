@@ -24,6 +24,7 @@ platform_dep = declare_dependency(
 		'platform/listen_socket.c',
 		'platform/ready.c',
 		'platform/server.c',
+		'platform/session.c',
 		host_machine.system() == 'linux' ? 'platform/realtime_linux.c' : 'platform/realtime_none.c',
 		include_directories: poopwm_inc,
 		dependencies: [core_dep, wlroots_dep],
@@ -45,6 +46,14 @@ version_dep = declare_dependency(
 poopwm_exe = executable(
 	'poopwm',
 	'main.c',
+	dependencies: [platform_dep, mimalloc_dep, version_dep],
+	install: true,
+)
+
+session_exe = executable(
+	'poopwm-session',
+	'session.c',
+	c_args: '-DPOOP_COMPOSITOR="' + get_option('prefix') / get_option('bindir') / 'poopwm"',
 	dependencies: [platform_dep, mimalloc_dep, version_dep],
 	install: true,
 )

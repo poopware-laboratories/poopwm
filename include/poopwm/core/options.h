@@ -17,4 +17,16 @@ struct poop_options {
 bool poop_options_parse(
 	int argc, char *const argv[], struct poop_options *out, const char **bad);
 
+// The command line of poopwm-session.
+struct poop_session_options {
+	bool version; // print the version and exit
+	const char *compositor; // path to poopwm, or NULL for the installed one
+	int ready_timeout_s; // how long poopwm may take to start
+};
+
+// Like poop_options_parse. The path has to contain a slash: nothing is
+// searched.
+bool poop_session_options_parse(int argc, char *const argv[],
+	struct poop_session_options *out, const char **bad);
+
 #endif
