@@ -56,16 +56,21 @@ if get_option('buildtype') == 'release'
 	endif
 endif
 
-# subproject(), not dependency(): a system copy must never be picked up silently.
-wlroots_dep = subproject(
-	'wlroots',
-	default_options: [
-		'c_std=c11',
-		'default_library=static',
-		'examples=false',
-		'tests=false',
-	],
-).get_variable('wlroots').as_system()
+# MemorySanitizer reports false errors unless every library is built with it, and
+# the system's Wayland libraries are not. It covers core only.
+have_platform = 'memory' not in get_option('b_sanitize')
+if have_platform
+	# subproject(), not dependency(): a system copy must never be picked up silently.
+	wlroots_dep = subproject(
+		'wlroots',
+		default_options: [
+			'c_std=c11',
+			'default_library=static',
+			'examples=false',
+			'tests=false',
+		],
+	).get_variable('wlroots').as_system()
+endif
 
 mimalloc_dep = []
 if get_option('mimalloc')
