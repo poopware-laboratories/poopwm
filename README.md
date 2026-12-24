@@ -4,7 +4,9 @@ A Wayland compositor in strict C11, built on the development branch of
 [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots).
 
 **Status: not usable yet.** It starts, accepts Wayland clients, restarts after a
-crash and shuts down cleanly. It does not show windows or handle input.
+crash and shuts down cleanly. It does not show windows or handle input. The first
+release, 0.1.0, will be the first that you can log in to and use. See
+[versions](docs/decisions/0008-semantic-versioning.md).
 
 ## Try it
 
