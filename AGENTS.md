@@ -95,6 +95,8 @@ LLVM style, enforced by `tools/dev lint`, with these points settled for us:
 - Sign every commit and tag. Never use `--no-gpg-sign` or `--no-verify`.
 - Update a branch by merging `main` into it. Resolve conflicts in the merge commit,
   and change nothing else there.
+- For a task in [TODO.md](TODO.md), open a draft pull request with the first commit, so
+  that nobody does it twice. Tick its box in the same pull request.
 - Open pull requests, but never merge one or enable auto-merge unless told to.
 
 ## Done means
