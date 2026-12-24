@@ -59,10 +59,6 @@ foreach name : ['error', 'host', 'options', 'restart', 'session_env', 'sync']
 	)
 endforeach
 
-if not have_platform
-	subdir_done()
-endif
-
 # Fault injection: calls to these functions go to __wrap_ versions in the test.
 server_faults = [
 	'calloc',
