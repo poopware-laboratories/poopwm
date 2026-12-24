@@ -1,14 +1,47 @@
 # Architecture
 
 ```
-src/main.c          reads the environment, runs the server, reports errors
+src/session.c       poopwm-session: options, reports errors
+src/main.c          poopwm: options, environment, reports errors
    |
-src/platform/       Wayland and wlroots: server, later outputs, input, shells
+src/platform/       the system, Wayland and wlroots: session, server
    |
 src/core/           pure logic: errors, host check, later layout, focus, config
 ```
 
 Dependencies point down only. `core` knows nothing about the layers above it.
+
+## Two programs
+
+A login manager starts `poopwm-session`. It owns the Wayland socket and runs `poopwm`,
+the compositor, as its direct child:
+
+```
+poopwm-session      owns the socket, restarts poopwm, ends the session
+   |  --socket-fd, --ready-fd, --safe
+poopwm              the compositor: everything on screen
+```
+
+The session program does little, so that it has little to crash on. When `poopwm`
+fails:
+
+| Failure within a minute | The session |
+|---|---|
+| First | Starts it again at once |
+| Second | Starts it again after a second |
+| Third | Starts it with `--safe`: software rendering, nothing optional |
+| Third in safe mode | Gives up and exits with status 1 |
+
+- `poopwm` also counts as failed if it doesn't announce itself within 30 seconds
+  (`--ready-timeout`).
+- Exit statuses 2 and 3 of `poopwm`, or a missing program, end the session at once.
+- The socket survives, so an app that connects during a restart only waits. **Apps that
+  were already connected lose their connection, and most of them close.** Only toolkits
+  that can reconnect, such as Qt 6, may keep their windows.
+- SIGTERM, SIGINT and SIGHUP log out: `poopwm` gets SIGTERM, and SIGKILL five seconds
+  later.
+- `poopwm` prints its `WAYLAND_DISPLAY=` line after each start. The session prints
+  only errors.
 
 ## Core
 
