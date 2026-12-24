@@ -8,7 +8,7 @@
 
 // cmocka.h needs these four first.
 // clang-format off
-#include <setjmp.h>
+#include <setjmp.h> // IWYU pragma: keep
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
