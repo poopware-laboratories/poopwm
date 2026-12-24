@@ -10,10 +10,12 @@ elif get_option('b_pgo') == 'use'
 endif
 
 # No GPU and no real display: tests must run anywhere, including CI.
-test_env = environment({
-	'WLR_BACKENDS': 'headless',
-	'WLR_RENDERER': 'pixman',
-})
+test_env = environment(
+	{
+		'WLR_BACKENDS': 'headless',
+		'WLR_RENDERER': 'pixman',
+	},
+)
 
 if get_option('mimalloc')
 	test(
