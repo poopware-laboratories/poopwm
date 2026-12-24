@@ -47,9 +47,13 @@ if get_option('optimization') not in ['0', 'plain'] and get_option('b_sanitize')
 	add_project_arguments('-U_FORTIFY_SOURCE', '-D_FORTIFY_SOURCE=3', language: 'c')
 endif
 
-# Identical code folding breaks sanitizer links, so it is for release builds only.
 if get_option('buildtype') == 'release'
-	add_project_link_arguments('-Wl,--gc-sections', '-Wl,--icf=safe', language: 'c')
+	add_project_link_arguments('-Wl,--gc-sections', language: 'c')
+	# Identical code folding cannot link Clang's own runtime libraries, which
+	# profiling and the sanitizers pull in.
+	if get_option('b_pgo') != 'generate' and get_option('b_sanitize') in ['none', []]
+		add_project_link_arguments('-Wl,--icf=safe', language: 'c')
+	endif
 endif
 
 # subproject(), not dependency(): a system copy must never be picked up silently.
