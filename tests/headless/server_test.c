@@ -4,6 +4,7 @@
 #include "poop_test.h"
 
 #include "poopwm/core/error.h"
+#include "poopwm/core/sync.h"
 
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
@@ -11,6 +12,7 @@
 #include <wlr/backend/session.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
+#include <wlr/types/wlr_linux_drm_syncobj_v1.h>
 #include <wlr/types/wlr_scene.h>
 
 #include <errno.h>
@@ -18,6 +20,7 @@
 #include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -75,6 +78,34 @@ struct wlr_backend *__wrap_wlr_backend_autocreate(
 	last_loop = loop;
 	last_backend = __real_wlr_backend_autocreate(loop, session);
 	return last_backend;
+}
+
+// Explicit sync needs a GPU, so tests only pretend to have it.
+static struct {
+	bool pretend; // to support it
+	bool fail; // to create the global
+	int created;
+	uint32_t version;
+} sync_fake;
+
+bool __real_poop_sync_supported(const struct poop_sync_caps *caps);
+bool __wrap_poop_sync_supported(const struct poop_sync_caps *caps);
+bool __wrap_poop_sync_supported(const struct poop_sync_caps *caps) {
+	return sync_fake.pretend || __real_poop_sync_supported(caps);
+}
+
+struct wlr_linux_drm_syncobj_manager_v1 *
+__wrap_wlr_linux_drm_syncobj_manager_v1_create(
+	struct wl_display *display, uint32_t version, int drm_fd);
+struct wlr_linux_drm_syncobj_manager_v1 *
+__wrap_wlr_linux_drm_syncobj_manager_v1_create(
+	struct wl_display *display, uint32_t version, int drm_fd) {
+	(void)display;
+	(void)drm_fd;
+	static struct wlr_linux_drm_syncobj_manager_v1 manager;
+	sync_fake.created++;
+	sync_fake.version = version;
+	return sync_fake.fail ? NULL : &manager;
 }
 // NOLINTEND(bugprone-reserved-identifier): ld --wrap dictates these names
 
@@ -176,6 +207,33 @@ POOP_TEST(server_start, failure, reports_socket_and_backend_errors) {
 	assert_int_equal(error, POOP_ERR_START);
 	assert_null(poop_server_socket(server));
 	poop_server_destroy(server);
+}
+
+// Creates a server and returns how often it offered explicit sync.
+static int count_sync_offers(bool pretend, bool fail) {
+	sync_fake.pretend = pretend;
+	sync_fake.fail = fail;
+	sync_fake.created = 0;
+	struct poop_server *server = NULL;
+	enum poop_error error = poop_server_create(&server);
+	sync_fake.pretend = false;
+	poop_server_destroy(server);
+	assert_int_equal(error, POOP_OK);
+	return sync_fake.created;
+}
+
+POOP_TEST(server_sync, normal, offered_once_when_supported) {
+	assert_int_equal(count_sync_offers(true, false), 1);
+	assert_int_equal(sync_fake.version, 1);
+}
+
+POOP_TEST(server_sync, edge, offered_only_with_a_gpu) {
+	assert_int_equal(count_sync_offers(false, false), 0);
+	assert_int_equal(count_sync_offers(true, false), 1);
+}
+
+POOP_TEST(server_sync, failure, server_works_without_the_global) {
+	assert_int_equal(count_sync_offers(true, true), 1);
 }
 
 // A socket as poopwm-session would pass it on.
@@ -345,6 +403,9 @@ int main(void) {
 		POOP_CASE(server_start, normal, accepts_clients),
 		POOP_CASE(server_start, edge, second_instance_gets_its_own_socket),
 		POOP_CASE(server_start, failure, reports_socket_and_backend_errors),
+		POOP_CASE(server_sync, normal, offered_once_when_supported),
+		POOP_CASE(server_sync, edge, offered_only_with_a_gpu),
+		POOP_CASE(server_sync, failure, server_works_without_the_global),
 		POOP_CASE(server_socket_fd, normal, serves_clients_on_the_given_socket),
 		POOP_CASE(server_socket_fd, edge, keeps_the_path_for_a_restart),
 		POOP_CASE(

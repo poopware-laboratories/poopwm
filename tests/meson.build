@@ -44,7 +44,7 @@ if get_option('mimalloc')
 	)
 endif
 
-foreach name : ['error', 'host', 'options']
+foreach name : ['error', 'host', 'options', 'sync']
 	test(
 		name,
 		executable(
@@ -73,6 +73,8 @@ server_faults = [
 	'wlr_allocator_autocreate',
 	'wlr_scene_create',
 	'wlr_backend_start',
+	'poop_sync_supported',
+	'wlr_linux_drm_syncobj_manager_v1_create',
 ]
 server_fault_args = []
 foreach name : server_faults
