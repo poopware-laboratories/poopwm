@@ -25,9 +25,20 @@ platform_dep = declare_dependency(
 	dependencies: [core_dep, wlroots_dep],
 )
 
+# The version, and the commit it was built from.
+version_dep = declare_dependency(
+	compile_args: '-DPOOP_VERSION="' + meson.project_version() + '"',
+	sources: vcs_tag(
+		command: ['git', 'rev-parse', '--short', 'HEAD'],
+		fallback: 'unknown commit',
+		input: 'version.h.in',
+		output: 'version.h',
+	),
+)
+
 poopwm_exe = executable(
 	'poopwm',
 	'main.c',
-	dependencies: [platform_dep, mimalloc_dep],
+	dependencies: [platform_dep, mimalloc_dep, version_dep],
 	install: true,
 )

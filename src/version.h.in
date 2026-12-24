@@ -1,0 +1,7 @@
+#ifndef POOPWM_VERSION_H
+#define POOPWM_VERSION_H
+
+// Meson fills in the commit. POOP_VERSION comes from the command line.
+#define POOP_VERSION_FULL POOP_VERSION " (@VCS_TAG@)"
+
+#endif

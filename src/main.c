@@ -1,11 +1,17 @@
+#include "version.h"
+
 #include "poopwm/core/error.h"
 #include "poopwm/core/host.h"
+#include "poopwm/core/options.h"
 #include "poopwm/platform/server.h"
 
 #include <wlr/util/log.h>
 
 #include <stdio.h>
 #include <stdlib.h>
+
+// A session reads these, so that it doesn't repeat what cannot work.
+enum { EXIT_BAD_ARGUMENTS = 2, EXIT_NO_HOST = 3 };
 
 // Everything after the environment check. The caller destroys *server.
 static enum poop_error serve(struct poop_server **server) {
@@ -23,7 +29,18 @@ static enum poop_error serve(struct poop_server **server) {
 	return poop_server_run(*server) != 0 ? POOP_OK : POOP_ERR_BACKEND_LOST;
 }
 
-int main(void) {
+int main(int argc, char *argv[]) {
+	struct poop_options options;
+	const char *bad = NULL;
+	if (!poop_options_parse(argc, argv, &options, &bad)) {
+		(void)fprintf(stderr, "poopwm: cannot make sense of '%s'\n", bad);
+		return EXIT_BAD_ARGUMENTS;
+	}
+	if (options.version) {
+		printf("poopwm %s\n", POOP_VERSION_FULL);
+		return EXIT_SUCCESS;
+	}
+
 	const struct poop_host_env env = {
 		.wayland_display = getenv("WAYLAND_DISPLAY"),
 		.wayland_socket = getenv("WAYLAND_SOCKET"),
@@ -33,12 +50,16 @@ int main(void) {
 	wlr_log_init(WLR_INFO, NULL);
 
 	struct poop_server *server = NULL;
-	enum poop_error error =
-		poop_host_allows_start(&env) ? serve(&server) : POOP_ERR_NO_HOST;
+	enum poop_error error = POOP_ERR_NO_HOST;
+	// wlroots has no other way to ask for software rendering.
+	if (options.safe && setenv("WLR_RENDERER", "pixman", 1) != 0)
+		error = POOP_ERR_MEMORY;
+	else if (poop_host_allows_start(&env))
+		error = serve(&server);
 	poop_server_destroy(server);
 	if (error != POOP_OK) {
 		(void)fprintf(stderr, "poopwm: %s\n", poop_error_string(error));
-		return EXIT_FAILURE;
+		return error == POOP_ERR_NO_HOST ? EXIT_NO_HOST : EXIT_FAILURE;
 	}
 	return EXIT_SUCCESS;
 }
