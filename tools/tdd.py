@@ -16,9 +16,10 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+import commits as messages
+
 VERIFIER = "tools/tdd.py"
 KINDS = ("normal", "edge", "failure")
-SUBJECT = re.compile(r"(test|feat|fix|refactor|docs|build|ci)(\([^)]+\))?: \S")
 DECLARATION = re.compile(r"\bPOOP_TEST\(\s*(\w+)\s*,\s*(\w+)\s*,\s*(\w+)\s*\)")
 TAP_LINE = re.compile(r"(not )?ok \d+ - (\S+)(.*)")
 
@@ -29,9 +30,12 @@ FORBIDDEN = {
     "feat": TESTS,
     "fix": TESTS,
     "refactor": TESTS,
+    "perf": TESTS,
+    "style": TESTS,
     "docs": SOURCES + TESTS,
     "build": SOURCES + TESTS,
     "ci": SOURCES + TESTS,
+    "chore": SOURCES + TESTS,
 }
 
 
@@ -180,10 +184,9 @@ def _replay(repo, base, run, tree, commits):
             continue
         new, removed = tests - before, before - tests
 
-        match = SUBJECT.match(subject)
-        kind = match.group(1) if match else None
+        kind = messages.kind_of(subject)
         if kind is None:
-            found.append("unknown commit type; use test, feat, fix, refactor, docs, build or ci")
+            found.append(f"unknown commit type; use {', '.join(messages.TYPES)}")
 
         changed = _lines(repo, "diff-tree", "--no-commit-id", "--name-only", "-r", "--no-renames", sha)
         for path in changed:

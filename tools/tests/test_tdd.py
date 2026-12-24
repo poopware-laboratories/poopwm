@@ -197,6 +197,19 @@ class HistoryTest(unittest.TestCase):
         self.commit("test: specify b", {"tests/b.c": declare("old")})
         self.assert_problem("declared twice")
 
+    def test_style_that_edits_tests(self):
+        self.commit("style: tidy", {"tests/a.c": declare("old") + "// weaker\n"})
+        self.assert_problem("tests/a.c")
+
+    def test_performance_and_style_may_edit_source(self):
+        self.commit("perf(core)!: go faster", {"src/a.c": "x"})
+        self.commit("style: tidy", {"src/a.c": "y"})
+        self.assertEqual(self.check(), [])
+
+    def test_chore_that_edits_source(self):
+        self.commit("chore: tidy", {"src/a.c": "x"})
+        self.assert_problem("src/a.c")
+
     def test_unknown_commit_type(self):
         self.commit("stuff", {"notes": "x"})
         self.assert_problem("stuff", "commit type")

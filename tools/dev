@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
+import commits  # noqa: E402
 import release  # noqa: E402
 import tdd  # noqa: E402
 import wrap  # noqa: E402
@@ -165,10 +166,27 @@ def cmd_sanitize(args):
         )
 
 
+def cmd_commits(args):
+    found = [f"title '{args.title}': {p}" for p in commits.message_problems(args.title)] if args.title else []
+    log = subprocess.run(
+        ["git", "log", "--no-merges", "-z", "--format=%h%n%B", f"{args.base}..HEAD"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    if log.returncode != 0:
+        raise CommandFailed(log.stderr.strip())
+    entries = [entry.split("\n", 1) for entry in log.stdout.split("\0") if entry]
+    for sha, message in entries:
+        found += [f"{sha} {message.splitlines()[0]}: {p}" for p in commits.message_problems(message)]
+    if found:
+        raise CommandFailed("\n".join(found))
+    print(f"commits: {len(entries)} messages follow Conventional Commits")
+
+
 def cmd_check(args):
     # Downloads and the shared debug build come first so that the steps don't race.
     compile_all(configure("debug", DEBUG), quiet=True)
-    steps = {"lint": [], "test": [], "sanitize": [], "tdd": ["--base", args.base]}
+    base = ["--base", args.base]
+    steps = {"commits": base, "lint": [], "test": [], "sanitize": [], "tdd": base}
     env = build_env(POOP_JOBS=str(max(1, JOBS // 3)))
 
     def attempt(step):
@@ -219,14 +237,17 @@ def main():
     ):
         commands.add_parser(name, help=text, description=text).set_defaults(function=function)
     for name, function, text in (
+        ("commits", cmd_commits, "check commit messages against Conventional Commits"),
         ("tdd", cmd_tdd, "verify the 3:1 TDD rules on this branch's commits"),
-        ("check", cmd_check, "run lint, test, sanitize and tdd; required before a pull request"),
+        ("check", cmd_check, "run commits, lint, test, sanitize and tdd; required before a pull request"),
         ("bump-wlroots", cmd_bump_wlroots, "pin the latest wlroots commit, then run check"),
     ):
         command = commands.add_parser(name, help=text, description=text)
         command.add_argument(
-            "--base", default="origin/main", help="tdd checks the commits after this one (default: %(default)s)"
+            "--base", default="origin/main", help="look at the commits after this one (default: %(default)s)"
         )
+        if name == "commits":
+            command.add_argument("--title", help="also check this pull request title")
         command.set_defaults(function=function)
     text = "run the tests under Clang's sanitizers; all of them unless named"
     command = commands.add_parser("sanitize", help=text, description=text)
