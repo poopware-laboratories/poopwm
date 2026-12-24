@@ -9,3 +9,6 @@ Checks: >
   -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
 WarningsAsErrors: '*'
 HeaderFilterRegex: '/(src|include/poopwm|tests)/'
+CheckOptions:
+  # glibc declares these in private headers behind <poll.h> and <errno.h>.
+  misc-include-cleaner.IgnoreHeaders: 'sys/poll\.h;bits/.*;asm/.*;asm-generic/.*;linux/errno\.h'
