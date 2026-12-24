@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=PoopWM
+Comment=A Wayland compositor
+Exec=@bindir@/poopwm-session
+Type=Application
+DesktopNames=poopwm;wlroots;

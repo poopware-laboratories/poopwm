@@ -53,14 +53,16 @@ def exercise(build, binary, test="program_test", **extra_env):
         run(build / "tests" / test, env=env, quiet=True)
 
 
-def build(native=False):
+def build(native=False, prefix="/usr/local"):
+    """The prefix matters because poopwm-session contains the path of poopwm."""
+    options = [*THIN_LTO, f"--prefix={prefix}"]
     if OUTPUT.exists():
         shutil.rmtree(OUTPUT)
     profiles = OUTPUT / "profiles"
     profiles.mkdir(parents=True)
 
     print("release: 1/6 building with PGO instrumentation", flush=True)
-    generate = configure("release-generate", [*THIN_LTO, "-Db_pgo=generate"], native, HARDENING)
+    generate = configure("release-generate", [*options, "-Db_pgo=generate"], native, HARDENING)
     compile_all(generate, quiet=True)
 
     print("release: 2/6 recording the PGO profile", flush=True)
@@ -72,7 +74,7 @@ def build(native=False):
     # BOLT needs the relocations to move functions around.
     optimized = configure(
         "release-use",
-        [*THIN_LTO, "-Db_pgo=use", "-Dc_link_args=-Wl,--emit-relocs"],
+        [*options, "-Db_pgo=use", "-Dc_link_args=-Wl,--emit-relocs"],
         native,
         HARDENING,
     )
