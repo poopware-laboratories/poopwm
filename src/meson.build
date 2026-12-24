@@ -2,6 +2,7 @@
 core_dep = declare_dependency(
 	link_with: static_library(
 		'poopwm-core',
+		'core/bus_choice.c',
 		'core/error.c',
 		'core/host.c',
 		'core/options.c',
