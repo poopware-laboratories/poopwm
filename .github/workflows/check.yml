@@ -59,12 +59,18 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       # Saves a clone per job, and keeps CI working when freedesktop.org is down.
       - name: Cache wlroots and mimalloc
+        id: subprojects
+        if: matrix.name != 'commits'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             subprojects/wlroots
             subprojects/mimalloc
           key: subprojects-${{ hashFiles('subprojects/*.wrap') }}
+      # The sanitizers don't use mimalloc, and would save a cache without it.
+      - name: Download wlroots and mimalloc
+        if: matrix.name != 'commits' && steps.subprojects.outputs.cache-hit != 'true'
+        run: meson subprojects download
       # After a merge, main has nothing left to replay: the pull request did it.
       - name: Run tools/dev
         if: matrix.name != 'tdd' || github.event_name == 'pull_request'
