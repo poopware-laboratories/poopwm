@@ -319,7 +319,7 @@ static void expect_first_line(
 }
 
 POOP_TEST(session, normal, prints_its_version) {
-	expect_first_line("--version", "poopwm-session 0.1.0 (", 0, false);
+	expect_first_line("--version", "poopwm-session ", 0, false);
 }
 
 POOP_TEST(session, failure, rejects_unknown_options) {

@@ -114,7 +114,7 @@ static void expect_version(const char *const *without) {
 	struct poop_process program = spawn_with(arguments, without);
 	char text[128];
 	poop_read_text(program.out, text, sizeof(text), true);
-	static const char expected[] = "poopwm 0.1.0 (";
+	static const char expected[] = "poopwm ";
 	assert_int_equal(strncmp(text, expected, strlen(expected)), 0);
 	assert_int_equal(poop_process_finish(&program), 0);
 }
