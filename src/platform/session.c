@@ -4,6 +4,7 @@
 #include "poopwm/core/exit_status.h"
 #include "poopwm/core/restart.h"
 #include "poopwm/core/session_env.h"
+#include "poopwm/platform/clock.h"
 #include "poopwm/platform/listen_socket.h"
 #include "poopwm/platform/spawn.h"
 
@@ -21,7 +22,6 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
 enum {
@@ -30,7 +30,6 @@ enum {
 	EXIT_NOT_EXECUTABLE = 126,
 	EXIT_NOT_FOUND = 127,
 };
-#define NEVER INT64_MAX
 
 enum phase {
 	PHASE_WAITING, // until the deadline, to start the compositor
@@ -48,7 +47,7 @@ struct session {
 	enum phase phase;
 	int64_t started; // when the compositor was
 	int64_t starting_ms; // until it announced itself or failed
-	int64_t deadline; // when the phase takes too long, or NEVER
+	int64_t deadline; // when the phase takes too long, or POOP_NEVER
 	struct poop_restart failures;
 	bool safe;
 	pid_t compositor; // 0 if there is none
@@ -100,15 +99,10 @@ static bool catch_signals(void) {
 	return sigprocmask(SIG_SETMASK, &none, NULL) == 0;
 }
 
-static int64_t now_ms(void) {
-	struct timespec now = {0};
-	(void)clock_gettime(CLOCK_MONOTONIC, &now); // cannot fail for this clock
-	return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
-}
-
 static void enter(struct session *session, enum phase phase, int timeout_ms) {
 	session->phase = phase;
-	session->deadline = timeout_ms < 0 ? NEVER : now_ms() + timeout_ms;
+	session->deadline =
+		timeout_ms < 0 ? POOP_NEVER : poop_now_ms() + timeout_ms;
 }
 
 static void end(struct session *session, enum poop_error result) {
@@ -117,7 +111,7 @@ static void end(struct session *session, enum poop_error result) {
 }
 
 static void handle_failure(struct session *session, const char *what) {
-	int64_t now = now_ms();
+	int64_t now = poop_now_ms();
 	if (session->phase == PHASE_STARTING)
 		session->starting_ms = now - session->started;
 	struct poop_restart_decision next =
@@ -145,7 +139,7 @@ static void start_compositor(struct session *session) {
 		.safe = session->safe,
 	};
 	struct poop_spawned spawned;
-	session->started = now_ms();
+	session->started = poop_now_ms();
 	session->starting_ms = 0;
 	int error = poop_spawn_compositor(&spawn, &spawned);
 	if (error == 0) {
@@ -187,7 +181,7 @@ static void read_ready_message(struct session *session) {
 				close_ready_fd(session);
 				if (session->phase != PHASE_STARTING)
 					return;
-				session->starting_ms = now_ms() - session->started;
+				session->starting_ms = poop_now_ms() - session->started;
 				enter(session, PHASE_RUNNING, -1);
 				return;
 			}
@@ -246,13 +240,13 @@ static void handle_deadline(struct session *session) {
 	(void)fprintf(stderr, "poopwm-session: poopwm did not %s in time\n",
 		session->phase == PHASE_STOPPING ? "stop" : "answer");
 	(void)kill(session->compositor, SIGKILL);
-	session->deadline = NEVER; // the end of the process comes next
+	session->deadline = POOP_NEVER; // the end of the process comes next
 }
 
 static void wait_for_event(const struct session *session) {
 	int timeout = -1;
-	if (session->deadline != NEVER) {
-		int64_t left = session->deadline - now_ms();
+	if (session->deadline != POOP_NEVER) {
+		int64_t left = session->deadline - poop_now_ms();
 		if (left < 0)
 			left = 0;
 		timeout = left > INT_MAX ? INT_MAX : (int)left;
@@ -283,7 +277,7 @@ static enum poop_error run(
 		if (logout_requested != 0 && session.phase != PHASE_STOPPING)
 			log_out(&session);
 		reap_compositor(&session);
-		if (now_ms() >= session.deadline)
+		if (poop_now_ms() >= session.deadline)
 			handle_deadline(&session);
 	}
 	return session.result;

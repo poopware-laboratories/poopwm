@@ -17,6 +17,7 @@ core_dep = declare_dependency(
 platform_dep = declare_dependency(
 	link_with: static_library(
 		'poopwm-platform',
+		'platform/clock.c',
 		'platform/listen_socket.c',
 		'platform/ready.c',
 		'platform/server.c',
