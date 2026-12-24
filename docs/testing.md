@@ -61,8 +61,15 @@ against future mistakes. Sanitizer builds are not optimized and don't use mimall
 
 ## What the checks can't do
 
-`tools/dev tdd` proves that a test failed before the code existed. It cannot tell
-whether the assertion is worth anything. It prints every edit to an existing test:
-read those in review.
+`tools/dev tdd` proves that the tests of a `feat:` or `fix:` commit failed before its
+code existed. It can't judge:
+
+- whether an assertion is worth anything
+- whether a `refactor:`, `perf:` or `style:` commit really changes no behavior
+- whether an edit to an existing test weakens it
+- whether a change to `tools/`, the build files or CI weakens the checks. A pull
+  request is checked with its own copy of them
+
+It prints each file in the last three groups as `review:`. Read those in review.
 
 No test covers GPU rendering or real displays.

@@ -21,6 +21,8 @@ wlroots and mimalloc are downloaded at the versions pinned in `subprojects/*.wra
 and linked statically. Everything else comes from the system as shared libraries,
 so release optimization does not reach it.
 
+When a pin changes, the next `tools/dev` command updates the checkout.
+
 `tools/dev bump-wlroots` moves the wlroots pin. If its API changed, adapt our code
 in a `refactor:` commit that includes the new pin, so that each commit builds.
 

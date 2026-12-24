@@ -30,7 +30,8 @@ makes them worse.
 
 - Tests run under Clang's address, leak, undefined, thread and memory sanitizers.
   The memory sanitizer covers `src/core` only.
-- Release builds use PIE, full RELRO, stack protectors and `_FORTIFY_SOURCE=3`.
+- Release builds use PIE, full RELRO, stack protectors and `_FORTIFY_SOURCE=3`,
+  for wlroots too. System libraries are built by your distribution.
 - Dependencies built from source are pinned.
 
 PoopWM does not sandbox clients or restrict which protocols they may use.

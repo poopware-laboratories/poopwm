@@ -22,4 +22,5 @@ Then stop. **Don't merge, and don't enable auto-merge**, unless the user told yo
 for this pull request. No approval is required, so auto-merge is a merge.
 
 If GitHub says the branch is out of date, merge `main` into it. The rebase option
-creates unsigned commits, which `main` rejects.
+creates unsigned commits, which `main` rejects. Resolve conflicts in the merge commit
+and change nothing else in it: `tools/dev tdd` compares it with an automatic merge.

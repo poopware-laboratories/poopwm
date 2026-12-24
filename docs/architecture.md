@@ -30,5 +30,7 @@ Keep decisions out of it: gather the facts, ask `core`, apply the answer.
 - **Ownership:** a `_create` function has a matching `_destroy` that accepts `NULL`
   and partly built objects. A failed `_create` releases everything itself.
 - **Signals:** SIGINT and SIGTERM are handled by the event loop, and are blocked
-  as soon as the server exists. One that arrives during startup is handled once
-  the loop runs.
+  as soon as the server exists. One that arrives during startup stops the server
+  as soon as it runs.
+- **Backend loss:** if the parent session ends, the server stops and `poopwm`
+  exits with an error.

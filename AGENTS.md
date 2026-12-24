@@ -49,7 +49,8 @@ Every behavior has at least one `normal`, one `edge` and one `failure` test.
 
 | Commit type | May not touch | Must |
 |---|---|---|
-| `test:` | | Fail only in its new tests. Without new tests it is maintenance, and everything passes |
+| `test:` | | Fail only in its new tests |
+| `test:` without new tests | `src/`, `include/`, unless it updates the wlroots pin | Keep everything passing |
 | `feat:` `fix:` | `tests/` | Directly follow a `test:` commit that adds tests |
 | `refactor:` `perf:` `style:` | `tests/` | Keep everything passing |
 | `docs:` `build:` `ci:` `chore:` | `src/`, `include/`, `tests/` | Keep everything passing |
@@ -85,7 +86,8 @@ LLVM style, enforced by `tools/dev lint`, with these points settled for us:
   changes. Pull request titles too, because they become the merge commit's message.
   To undo work, remove its behavior; there is no `revert:` type.
 - Sign every commit and tag. Never use `--no-gpg-sign` or `--no-verify`.
-- Update a branch by merging `main` into it.
+- Update a branch by merging `main` into it. Resolve conflicts in the merge commit,
+  and change nothing else there.
 - Open pull requests, but never merge one or enable auto-merge unless told to.
 
 ## Done means
