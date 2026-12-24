@@ -1,6 +1,7 @@
 #include "poopwm/platform/server.h"
 
 #include "poopwm/core/error.h"
+#include "poopwm/core/sync.h"
 
 #include <wayland-server-core.h>
 #include <wayland-util.h>
@@ -8,12 +9,24 @@
 #include <wlr/backend/multi.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
+#include <wlr/types/wlr_linux_drm_syncobj_v1.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/util/log.h>
 
+#include <fcntl.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+enum {
+	BACKLOG = 128, // as in libwayland
+	SYNCOBJ_VERSION = 1,
+};
 
 struct poop_server {
 	struct wl_display *display;
@@ -26,7 +39,8 @@ struct poop_server {
 	struct wlr_renderer *renderer;
 	struct wlr_allocator *allocator;
 	struct wlr_scene *scene;
-	const char *socket; // owned by the display
+	const char *socket; // owned by the display, or given.sun_path
+	struct sockaddr_un given; // address of a socket passed to us
 	int received_signal; // 0 until one arrives
 };
 
@@ -101,6 +115,21 @@ static void destroy_backend(struct poop_server *server) {
 	}
 }
 
+// Lets clients say when a buffer is ready, instead of the driver guessing. The
+// scene graph honors it. Everything also works without, so this cannot fail.
+static void offer_explicit_sync(const struct poop_server *server) {
+	const struct poop_sync_caps caps = {
+		.renderer = server->renderer->features.timeline,
+		.backend = server->backend->features.timeline,
+		.drm_fd = wlr_renderer_get_drm_fd(server->renderer),
+	};
+	// The display owns the global.
+	bool offered = poop_sync_supported(&caps) &&
+		wlr_linux_drm_syncobj_manager_v1_create(
+			server->display, SYNCOBJ_VERSION, caps.drm_fd) != NULL;
+	wlr_log(WLR_INFO, "Explicit sync: %s", offered ? "on" : "not available");
+}
+
 // Fills in an empty server. On error, the caller releases what exists so far.
 static enum poop_error init(struct poop_server *server) {
 	wl_list_init(&server->parts);
@@ -127,6 +156,7 @@ static enum poop_error init(struct poop_server *server) {
 	server->renderer = wlr_renderer_autocreate(server->backend);
 	if (server->renderer == NULL)
 		return POOP_ERR_RENDERER;
+	offer_explicit_sync(server);
 	server->allocator =
 		wlr_allocator_autocreate(server->backend, server->renderer);
 	if (server->allocator == NULL)
@@ -151,10 +181,29 @@ enum poop_error poop_server_create(struct poop_server **out) {
 	return POOP_OK;
 }
 
-enum poop_error poop_server_start(struct poop_server *server) {
-	const char *socket = wl_display_add_socket_auto(server->display);
+// Serves clients on a socket that is already bound. Returns its name, or NULL.
+static const char *take_socket(struct poop_server *server, int fd) {
+	struct sockaddr_un *address = &server->given;
+	socklen_t size = sizeof(*address);
+	// Listening again makes us the owner that clients see.
+	if (getsockname(fd, (struct sockaddr *)address, &size) != 0 ||
+		address->sun_family != AF_UNIX || address->sun_path[0] == '\0' ||
+		memchr(address->sun_path, '\0', sizeof(address->sun_path)) == NULL ||
+		fcntl(fd, F_SETFD, FD_CLOEXEC) != 0 || listen(fd, BACKLOG) != 0 ||
+		wl_display_add_socket_fd(server->display, fd) != 0) {
+		close(fd);
+		return NULL;
+	}
+	const char *slash = strrchr(address->sun_path, '/');
+	return slash != NULL ? slash + 1 : address->sun_path;
+}
+
+enum poop_error poop_server_start(struct poop_server *server, int socket_fd) {
+	const char *socket = socket_fd < 0
+		? wl_display_add_socket_auto(server->display)
+		: take_socket(server, socket_fd);
 	if (socket == NULL)
-		return POOP_ERR_SOCKET;
+		return socket_fd < 0 ? POOP_ERR_SOCKET : POOP_ERR_SOCKET_FD;
 	if (!wlr_backend_start(server->backend))
 		return POOP_ERR_START;
 	server->socket = socket;

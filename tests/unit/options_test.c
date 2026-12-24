@@ -1,0 +1,98 @@
+#include "poopwm/core/options.h"
+
+#include "poop_test.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+
+enum { MAX_ARGS = 8 };
+
+// Parses a NULL-terminated list of arguments that follow the program name.
+static bool parse(const char *const *arguments, struct poop_options *options,
+	const char **bad) {
+	char *argv[MAX_ARGS + 2] = {(char *)"poopwm"};
+	int argc = 1;
+	for (; arguments[argc - 1] != NULL; argc++) {
+		assert_true(argc <= MAX_ARGS);
+		argv[argc] = (char *)arguments[argc - 1];
+	}
+	return poop_options_parse(argc, argv, options, bad);
+}
+
+POOP_TEST(options_parse, normal, reads_every_option) {
+	struct poop_options options;
+	const char *bad = NULL;
+	static const char *const none[] = {NULL};
+	assert_true(parse(none, &options, &bad));
+	assert_false(options.version);
+	assert_false(options.safe);
+	assert_int_equal(options.socket_fd, -1);
+	assert_int_equal(options.ready_fd, -1);
+
+	static const char *const all[] = {
+		"--version", "--safe", "--socket-fd", "5", "--ready-fd", "6", NULL};
+	assert_true(parse(all, &options, &bad));
+	assert_true(options.version);
+	assert_true(options.safe);
+	assert_int_equal(options.socket_fd, 5);
+	assert_int_equal(options.ready_fd, 6);
+}
+
+POOP_TEST(options_parse, edge, last_value_wins) {
+	struct poop_options options;
+	const char *bad = NULL;
+	static const char *const twice[] = {
+		"--socket-fd", "5", "--socket-fd", "3", NULL};
+	assert_true(parse(twice, &options, &bad));
+	assert_int_equal(options.socket_fd, 3);
+	assert_int_equal(options.ready_fd, -1);
+}
+
+POOP_TEST(options_parse, failure, names_the_bad_argument) {
+	// The last argument is the bad one.
+	static const char *const cases[][3] = {
+		{"--nope", NULL},
+		{"wayland-1", NULL},
+		{"", NULL},
+		{"--socket-fd", NULL},
+		{"--safe", "--ready-fd", NULL},
+		{"--socket-fd", "2", NULL},
+		{"--socket-fd", "-1", NULL},
+		{"--socket-fd", "5x", NULL},
+		{"--socket-fd", " 5", NULL},
+		{"--socket-fd", "", NULL},
+		{"--ready-fd", "99999999999", NULL},
+		{"--ready-fd", "99999999999999999999999", NULL},
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		const char *last = cases[i][1] != NULL ? cases[i][1] : cases[i][0];
+		struct poop_options options;
+		const char *bad = NULL;
+		assert_false(parse(cases[i], &options, &bad));
+		assert_ptr_equal(bad, last);
+	}
+}
+
+// Whichever is closed first would take the other one with it.
+POOP_TEST(options_parse, failure, one_descriptor_cannot_do_both) {
+	struct poop_options options;
+	const char *bad = NULL;
+	static const char *const same[] = {
+		"--ready-fd", "5", "--socket-fd", "5", "--safe", NULL};
+	assert_false(parse(same, &options, &bad));
+	assert_ptr_equal(bad, same[3]);
+	static const char *const corrected[] = {
+		"--ready-fd", "5", "--socket-fd", "5", "--socket-fd", "6", NULL};
+	assert_true(parse(corrected, &options, &bad));
+	assert_int_equal(options.socket_fd, 6);
+}
+
+int main(void) {
+	const struct CMUnitTest cases[] = {
+		POOP_CASE(options_parse, normal, reads_every_option),
+		POOP_CASE(options_parse, edge, last_value_wins),
+		POOP_CASE(options_parse, failure, names_the_bad_argument),
+		POOP_CASE(options_parse, failure, one_descriptor_cannot_do_both),
+	};
+	return POOP_RUN(cases);
+}

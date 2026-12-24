@@ -4,6 +4,8 @@ core_dep = declare_dependency(
 		'poopwm-core',
 		'core/error.c',
 		'core/host.c',
+		'core/options.c',
+		'core/sync.c',
 		include_directories: poopwm_inc,
 	),
 	include_directories: poopwm_inc,
@@ -17,16 +19,29 @@ endif
 platform_dep = declare_dependency(
 	link_with: static_library(
 		'poopwm-platform',
+		'platform/ready.c',
 		'platform/server.c',
+		host_machine.system() == 'linux' ? 'platform/realtime_linux.c' : 'platform/realtime_none.c',
 		include_directories: poopwm_inc,
 		dependencies: [core_dep, wlroots_dep],
 	),
 	dependencies: [core_dep, wlroots_dep],
 )
 
+# The version, and the commit it was built from.
+version_dep = declare_dependency(
+	compile_args: '-DPOOP_VERSION="' + meson.project_version() + '"',
+	sources: vcs_tag(
+		command: ['git', 'rev-parse', '--short', 'HEAD'],
+		fallback: 'unknown commit',
+		input: 'version.h.in',
+		output: 'version.h',
+	),
+)
+
 poopwm_exe = executable(
 	'poopwm',
 	'main.c',
-	dependencies: [platform_dep, mimalloc_dep],
+	dependencies: [platform_dep, mimalloc_dep, version_dep],
 	install: true,
 )

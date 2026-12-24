@@ -1,5 +1,17 @@
 test_support_inc = include_directories('support')
 
+test_client_dep = declare_dependency(
+	link_with: [
+		static_library('test-client', 'support/client.c'),
+		static_library(
+			'test-peer',
+			'support/peer.c',
+			# Asking who owns a socket is not in POSIX.
+			c_args: ['-U_POSIX_C_SOURCE', '-D_GNU_SOURCE'],
+		),
+	],
+)
+
 # Profiles describe poopwm, not its tests. Every test has a main of its own,
 # which would clash with the one in the profile.
 test_c_args = []
@@ -32,7 +44,7 @@ if get_option('mimalloc')
 	)
 endif
 
-foreach name : ['error', 'host']
+foreach name : ['error', 'host', 'options', 'sync']
 	test(
 		name,
 		executable(
@@ -61,6 +73,8 @@ server_faults = [
 	'wlr_allocator_autocreate',
 	'wlr_scene_create',
 	'wlr_backend_start',
+	'poop_sync_supported',
+	'wlr_linux_drm_syncobj_manager_v1_create',
 ]
 server_fault_args = []
 foreach name : server_faults
@@ -74,12 +88,29 @@ test(
 		'headless/server_test.c',
 		c_args: test_c_args,
 		include_directories: test_support_inc,
-		dependencies: [platform_dep, mimalloc_dep, cmocka_dep],
+		dependencies: [platform_dep, mimalloc_dep, cmocka_dep, test_client_dep],
 		link_args: server_fault_args,
 	),
 	env: test_env,
 	protocol: 'tap',
 )
+
+if host_machine.system() == 'linux'
+	test(
+		'realtime',
+		executable(
+			'realtime_test',
+			'headless/realtime_test.c',
+			'support/policy.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [platform_dep, mimalloc_dep, cmocka_dep],
+			link_args: '-Wl,--wrap=pthread_setschedparam',
+		),
+		env: test_env,
+		protocol: 'tap',
+	)
+endif
 
 # Black-box tests. tools/dev release runs them against the optimized binary by
 # overriding POOPWM_BINARY, so they must not depend on anything else.
@@ -90,9 +121,10 @@ test(
 	executable(
 		'program_test',
 		'headless/program_test.c',
+		'support/policy.c',
 		c_args: test_c_args,
 		include_directories: test_support_inc,
-		dependencies: [core_dep, cmocka_dep],
+		dependencies: [core_dep, cmocka_dep, test_client_dep],
 	),
 	env: program_env,
 	depends: poopwm_exe,

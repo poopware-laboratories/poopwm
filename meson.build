@@ -1,7 +1,7 @@
 project(
 	'poopwm',
 	'c',
-	version: '0.0.0',
+	version: '0.1.0',
 	license: 'AGPL-3.0-only',
 	meson_version: '>=1.4',
 	default_options: [

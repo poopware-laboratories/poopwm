@@ -1,8 +1,10 @@
 #include "poopwm/platform/server.h"
 
+#include "client.h"
 #include "poop_test.h"
 
 #include "poopwm/core/error.h"
+#include "poopwm/core/sync.h"
 
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
@@ -10,11 +12,15 @@
 #include <wlr/backend/session.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
+#include <wlr/types/wlr_linux_drm_syncobj_v1.h>
 #include <wlr/types/wlr_scene.h>
 
+#include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -35,8 +41,6 @@ static enum poop_error fault = POOP_OK;
 
 FAULT(POOP_ERR_MEMORY, void *, calloc, (size_t count, size_t size),
 	(count, size), NULL)
-FAULT(
-	POOP_ERR_DISPLAY, struct wl_display *, wl_display_create, (void), (), NULL)
 FAULT(POOP_ERR_SIGNAL, struct wl_event_source *, wl_event_loop_add_signal,
 	(struct wl_event_loop * loop, int number,
 		wl_event_loop_signal_func_t handler, void *data),
@@ -51,8 +55,17 @@ FAULT(POOP_ERR_START, bool, wlr_backend_start, (struct wlr_backend * backend),
 	(backend), false)
 
 // What the server under test uses, for tests that act on it from the inside.
+static struct wl_display *last_display;
 static struct wl_event_loop *last_loop;
 static struct wlr_backend *last_backend;
+
+struct wl_display *__real_wl_display_create(void);
+struct wl_display *__wrap_wl_display_create(void);
+struct wl_display *__wrap_wl_display_create(void) {
+	last_display =
+		fault == POOP_ERR_DISPLAY ? NULL : __real_wl_display_create();
+	return last_display;
+}
 
 struct wlr_backend *__real_wlr_backend_autocreate(
 	struct wl_event_loop *loop, struct wlr_session **session);
@@ -66,6 +79,34 @@ struct wlr_backend *__wrap_wlr_backend_autocreate(
 	last_backend = __real_wlr_backend_autocreate(loop, session);
 	return last_backend;
 }
+
+// Explicit sync needs a GPU, so tests only pretend to have it.
+static struct {
+	bool pretend; // to support it
+	bool fail; // to create the global
+	int created;
+	uint32_t version;
+} sync_fake;
+
+bool __real_poop_sync_supported(const struct poop_sync_caps *caps);
+bool __wrap_poop_sync_supported(const struct poop_sync_caps *caps);
+bool __wrap_poop_sync_supported(const struct poop_sync_caps *caps) {
+	return sync_fake.pretend || __real_poop_sync_supported(caps);
+}
+
+struct wlr_linux_drm_syncobj_manager_v1 *
+__wrap_wlr_linux_drm_syncobj_manager_v1_create(
+	struct wl_display *display, uint32_t version, int drm_fd);
+struct wlr_linux_drm_syncobj_manager_v1 *
+__wrap_wlr_linux_drm_syncobj_manager_v1_create(
+	struct wl_display *display, uint32_t version, int drm_fd) {
+	(void)display;
+	(void)drm_fd;
+	static struct wlr_linux_drm_syncobj_manager_v1 manager;
+	sync_fake.created++;
+	sync_fake.version = version;
+	return sync_fake.fail ? NULL : &manager;
+}
 // NOLINTEND(bugprone-reserved-identifier): ld --wrap dictates these names
 
 static struct poop_server *create_server(void) {
@@ -77,7 +118,7 @@ static struct poop_server *create_server(void) {
 
 static struct poop_server *start_server(void) {
 	struct poop_server *server = create_server();
-	assert_int_equal(poop_server_start(server), POOP_OK);
+	assert_int_equal(poop_server_start(server, -1), POOP_OK);
 	assert_non_null(poop_server_socket(server));
 	return server;
 }
@@ -130,7 +171,7 @@ POOP_TEST(server_create, failure, each_step_reports_its_own_error) {
 POOP_TEST(server_start, normal, accepts_clients) {
 	struct poop_server *server = create_server();
 	assert_null(poop_server_socket(server));
-	assert_int_equal(poop_server_start(server), POOP_OK);
+	assert_int_equal(poop_server_start(server, -1), POOP_OK);
 	close(connect_to(server));
 	poop_server_destroy(server);
 }
@@ -152,7 +193,7 @@ POOP_TEST(server_start, failure, reports_socket_and_backend_errors) {
 	char *runtime_dir = strdup(inherited);
 	assert_non_null(runtime_dir);
 	unsetenv("XDG_RUNTIME_DIR");
-	enum poop_error error = poop_server_start(server);
+	enum poop_error error = poop_server_start(server, -1);
 	setenv("XDG_RUNTIME_DIR", runtime_dir, 1);
 	free(runtime_dir);
 	assert_int_equal(error, POOP_ERR_SOCKET);
@@ -161,11 +202,118 @@ POOP_TEST(server_start, failure, reports_socket_and_backend_errors) {
 
 	server = create_server();
 	fault = POOP_ERR_START;
-	error = poop_server_start(server);
+	error = poop_server_start(server, -1);
 	fault = POOP_OK;
 	assert_int_equal(error, POOP_ERR_START);
 	assert_null(poop_server_socket(server));
 	poop_server_destroy(server);
+}
+
+// Creates a server and returns how often it offered explicit sync.
+static int count_sync_offers(bool pretend, bool fail) {
+	sync_fake.pretend = pretend;
+	sync_fake.fail = fail;
+	sync_fake.created = 0;
+	struct poop_server *server = NULL;
+	enum poop_error error = poop_server_create(&server);
+	sync_fake.pretend = false;
+	poop_server_destroy(server);
+	assert_int_equal(error, POOP_OK);
+	return sync_fake.created;
+}
+
+POOP_TEST(server_sync, normal, offered_once_when_supported) {
+	assert_int_equal(count_sync_offers(true, false), 1);
+	assert_int_equal(sync_fake.version, 1);
+}
+
+POOP_TEST(server_sync, edge, offered_only_with_a_gpu) {
+	assert_int_equal(count_sync_offers(false, false), 0);
+	assert_int_equal(count_sync_offers(true, false), 1);
+}
+
+POOP_TEST(server_sync, failure, server_works_without_the_global) {
+	assert_int_equal(count_sync_offers(true, true), 1);
+}
+
+// A socket as poopwm-session would pass it on.
+struct given_socket {
+	int fd;
+	char name[32];
+	struct sockaddr_un address;
+};
+
+static struct given_socket bind_socket(const char *name) {
+	struct given_socket given = {.address = {.sun_family = AF_UNIX}};
+	(void)snprintf(given.name, sizeof(given.name), "%s", name);
+	int length =
+		snprintf(given.address.sun_path, sizeof(given.address.sun_path),
+			"%s/%s", getenv("XDG_RUNTIME_DIR"), name);
+	assert_int_in_range(length, 1, sizeof(given.address.sun_path) - 1);
+	given.fd = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (given.fd < 0)
+		fail_msg("could not create a socket");
+	int bound = bind(given.fd, (const struct sockaddr *)&given.address,
+		sizeof(given.address));
+	assert_int_equal(bound, 0);
+	assert_int_equal(listen(given.fd, 1), 0);
+	return given;
+}
+
+// Starts a server on fd and checks that it answers a client at given.
+static struct poop_server *serve_on(const struct given_socket *given, int fd) {
+	struct poop_server *server = create_server();
+	assert_int_equal(poop_server_start(server, fd), POOP_OK);
+	assert_string_equal(poop_server_socket(server), given->name);
+	int client = poop_client_connect(given->address.sun_path);
+	assert_true(client >= 0);
+	assert_true(poop_client_ask(client));
+	// Once to accept the client, once to read its request.
+	for (int i = 0; i < 2; i++)
+		assert_int_equal(wl_event_loop_dispatch(last_loop, 1000), 0);
+	wl_display_flush_clients(last_display);
+	assert_true(poop_client_is_answered(client, 1000));
+	close(client);
+	return server;
+}
+
+POOP_TEST(server_socket_fd, normal, serves_clients_on_the_given_socket) {
+	struct given_socket given = bind_socket("given-normal");
+	struct poop_server *server = serve_on(&given, given.fd);
+	assert_int_equal(fcntl(given.fd, F_GETFD), FD_CLOEXEC);
+	poop_server_destroy(server);
+	assert_int_equal(unlink(given.address.sun_path), 0);
+}
+
+// After a crash, a new server has to continue on the same path.
+POOP_TEST(server_socket_fd, edge, keeps_the_path_for_a_restart) {
+	struct given_socket given = bind_socket("given-restart");
+	int kept = dup(given.fd);
+	assert_true(kept >= 0);
+	poop_server_destroy(serve_on(&given, given.fd));
+	assert_int_equal(access(given.address.sun_path, F_OK), 0);
+	poop_server_destroy(serve_on(&given, kept));
+	assert_int_equal(unlink(given.address.sun_path), 0);
+}
+
+static void expect_unusable(int fd) {
+	struct poop_server *server = create_server();
+	enum poop_error error = poop_server_start(server, fd);
+	poop_server_destroy(server);
+	assert_int_equal(error, POOP_ERR_SOCKET_FD);
+	assert_int_equal(fcntl(fd, F_GETFD), -1);
+	assert_int_equal(errno, EBADF);
+}
+
+POOP_TEST(server_socket_fd, failure, rejects_anything_but_a_bound_socket) {
+	int ends[2];
+	assert_int_equal(pipe(ends), 0);
+	expect_unusable(ends[0]);
+	close(ends[1]);
+
+	int unbound = socket(AF_UNIX, SOCK_STREAM, 0);
+	assert_true(unbound >= 0);
+	expect_unusable(unbound);
 }
 
 static int raise_sigint(void *data) {
@@ -201,7 +349,7 @@ POOP_TEST(server_run, normal, stops_on_sigterm) {
 POOP_TEST(server_run, edge, signal_during_startup_is_not_lost) {
 	struct poop_server *server = create_server();
 	assert_int_equal(raise(SIGINT), 0);
-	assert_int_equal(poop_server_start(server), POOP_OK);
+	assert_int_equal(poop_server_start(server, -1), POOP_OK);
 	assert_int_equal(poop_server_run(server), SIGINT);
 	poop_server_destroy(server);
 }
@@ -254,6 +402,13 @@ int main(void) {
 		POOP_CASE(server_start, normal, accepts_clients),
 		POOP_CASE(server_start, edge, second_instance_gets_its_own_socket),
 		POOP_CASE(server_start, failure, reports_socket_and_backend_errors),
+		POOP_CASE(server_sync, normal, offered_once_when_supported),
+		POOP_CASE(server_sync, edge, offered_only_with_a_gpu),
+		POOP_CASE(server_sync, failure, server_works_without_the_global),
+		POOP_CASE(server_socket_fd, normal, serves_clients_on_the_given_socket),
+		POOP_CASE(server_socket_fd, edge, keeps_the_path_for_a_restart),
+		POOP_CASE(
+			server_socket_fd, failure, rejects_anything_but_a_bound_socket),
 		POOP_CASE(server_run, normal, stops_on_sigterm),
 		POOP_CASE(server_run, edge, signal_during_startup_is_not_lost),
 		POOP_CASE(server_run, edge, signal_handled_before_run_is_not_lost),
