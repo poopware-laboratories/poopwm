@@ -51,7 +51,7 @@ jobs:
         shell: sh # Alpine has no Bash yet
         run: |
           if command -v apk; then apk add --no-cache bash git; else pacman -Syu --noconfirm --needed git; fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           # The commits under review, not GitHub's temporary merge of them.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -70,7 +70,7 @@ jobs:
       - name: Cache wlroots and mimalloc
         id: subprojects
         if: matrix.name != 'commits'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache@v6.1.0
         with:
           path: |
             subprojects/wlroots
@@ -94,16 +94,27 @@ jobs:
           { echo '```'; cat "$RUNNER_TEMP/output"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the logs of a failure
         if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: logs of ${{ matrix.name }}
           path: build/*/meson-logs/
           if-no-files-found: ignore
           retention-days: 7
 
+  # The runner itself only runs the commits in actions.lock. This also catches
+  # tags that were moved upstream.
+  lockfile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/gh-actions-lock@verify/v0.5.1
+
   # The one check that the ruleset for main requires.
   check:
-    needs: run
+    needs: [run, lockfile]
     if: always()
     permissions: {}
     runs-on: ubuntu-latest
@@ -111,5 +122,5 @@ jobs:
     steps:
       - name: Require every job to have passed
         env:
-          RESULT: ${{ needs.run.result }}
-        run: test "$RESULT" = success
+          RESULTS: ${{ join(needs.*.result) }}
+        run: test "$RESULTS" = success,success

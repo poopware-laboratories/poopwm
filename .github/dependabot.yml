@@ -1,6 +1,6 @@
 version: 2
 updates:
-  # Keeps the pinned commits in .github/workflows on the latest releases.
+  # Keeps the actions in .github/workflows on the latest releases, and actions.lock too.
   - package-ecosystem: github-actions
     directory: /
     schedule:
