@@ -1,0 +1,17 @@
+BasedOnStyle: LLVM
+ColumnLimit: 100
+IndentWidth: 8
+ContinuationIndentWidth: 8
+TabWidth: 8
+UseTab: ForContinuationAndIndentation
+BreakBeforeBraces: Linux
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AlignEscapedNewlines: DontAlign
+AlignAfterOpenBracket: DontAlign
+IndentCaseLabels: false
+InsertBraces: true
+InsertNewlineAtEOF: true
+SortIncludes: CaseSensitive
+IncludeBlocks: Preserve

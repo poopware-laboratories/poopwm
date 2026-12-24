@@ -6,15 +6,18 @@ import filecmp
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 
 import tdd  # noqa: E402
+import wrap  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -23,6 +26,20 @@ TOOLCHAIN = {"CC": "clang", "CC_LD": "lld", "AR": "llvm-ar", "NM": "llvm-nm"}
 IGNORED_ENV = ("CFLAGS", "CPPFLAGS", "LDFLAGS")
 
 DEBUG = ["--buildtype=debug"]
+# The sanitizers bring their own allocator, so mimalloc stays out.
+SANITIZE = [
+    "--buildtype=debugoptimized",
+    "-Db_sanitize=address,undefined",
+    "-Db_lundef=false",
+    "-Dmimalloc=false",
+]
+
+# tools/dev check runs several steps at once and splits the cores between them.
+JOBS = int(os.environ.get("POOP_JOBS") or os.cpu_count() or 1)
+
+CODE_DIRS = ("src", "include", "tests")
+SUPPRESSION = re.compile(r"NOLINT(?:NEXTLINE|BEGIN|END)?(?P<rest>.*)")
+EXPLAINED = re.compile(r"\([\w.-]+(, *[\w.-]+)*\): \S")
 
 
 class CommandFailed(Exception):
@@ -70,7 +87,7 @@ def configure(name, options, native=None):
     if native is None:
         native = not os.environ.get("CI")
     sync_packagefiles(ROOT)
-    return setup(ROOT / "build" / name, ROOT, [*options, "-Dc_args=" + ",".join(march(native))])
+    return setup(ROOT / "build" / name, ROOT, [*options, "-Dc_args=" + ",".join(march(native))], quiet=True)
 
 
 def setup(build, source, options, quiet=False):
@@ -86,13 +103,13 @@ def setup(build, source, options, quiet=False):
 
 
 def compile_all(build, quiet=False):
-    run("meson", "compile", "-C", build, quiet=quiet)
+    run("meson", "compile", "-C", build, "-j", JOBS, quiet=quiet)
 
 
 def run_tests(build, quiet=False, **extra_env):
     with tempfile.TemporaryDirectory(prefix="poopwm-") as runtime:
         run(
-            "meson", "test", "-C", build, "--no-rebuild", "--print-errorlogs",
+            "meson", "test", "-C", build, "--no-rebuild", "--print-errorlogs", "--num-processes", JOBS,
             env=build_env(XDG_RUNTIME_DIR=runtime, **extra_env),
             quiet=quiet,
         )
@@ -169,17 +186,102 @@ def cmd_tdd(args):
         raise CommandFailed(f"{len(problems)} problem(s) in the commit history")
 
 
+def unexplained_suppressions(files):
+    for path in files:
+        for number, line in enumerate(path.read_text().splitlines(), 1):
+            match = SUPPRESSION.search(line)
+            if match and not EXPLAINED.match(match["rest"]):
+                yield f"{path.relative_to(ROOT)}:{number}: write NOLINT(check-name): reason"
+
+
+def cmd_lint(_args):
+    files = sorted(p for d in CODE_DIRS for p in (ROOT / d).rglob("*") if p.suffix in (".c", ".h"))
+    build = configure("debug", DEBUG)
+    compile_all(build, quiet=True)  # clang-tidy needs the generated headers
+    failures = list(unexplained_suppressions(files))
+
+    def attempt(*command):
+        try:
+            run(*command, quiet=True)
+        except CommandFailed as failure:
+            return str(failure)
+        return None
+
+    commands = [("clang-format", "--dry-run", "--Werror", *files)]
+    commands += [("clang-tidy", "--quiet", "-p", build, p) for p in files if p.suffix == ".c"]
+    with ThreadPoolExecutor(JOBS) as pool:
+        failures += filter(None, pool.map(lambda command: attempt(*command), commands))
+    if failures:
+        raise CommandFailed("\n\n".join(failures))
+    print(f"lint: {len(files)} files are clean")
+
+
+def cmd_sanitize(_args):
+    build = configure("sanitize", SANITIZE)
+    compile_all(build)
+    run_tests(build, ASAN_OPTIONS="detect_leaks=1", UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+
+
+def cmd_check(args):
+    # Downloads and the shared debug build come first so that the steps don't race.
+    compile_all(configure("debug", DEBUG), quiet=True)
+    steps = {"lint": [], "test": [], "sanitize": [], "tdd": ["--base", args.base]}
+    env = build_env(POOP_JOBS=str(max(1, JOBS // 3)))
+
+    def attempt(step):
+        command = [sys.executable, str(Path(__file__).resolve()), step, *steps[step]]
+        return step, subprocess.run(
+            command, env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+        )
+
+    with ThreadPoolExecutor(len(steps)) as pool:
+        finished = list(pool.map(attempt, steps))
+    for step, done in sorted(finished, key=lambda item: item[1].returncode != 0):
+        print(f"===== {step}: {'ok' if done.returncode == 0 else 'FAILED'} =====\n{done.stdout.strip()}\n")
+    failed = [step for step, done in finished if done.returncode != 0]
+    if failed:
+        raise CommandFailed(", ".join(failed))
+    print("check: everything passed")
+
+
+def cmd_bump_wlroots(args):
+    path = ROOT / "subprojects" / "wlroots.wrap"
+    text = path.read_text()
+    url = re.search(r"^url = (.+)$", text, re.MULTILINE)[1]
+    remote = subprocess.run(["git", "ls-remote", url, "refs/heads/master"], capture_output=True, text=True)
+    if remote.returncode != 0 or not remote.stdout:
+        raise CommandFailed(f"git ls-remote {url}\n{remote.stderr.strip()}")
+    sha = remote.stdout.split()[0]
+    updated = wrap.set_revision(text, sha)
+    if updated == text:
+        print(f"wlroots is already at the latest commit, {sha}")
+        return
+    path.write_text(updated)
+    print(f"wlroots is now pinned to {sha}; review {path.relative_to(ROOT)} and commit it yourself")
+    run("meson", "subprojects", "update", "wlroots")
+    cmd_check(args)
+
+
 def main():
     parser = argparse.ArgumentParser(prog="tools/dev", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
     for name, function, text in (
         ("build", cmd_build, "build for debugging into build/debug"),
         ("test", cmd_test, "build, then run all tests"),
+        ("sanitize", cmd_sanitize, "run the tests under ASan, UBSan and LSan"),
+        ("lint", cmd_lint, "check formatting and run clang-tidy"),
     ):
         commands.add_parser(name, help=text, description=text).set_defaults(function=function)
-    replay = commands.add_parser("tdd", help="verify the 3:1 TDD rules on this branch's commits", description=tdd.__doc__)
-    replay.add_argument("--base", default="origin/main", help="check the commits after this one (default: %(default)s)")
-    replay.set_defaults(function=cmd_tdd)
+    for name, function, text in (
+        ("tdd", cmd_tdd, "verify the 3:1 TDD rules on this branch's commits"),
+        ("check", cmd_check, "run lint, test, sanitize and tdd; required before a pull request"),
+        ("bump-wlroots", cmd_bump_wlroots, "pin the latest wlroots commit, then run check"),
+    ):
+        command = commands.add_parser(name, help=text, description=text)
+        command.add_argument(
+            "--base", default="origin/main", help="tdd checks the commits after this one (default: %(default)s)"
+        )
+        command.set_defaults(function=function)
     args = parser.parse_args()
     try:
         args.function(args)
