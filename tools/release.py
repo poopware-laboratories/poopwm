@@ -14,7 +14,16 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from building import ROOT, CommandFailed, build_env, compile_all, configure, run, run_tests
+from building import (
+    ISOLATED,
+    ROOT,
+    CommandFailed,
+    build_env,
+    compile_all,
+    configure,
+    run,
+    run_tests,
+)
 
 THIN_LTO = ["--buildtype=release", "-Db_lto=true", "-Db_lto_mode=thin"]
 # meson.build hardens our own code. This covers wlroots, which parses what clients send.
@@ -48,6 +57,7 @@ def exercise(build, binary, test="program_test", **extra_env):
             WLR_BACKENDS="headless",
             WLR_RENDERER="pixman",
             POOPWM_BINARY=str(binary),
+            **ISOLATED,
             **extra_env,
         )
         run(build / "tests" / test, env=env, quiet=True)

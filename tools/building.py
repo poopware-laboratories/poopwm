@@ -30,6 +30,16 @@ SANITIZER_GROUPS = (("address", "undefined"), ("thread",), ("memory",))
 # MemorySanitizer needs these built with it. All other builds use the system's copies.
 INSTRUMENTED = ("expat", "libdrm", "libxkbcommon", "pixman", "wayland")
 
+# Tests must never reach the message bus, the services and the settings of whoever runs
+# them. They start their own bus where they need one.
+NOWHERE = "/nonexistent/poopwm-tests"
+ISOLATED = {
+    "DBUS_SESSION_BUS_ADDRESS": f"unix:path={NOWHERE}",
+    "DBUS_SYSTEM_BUS_ADDRESS": f"unix:path={NOWHERE}",
+    "XDG_CONFIG_HOME": NOWHERE,
+    "XDG_CONFIG_DIRS": NOWHERE,
+}
+
 # tools/dev check runs several steps at once and splits the cores between them.
 JOBS = int(os.environ.get("POOP_JOBS") or os.cpu_count() or 1)
 
@@ -152,6 +162,6 @@ def run_tests(build, quiet=False, **extra_env):
             "poopwm",  # not the libraries' own tests
             "--num-processes",
             JOBS,
-            env=build_env(XDG_RUNTIME_DIR=runtime, **extra_env),
+            env=build_env(XDG_RUNTIME_DIR=runtime, **ISOLATED, **extra_env),
             quiet=quiet,
         )

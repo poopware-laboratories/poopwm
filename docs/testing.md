@@ -35,6 +35,14 @@ code from missing code. Two ways to fix that:
 Check a result before using it. A test that crashes on a stub's `NULL` is
 rejected, because a crash doesn't show what was expected.
 
+## Isolation
+
+`tools/dev test` gives the tests a private runtime directory and points
+`DBUS_SESSION_BUS_ADDRESS`, `DBUS_SYSTEM_BUS_ADDRESS` and the `XDG_CONFIG_*` variables
+nowhere. Otherwise a session under test would talk to your systemd and start your
+autostart apps. `poop_process_start` refuses to work without that. A test that needs a
+message bus starts its own with `tests/support/bus.c`.
+
 ## Testing failures
 
 To make a library call fail, wrap it with the linker. `tests/meson.build` lists the
