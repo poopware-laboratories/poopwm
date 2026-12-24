@@ -17,6 +17,7 @@ core_dep = declare_dependency(
 platform_dep = declare_dependency(
 	link_with: static_library(
 		'poopwm-platform',
+		sd_bus_dep.found() ? 'platform/bus_sd.c' : 'platform/bus_none.c',
 		'platform/clock.c',
 		'platform/listen_socket.c',
 		'platform/ready.c',
@@ -24,10 +25,11 @@ platform_dep = declare_dependency(
 		'platform/session.c',
 		'platform/spawn.c',
 		host_machine.system() == 'linux' ? 'platform/realtime_linux.c' : 'platform/realtime_none.c',
+		c_args: sd_bus_args,
 		include_directories: poopwm_inc,
-		dependencies: [core_dep, wlroots_dep],
+		dependencies: [core_dep, wlroots_dep, sd_bus_dep],
 	),
-	dependencies: [core_dep, wlroots_dep],
+	dependencies: [core_dep, wlroots_dep, sd_bus_dep],
 )
 
 # The version, and the commit it was built from.

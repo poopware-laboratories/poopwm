@@ -21,6 +21,7 @@ enum poop_error {
 	POOP_ERR_RUNTIME_DIR_OWNER,
 	POOP_ERR_RUNTIME_DIR_MODE,
 	POOP_ERR_SESSION,
+	POOP_ERR_BUS,
 };
 
 // Describes an error for the user. Never returns NULL.

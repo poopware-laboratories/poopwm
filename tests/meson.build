@@ -104,6 +104,23 @@ test(
 	protocol: 'tap',
 )
 
+if sd_bus_dep.found()
+	test(
+		'bus',
+		executable(
+			'bus_test',
+			'headless/bus_test.c',
+			'support/bus.c',
+			'support/process.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [platform_dep, mimalloc_dep, cmocka_dep],
+		),
+		env: test_env,
+		protocol: 'tap',
+	)
+endif
+
 if host_machine.system() == 'linux'
 	test(
 		'realtime',

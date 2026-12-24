@@ -57,6 +57,8 @@ const char *poop_error_string(enum poop_error error) {
 		return runtime_dir_mode;
 	case POOP_ERR_SESSION:
 		return "the compositor could not be kept running";
+	case POOP_ERR_BUS:
+		break; // stub
 	}
 	return "unknown error";
 }
