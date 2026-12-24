@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
 
 enum {
 	ANSWER_TIMEOUT_MS = 2000,
@@ -38,6 +39,8 @@ struct request {
 	poop_bus_done done;
 	poop_bus_found_systemd found;
 	void *data;
+	const struct poop_announcement *what; // only while sending
+	pid_t pid;
 	bool graphical_session_active;
 };
 
@@ -125,13 +128,16 @@ void poop_bus_destroy(struct poop_bus *bus) {
 }
 
 int poop_bus_fd(const struct poop_bus *bus) {
-	int fd = bus->connection != NULL ? sd_bus_get_fd(bus->connection) : -1;
+	if (bus == NULL || bus->connection == NULL)
+		return -1;
+	int fd = sd_bus_get_fd(bus->connection);
 	return fd < 0 ? -1 : fd;
 }
 
 short poop_bus_events(const struct poop_bus *bus) {
-	int events =
-		bus->connection != NULL ? sd_bus_get_events(bus->connection) : 0;
+	if (bus == NULL || bus->connection == NULL)
+		return 0;
+	int events = sd_bus_get_events(bus->connection);
 	return events < 0 ? 0 : (short)events;
 }
 
@@ -140,7 +146,7 @@ bool poop_bus_is_ready(const struct poop_bus *bus) {
 }
 
 int64_t poop_bus_deadline_ms(const struct poop_bus *bus) {
-	if (bus->connection == NULL)
+	if (bus == NULL || bus->connection == NULL)
 		return POOP_NEVER;
 	uint64_t deadline_us = UINT64_MAX;
 	(void)sd_bus_get_timeout(bus->connection, &deadline_us);
@@ -197,25 +203,35 @@ struct service {
 	const char *name;
 	const char *path;
 	const char *interface;
+	bool may_be_started;
 };
 
 static const struct service bus_itself = {
 	"org.freedesktop.DBus",
 	"/org/freedesktop/DBus",
 	"org.freedesktop.DBus",
+	.may_be_started = false,
 };
 
 static const struct service systemd = {
 	"org.freedesktop.systemd1",
 	"/org/freedesktop/systemd1",
 	"org.freedesktop.systemd1.Manager",
+	.may_be_started = false,
+};
+
+// Unlike systemd, it only runs when somebody needs it.
+static const struct service rtkit = {
+	"org.freedesktop.RealtimeKit1",
+	"/org/freedesktop/RealtimeKit1",
+	"org.freedesktop.RealtimeKit1",
+	.may_be_started = true,
 };
 
 // Sends a call. fill adds what goes into it.
 static void send_call(struct request *request, const struct service *service,
 	const char *method,
-	int (*fill)(sd_bus_message *call, const struct poop_announcement *what),
-	const struct poop_announcement *what) {
+	int (*fill)(sd_bus_message *call, const struct request *request)) {
 	sd_bus *connection = request->bus->connection;
 	if (connection == NULL) {
 		note_problem(request, gone);
@@ -224,11 +240,10 @@ static void send_call(struct request *request, const struct service *service,
 	sd_bus_message *call = NULL;
 	int result = sd_bus_message_new_method_call(connection, &call,
 		service->name, service->path, service->interface, method);
-	// We talk to services that run. Starting one is not for us to decide.
 	if (result >= 0)
-		result = sd_bus_message_set_auto_start(call, 0);
+		result = sd_bus_message_set_auto_start(call, service->may_be_started);
 	if (result >= 0)
-		result = fill(call, what);
+		result = fill(call, request);
 	if (result >= 0)
 		result = sd_bus_call_async(connection, &request->calls[request->open],
 			call, on_answer, request, ANSWER_TIMEOUT_MS * UINT64_C(1000));
@@ -239,9 +254,8 @@ static void send_call(struct request *request, const struct service *service,
 		note_problem(request, strerror(-result));
 }
 
-static int fill_unit_name(
-	sd_bus_message *call, const struct poop_announcement *what) {
-	(void)what;
+static int fill_unit_name(sd_bus_message *call, const struct request *request) {
+	(void)request;
 	return sd_bus_message_append(call, "as", 1, "graphical-session.target");
 }
 
@@ -273,13 +287,14 @@ void poop_bus_find_systemd(
 	request->finish = finish_search;
 	request->found = found;
 	request->data = data;
-	send_call(request, &systemd, "ListUnitsByNames", fill_unit_name, NULL);
+	send_call(request, &systemd, "ListUnitsByNames", fill_unit_name);
 	if (request->open == 0)
 		finish(request);
 }
 
 static int fill_dictionary(
-	sd_bus_message *call, const struct poop_announcement *what) {
+	sd_bus_message *call, const struct request *request) {
+	const struct poop_announcement *what = request->what;
 	int result = sd_bus_message_open_container(call, 'a', "{ss}");
 	for (size_t i = 0; i < what->set_count && result >= 0; i++)
 		result = sd_bus_message_append(
@@ -303,7 +318,8 @@ static int append_assignment(
 }
 
 static int fill_unset_and_set(
-	sd_bus_message *call, const struct poop_announcement *what) {
+	sd_bus_message *call, const struct request *request) {
+	const struct poop_announcement *what = request->what;
 	int result = sd_bus_message_open_container(call, 'a', "s");
 	for (size_t i = 0; i < what->unset_count && result >= 0; i++)
 		result = sd_bus_message_append(call, "s", what->unset[i]);
@@ -316,8 +332,8 @@ static int fill_unset_and_set(
 	return result < 0 ? result : sd_bus_message_close_container(call);
 }
 
-static int fill_names(
-	sd_bus_message *call, const struct poop_announcement *what) {
+static int fill_names(sd_bus_message *call, const struct request *request) {
+	const struct poop_announcement *what = request->what;
 	int result = sd_bus_message_open_container(call, 'a', "s");
 	for (size_t i = 0; i < what->set_count && result >= 0; i++)
 		result = sd_bus_message_append(call, "s", what->set[i].name);
@@ -347,11 +363,12 @@ void poop_bus_announce(struct poop_bus *bus,
 	struct request *request = add_change(bus, done, data);
 	if (request == NULL)
 		return;
-	send_call(request, &bus_itself, "UpdateActivationEnvironment",
-		fill_dictionary, what);
+	request->what = what;
+	send_call(
+		request, &bus_itself, "UpdateActivationEnvironment", fill_dictionary);
 	if (bus->has_systemd)
-		send_call(request, &systemd, "UnsetAndSetEnvironment",
-			fill_unset_and_set, what);
+		send_call(
+			request, &systemd, "UnsetAndSetEnvironment", fill_unset_and_set);
 	if (request->open == 0)
 		finish(request);
 }
@@ -361,8 +378,26 @@ void poop_bus_withdraw(struct poop_bus *bus,
 	struct request *request = add_change(bus, done, data);
 	if (request == NULL)
 		return;
+	request->what = what;
 	if (bus->has_systemd)
-		send_call(request, &systemd, "UnsetEnvironment", fill_names, what);
+		send_call(request, &systemd, "UnsetEnvironment", fill_names);
+	if (request->open == 0)
+		finish(request);
+}
+
+static int fill_priority(sd_bus_message *call, const struct request *request) {
+	enum { NICE_LEVEL = -10 }; // rtkit allows down to -15
+	uint64_t process = (uint64_t)request->pid;
+	return sd_bus_message_append(call, "tti", process, process, NICE_LEVEL);
+}
+
+void poop_bus_request_priority(
+	struct poop_bus *system, pid_t pid, poop_bus_done done, void *data) {
+	struct request *request = add_change(system, done, data);
+	if (request == NULL)
+		return;
+	request->pid = pid;
+	send_call(request, &rtkit, "MakeThreadHighPriorityWithPID", fill_priority);
 	if (request->open == 0)
 		finish(request);
 }

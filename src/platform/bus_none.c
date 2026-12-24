@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/types.h>
 
 enum poop_error poop_bus_connect(
 	enum poop_bus_kind kind, struct poop_bus **out) {
@@ -59,5 +60,12 @@ void poop_bus_withdraw(struct poop_bus *bus,
 	const struct poop_announcement *what, poop_bus_done done, void *data) {
 	(void)bus;
 	(void)what;
+	done(data, poop_error_string(POOP_ERR_NO_DBUS));
+}
+
+void poop_bus_request_priority(
+	struct poop_bus *system, pid_t pid, poop_bus_done done, void *data) {
+	(void)system;
+	(void)pid;
 	done(data, poop_error_string(POOP_ERR_NO_DBUS));
 }

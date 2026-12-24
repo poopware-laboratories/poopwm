@@ -35,7 +35,7 @@ static enum poop_error serve(
 	if (!options->safe)
 		wlr_log(WLR_INFO, "Realtime priority: %s",
 			realtime ? "on" : "not available");
-	bool wants_priority = realtime || options->safe; // stub: the opposite
+	bool wants_priority = !realtime && !options->safe;
 
 	// Tells scripts and tests that clients can connect, and where.
 	printf("WAYLAND_DISPLAY=%s\n", poop_server_socket(*server));

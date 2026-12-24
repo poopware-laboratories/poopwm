@@ -6,6 +6,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <sys/types.h>
 
 // A connection to a message bus, for use in a poll() loop. Nothing here waits:
 // a bus that doesn't answer within two seconds counts as lost.
@@ -22,7 +23,7 @@ enum poop_error poop_bus_connect(
 	enum poop_bus_kind kind, struct poop_bus **out);
 void poop_bus_destroy(struct poop_bus *bus);
 
-// What to wait for. After a loss: -1, 0 and POOP_NEVER.
+// What to wait for. After a loss, or without a bus: -1, 0 and POOP_NEVER.
 int poop_bus_fd(const struct poop_bus *bus);
 short poop_bus_events(const struct poop_bus *bus);
 int64_t poop_bus_deadline_ms(const struct poop_bus *bus);
@@ -56,5 +57,10 @@ void poop_bus_announce(struct poop_bus *bus,
 // Removes them again, but only from systemd: a bus has no way to do so.
 void poop_bus_withdraw(struct poop_bus *bus,
 	const struct poop_announcement *what, poop_bus_done done, void *data);
+
+// Asks rtkit, on the system bus, for a higher priority for the main thread of
+// the process pid. It must belong to our user.
+void poop_bus_request_priority(
+	struct poop_bus *system, pid_t pid, poop_bus_done done, void *data);
 
 #endif

@@ -3,11 +3,14 @@
 #include "poopwm/core/announce.h"
 #include "poopwm/core/error.h"
 #include "poopwm/core/exit_status.h"
+#include "poopwm/core/ready_message.h"
 #include "poopwm/core/restart.h"
 #include "poopwm/core/session_env.h"
 #include "poopwm/core/shared.h"
+#include "poopwm/platform/bus.h"
 #include "poopwm/platform/clock.h"
 #include "poopwm/platform/listen_socket.h"
+#include "poopwm/platform/priority.h"
 #include "poopwm/platform/probe.h"
 #include "poopwm/platform/session_bus.h"
 #include "poopwm/platform/spawn.h"
@@ -53,6 +56,7 @@ struct session {
 	int wake_fd; // readable after a signal
 	int parent_fd; // for the compositor to notice that we are gone
 	struct poop_session_bus bus;
+	struct poop_priority priority; // of the compositor
 	enum phase phase;
 	int64_t started; // when the compositor was
 	int64_t starting_ms; // until it announced itself or failed
@@ -61,7 +65,7 @@ struct session {
 	bool safe;
 	pid_t compositor; // 0 if there is none
 	int ready_fd; // or -1
-	bool at_line_start; // in the message from ready_fd
+	struct poop_ready_message message; // from ready_fd
 	enum poop_error result;
 };
 
@@ -116,6 +120,7 @@ static void enter(struct session *session, enum phase phase, int timeout_ms) {
 
 static void end(struct session *session, enum poop_error result) {
 	session->result = result;
+	poop_priority_end(&session->priority);
 	poop_session_bus_take_back(&session->bus);
 	enter(session, PHASE_TAKING_BACK, STOP_TIMEOUT_MS);
 }
@@ -155,7 +160,7 @@ static void start_compositor(struct session *session) {
 	if (error == 0) {
 		session->compositor = spawned.pid;
 		session->ready_fd = spawned.ready_fd;
-		session->at_line_start = true;
+		session->message = (struct poop_ready_message){.complete = false};
 		enter(session, PHASE_STARTING, session->config->ready_timeout_ms);
 		return;
 	}
@@ -201,6 +206,16 @@ static void announce(struct session *session) {
 	poop_session_bus_announce(&session->bus, &facts, &what);
 }
 
+static void handle_ready(struct session *session) {
+	if (session->phase != PHASE_STARTING)
+		return;
+	session->starting_ms = poop_now_ms() - session->started;
+	enter(session, PHASE_RUNNING, -1);
+	announce(session);
+	if (session->message.wants_priority)
+		poop_priority_ask(&session->priority, session->compositor);
+}
+
 // The message ends with an empty line. The end of the file without one means
 // nothing: either the compositor ends too, or it runs into the timeout.
 static void read_ready_message(struct session *session) {
@@ -208,18 +223,11 @@ static void read_ready_message(struct session *session) {
 	ssize_t length = 0;
 	while (session->ready_fd >= 0 &&
 		(length = read(session->ready_fd, text, sizeof(text))) > 0) {
-		for (ssize_t i = 0; i < length; i++) {
-			bool ends_line = text[i] == '\n';
-			if (ends_line && session->at_line_start) {
-				close_ready_fd(session);
-				if (session->phase != PHASE_STARTING)
-					return;
-				session->starting_ms = poop_now_ms() - session->started;
-				enter(session, PHASE_RUNNING, -1);
-				announce(session);
-				return;
-			}
-			session->at_line_start = ends_line;
+		poop_ready_message_feed(&session->message, text, (size_t)length);
+		if (session->message.complete) {
+			close_ready_fd(session);
+			handle_ready(session);
+			return;
 		}
 	}
 	if (length == 0)
@@ -293,9 +301,13 @@ static void handle_deadline(struct session *session) {
 
 static void wait_for_event(const struct session *session) {
 	int timeout = -1;
-	int64_t deadline = poop_session_bus_deadline_ms(&session->bus);
-	if (session->deadline < deadline)
-		deadline = session->deadline;
+	int64_t deadline = session->deadline;
+	int64_t bus_deadline = poop_session_bus_deadline_ms(&session->bus);
+	if (bus_deadline < deadline)
+		deadline = bus_deadline;
+	bus_deadline = poop_bus_deadline_ms(session->priority.system);
+	if (bus_deadline < deadline)
+		deadline = bus_deadline;
 	if (deadline != POOP_NEVER) {
 		int64_t left = deadline - poop_now_ms();
 		if (left < 0)
@@ -307,6 +319,8 @@ static void wait_for_event(const struct session *session) {
 		{.fd = session->ready_fd, .events = POLLIN}, // -1 is skipped
 		{.fd = poop_session_bus_fd(&session->bus),
 			.events = poop_session_bus_events(&session->bus)},
+		{.fd = poop_bus_fd(session->priority.system),
+			.events = poop_bus_events(session->priority.system)},
 	};
 	(void)poll(sources, sizeof(sources) / sizeof(sources[0]), timeout);
 	char ignored[64];
@@ -332,6 +346,7 @@ static enum poop_error run(const struct poop_session_config *config,
 			enter(&session, PHASE_WAITING, 0);
 		wait_for_event(&session);
 		poop_session_bus_process(&session.bus);
+		poop_priority_process(&session.priority);
 		read_ready_message(&session);
 		if (logout_requested != 0 && session.phase < PHASE_STOPPING)
 			log_out(&session);
