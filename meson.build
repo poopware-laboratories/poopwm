@@ -37,6 +37,7 @@ add_project_arguments(
 	'-Wvla',
 	'-Wundef',
 	'-Wimplicit-fallthrough',
+	'-Wconditional-uninitialized',
 	# Code generation and hardening.
 	'-fvisibility=hidden',
 	'-fstack-protector-strong',
