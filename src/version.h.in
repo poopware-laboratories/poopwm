@@ -1,7 +1,8 @@
 #ifndef POOPWM_VERSION_H
 #define POOPWM_VERSION_H
 
-// Meson fills in the commit. POOP_VERSION comes from the command line.
-#define POOP_VERSION_FULL POOP_VERSION " (@VCS_TAG@)"
+// Meson fills in the commit as "+1a2b3c4", which is how SemVer adds build metadata.
+// It stays empty without Git. POOP_VERSION comes from the command line.
+#define POOP_VERSION_FULL POOP_VERSION "@VCS_TAG@"
 
 #endif
