@@ -169,6 +169,7 @@ test(
 		'session_test',
 		'headless/session_test.c',
 		'support/process.c',
+		'support/session.c',
 		c_args: test_c_args,
 		include_directories: test_support_inc,
 		dependencies: [cmocka_dep, test_client_dep],

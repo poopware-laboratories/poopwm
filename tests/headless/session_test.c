@@ -1,3 +1,5 @@
+#include "session.h"
+
 #include "client.h"
 #include "peer.h"
 #include "poop_test.h"
@@ -14,95 +16,9 @@
 #include <string.h>
 #include <sys/types.h>
 #include <sys/un.h>
-#include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
 static const char *const none[] = {NULL};
-static char fake_log[256];
-
-static struct poop_process start_session(const char *compositor) {
-	const char *const arguments[] = {
-		"--compositor", compositor, "--ready-timeout", "1", NULL};
-	return poop_process_start("POOPWM_SESSION_BINARY", arguments, none);
-}
-
-// Starts a session whose compositor does as told, see fake_compositor.c.
-static struct poop_process start_with_fake(const char *action) {
-	(void)unlink(fake_log);
-	setenv("FAKE_LOG", fake_log, 1);
-	setenv("FAKE_DO", action, 1);
-	return start_session(poop_require_env("FAKE_COMPOSITOR"));
-}
-
-struct starts {
-	int all;
-	int safe;
-	bool safe_is_last; // no normal start after a safe one
-	bool named_poopwm; // argv[0], which tools show as the window manager
-};
-
-static struct starts read_starts(void) {
-	struct starts starts = {.safe_is_last = true, .named_poopwm = true};
-	FILE *log = fopen(fake_log, "r");
-	if (log == NULL)
-		return starts;
-	char line[512];
-	while (fgets(line, sizeof(line), log) != NULL) {
-		bool safe = strstr(line, " --safe ") != NULL;
-		starts.all++;
-		starts.safe += safe;
-		starts.safe_is_last = starts.safe_is_last && (safe || starts.safe == 0);
-		starts.named_poopwm =
-			starts.named_poopwm && strncmp(line, "poopwm ", 7) == 0;
-	}
-	(void)fclose(log);
-	return starts;
-}
-
-static bool has_ended(const struct poop_process *process) {
-	siginfo_t info = {0};
-	int options = WEXITED | WNOHANG | WNOWAIT; // only look
-	int result = waitid(P_PID, (id_t)process->pid, &info, options);
-	return result == 0 && info.si_pid == process->pid;
-}
-
-static void expect_logged(const char *text) {
-	FILE *log = fopen(fake_log, "r");
-	if (log == NULL)
-		fail_msg("the compositor was not started");
-	char line[512] = "";
-	bool found = false;
-	while (!found && fgets(line, sizeof(line), log) != NULL)
-		found = strstr(line, text) != NULL;
-	(void)fclose(log);
-	if (!found)
-		fail_msg("\"%s\" is missing in: %s", text, line);
-}
-
-static void wait_for_starts(const struct poop_process *session, int count) {
-	for (int waited = 0; read_starts().all < count; waited += 5) {
-		if (waited >= POOP_TIMEOUT_MS || has_ended(session))
-			fail_msg("the compositor was not started %d times", count);
-		poll(NULL, 0, 5);
-	}
-}
-
-static int64_t now_ms(void) {
-	struct timespec now;
-	assert_int_equal(clock_gettime(CLOCK_MONOTONIC, &now), 0);
-	return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
-}
-
-// Waits for the session to end with status. Its output has to mention text.
-static void expect_end(
-	const struct poop_process *session, int status, const char *text) {
-	char output[8192];
-	poop_read_text(session->err, output, sizeof(output), false);
-	assert_int_equal(poop_process_finish(session), status);
-	if (strstr(output, text) == NULL)
-		fail_msg("\"%s\" is missing in: %s", text, output);
-}
 
 static void expect_no_files(const struct sockaddr_un *address) {
 	char lock[sizeof(address->sun_path) + 8];
@@ -123,7 +39,7 @@ static void expect_answer(const struct sockaddr_un *address) {
 
 POOP_TEST(session, normal, apps_can_connect_until_logout) {
 	struct poop_process session =
-		start_session(poop_require_env("POOPWM_BINARY"));
+		poop_start_session(poop_require_env("POOPWM_BINARY"), none);
 	char name[64];
 	poop_wait_until_ready(&session, name, sizeof(name));
 	struct sockaddr_un address = poop_socket_address(name);
@@ -145,7 +61,7 @@ POOP_TEST(session, normal, apps_can_connect_until_logout) {
 // Clients that can reconnect, such as Qt, depend on this.
 POOP_TEST(session, edge, socket_survives_a_crash) {
 	struct poop_process session =
-		start_session(poop_require_env("POOPWM_BINARY"));
+		poop_start_session(poop_require_env("POOPWM_BINARY"), none);
 	char first_name[64];
 	poop_wait_until_ready(&session, first_name, sizeof(first_name));
 	struct sockaddr_un address = poop_socket_address(first_name);
@@ -169,50 +85,48 @@ POOP_TEST(session, edge, logout_ends_the_session) {
 	// As if started inside Sway, which the compositor needs to find.
 	setenv("WAYLAND_DISPLAY", "wayland-7", 1);
 	setenv("XDG_CURRENT_DESKTOP", "sway:wlroots", 1);
-	struct poop_process session = start_with_fake("logout");
+	struct poop_process session = poop_start_with_fake("logout");
 	unsetenv("WAYLAND_DISPLAY");
 	unsetenv("XDG_CURRENT_DESKTOP");
 	assert_int_equal(poop_process_finish(&session), 0);
-	struct starts starts = read_starts();
+	struct poop_starts starts = poop_read_starts();
 	assert_int_equal(starts.all, 1);
 	assert_true(starts.named_poopwm);
-	expect_logged("WAYLAND_DISPLAY=wayland-7 ");
-	expect_logged("XDG_CURRENT_DESKTOP=poopwm:wlroots\n");
+	poop_expect_logged("WAYLAND_DISPLAY=wayland-7 ");
+	poop_expect_logged("XDG_CURRENT_DESKTOP=poopwm:wlroots\n");
 }
 
 // For example in tmux on a TTY, where the variable is left from an old session.
 // poopwm would connect to its own socket and wait for itself.
 POOP_TEST(session, edge, our_own_socket_is_no_parent_session) {
 	setenv("WAYLAND_DISPLAY", "wayland-0", 1); // free, so we take it
-	struct poop_process by_name = start_with_fake("logout");
+	struct poop_process by_name = poop_start_with_fake("logout");
 	assert_int_equal(poop_process_finish(&by_name), 0);
-	expect_logged("WAYLAND_DISPLAY=(unset) ");
+	poop_expect_logged("WAYLAND_DISPLAY=(unset) ");
 
 	struct sockaddr_un address = poop_socket_address("wayland-0");
 	setenv("WAYLAND_DISPLAY", address.sun_path, 1);
-	struct poop_process by_path = start_with_fake("logout");
+	struct poop_process by_path = poop_start_with_fake("logout");
 	unsetenv("WAYLAND_DISPLAY");
 	assert_int_equal(poop_process_finish(&by_path), 0);
-	expect_logged("WAYLAND_DISPLAY=(unset) ");
+	poop_expect_logged("WAYLAND_DISPLAY=(unset) ");
 }
 
 POOP_TEST(session, edge, signal_ends_the_wait_for_a_restart) {
-	struct poop_process session = start_with_fake("crash");
-	wait_for_starts(&session, 2); // the third start is a second away
+	struct poop_process session = poop_start_with_fake("crash");
+	poop_wait_for_starts(&session, 2); // the third start is a second away
 	poll(NULL, 0, 100);
-	int64_t start = now_ms();
+	int64_t start = poop_test_now_ms();
 	assert_int_equal(kill(session.pid, SIGINT), 0);
 	assert_int_equal(poop_process_finish(&session), 0);
-	assert_true(now_ms() - start < 500);
-	assert_int_equal(read_starts().all, 2);
+	assert_true(poop_test_now_ms() - start < 500);
+	assert_int_equal(poop_read_starts().all, 2);
 }
 
 // Some login managers start sessions without them, or with signals blocked.
 // Files opened later would take their numbers.
 POOP_TEST(session, edge, works_without_standard_streams) {
-	(void)unlink(fake_log);
-	setenv("FAKE_LOG", fake_log, 1);
-	setenv("FAKE_DO", "run", 1);
+	poop_prepare_fake("run");
 	setenv("SHELL_BINARY", "/bin/sh", 1);
 	const char *const arguments[] = {"-c",
 		"exec \"$0\" --compositor \"$1\" <&- >&- 2>&-",
@@ -227,53 +141,54 @@ POOP_TEST(session, edge, works_without_standard_streams) {
 	struct poop_process session =
 		poop_process_start("SHELL_BINARY", arguments, none);
 	assert_int_equal(sigprocmask(SIG_SETMASK, &before, NULL), 0);
-	wait_for_starts(&session, 1);
+	poop_wait_for_starts(&session, 1);
 	assert_int_equal(kill(session.pid, SIGTERM), 0);
 	assert_int_equal(poop_process_finish(&session), 0);
-	assert_int_equal(read_starts().all, 1);
+	assert_int_equal(poop_read_starts().all, 1);
 }
 
 POOP_TEST(session, failure, kills_a_compositor_that_ignores_logout) {
-	struct poop_process session = start_with_fake("stubborn");
-	wait_for_starts(&session, 1);
+	struct poop_process session = poop_start_with_fake("stubborn");
+	poop_wait_for_starts(&session, 1);
 	poll(NULL, 0, 200); // until it ignores the signal
-	int64_t start = now_ms();
+	int64_t start = poop_test_now_ms();
 	assert_int_equal(kill(session.pid, SIGTERM), 0);
-	expect_end(&session, 0, "did not stop");
-	int64_t elapsed = now_ms() - start;
+	poop_expect_end(&session, 0, "did not stop");
+	int64_t elapsed = poop_test_now_ms() - start;
 	assert_true(elapsed >= 4900 && elapsed < 8000);
 }
 
 POOP_TEST(session, failure, falls_back_to_safe_mode_then_gives_up) {
-	struct poop_process session = start_with_fake("crash");
-	expect_end(&session, 1, "safe mode");
-	struct starts starts = read_starts();
+	struct poop_process session = poop_start_with_fake("crash");
+	poop_expect_end(&session, 1, "safe mode");
+	struct poop_starts starts = poop_read_starts();
 	assert_int_equal(starts.all, 6);
 	assert_int_equal(starts.safe, 3);
 	assert_true(starts.safe_is_last);
 }
 
 POOP_TEST(session, failure, does_not_repeat_what_cannot_work) {
-	struct poop_process refused = start_with_fake("refuse");
-	expect_end(&refused, 1, "cannot run here");
-	assert_int_equal(read_starts().all, 1);
+	struct poop_process refused = poop_start_with_fake("refuse");
+	poop_expect_end(&refused, 1, "cannot run here");
+	assert_int_equal(poop_read_starts().all, 1);
 
-	struct poop_process missing = start_session("/nonexistent/poopwm");
-	expect_end(&missing, 1, "/nonexistent/poopwm: No such file");
+	struct poop_process missing =
+		poop_start_session("/nonexistent/poopwm", none);
+	poop_expect_end(&missing, 1, "/nonexistent/poopwm: No such file");
 }
 
 POOP_TEST(session, failure, silence_counts_as_a_crash) {
-	struct poop_process session = start_with_fake("silent");
-	wait_for_starts(&session, 2);
+	struct poop_process session = poop_start_with_fake("silent");
+	poop_wait_for_starts(&session, 2);
 	assert_int_equal(kill(session.pid, SIGTERM), 0);
-	expect_end(&session, 0, "did not answer");
+	poop_expect_end(&session, 0, "did not answer");
 }
 
 // Otherwise it would go on without anybody to restart it, and the next session
 // would take over its socket.
 POOP_TEST(session, failure, compositor_ends_if_the_session_dies) {
 	struct poop_process session =
-		start_session(poop_require_env("POOPWM_BINARY"));
+		poop_start_session(poop_require_env("POOPWM_BINARY"), none);
 	char name[64];
 	poop_wait_until_ready(&session, name, sizeof(name));
 	struct sockaddr_un address = poop_socket_address(name);
@@ -303,7 +218,7 @@ POOP_TEST(session, failure, bad_runtime_dir_is_explained) {
 	static const char *const no_runtime_dir[] = {"XDG_RUNTIME_DIR", NULL};
 	struct poop_process session =
 		poop_process_start("POOPWM_SESSION_BINARY", none, no_runtime_dir);
-	expect_end(&session, 1, "XDG_RUNTIME_DIR is not set");
+	poop_expect_end(&session, 1, "XDG_RUNTIME_DIR is not set");
 }
 
 static void expect_first_line(
@@ -327,12 +242,8 @@ POOP_TEST(session, failure, rejects_unknown_options) {
 }
 
 int main(void) {
-	char runtime_dir[128];
-	if (!poop_enter_own_runtime_dir(runtime_dir, sizeof(runtime_dir))) {
-		(void)fprintf(stderr, "run the tests with tools/dev test\n");
+	if (!poop_session_tests_begin())
 		return EXIT_FAILURE;
-	}
-	(void)snprintf(fake_log, sizeof(fake_log), "%s/fake.log", runtime_dir);
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(session, normal, apps_can_connect_until_logout),
 		POOP_CASE(session, normal, prints_its_version),
@@ -350,8 +261,6 @@ int main(void) {
 		POOP_CASE(session, failure, rejects_unknown_options),
 	};
 	int failed = POOP_RUN(cases);
-	poop_process_stop_all();
-	(void)unlink(fake_log);
-	(void)rmdir(runtime_dir);
+	poop_session_tests_end();
 	return failed;
 }
