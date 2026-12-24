@@ -25,6 +25,7 @@ platform_dep = declare_dependency(
 		'platform/ready.c',
 		'platform/server.c',
 		'platform/session.c',
+		'platform/spawn.c',
 		host_machine.system() == 'linux' ? 'platform/realtime_linux.c' : 'platform/realtime_none.c',
 		include_directories: poopwm_inc,
 		dependencies: [core_dep, wlroots_dep],

@@ -1,8 +1,312 @@
 #include "poopwm/platform/session.h"
 
 #include "poopwm/core/error.h"
+#include "poopwm/core/exit_status.h"
+#include "poopwm/core/restart.h"
+#include "poopwm/core/session_env.h"
+#include "poopwm/platform/listen_socket.h"
+#include "poopwm/platform/spawn.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+enum {
+	STOP_TIMEOUT_MS = 5000,
+	// How shells report a program that they could not run.
+	EXIT_NOT_EXECUTABLE = 126,
+	EXIT_NOT_FOUND = 127,
+};
+#define NEVER INT64_MAX
+
+enum phase {
+	PHASE_WAITING, // until the deadline, to start the compositor
+	PHASE_STARTING, // the compositor has not announced itself yet
+	PHASE_RUNNING,
+	PHASE_STOPPING, // the user logs out
+	PHASE_ENDED,
+};
+
+struct session {
+	const struct poop_session_config *config;
+	int socket_fd;
+	int wake_fd; // readable after a signal
+	enum phase phase;
+	int64_t deadline; // when the phase takes too long, or NEVER
+	struct poop_restart failures;
+	bool safe;
+	pid_t compositor; // 0 if there is none
+	int ready_fd; // or -1
+	bool at_line_start; // in the message from ready_fd
+	enum poop_error result;
+};
+
+// The handler only notes and wakes. Everything else happens in the loop.
+static volatile sig_atomic_t logout_requested;
+static int wake_ends[2];
+
+static void handle_signal(int number) {
+	int interrupted = errno;
+	if (number != SIGCHLD)
+		logout_requested = 1;
+	(void)!write(wake_ends[1], "", 1); // if it is full, we wake up anyway
+	errno = interrupted;
+}
+
+static bool catch_signals(void) {
+	if (pipe(wake_ends) != 0)
+		return false;
+	for (int i = 0; i < 2; i++)
+		if (fcntl(wake_ends[i], F_SETFD, FD_CLOEXEC) != 0 ||
+			fcntl(wake_ends[i], F_SETFL, O_NONBLOCK) != 0)
+			return false;
+	static const int numbers[] = {SIGCHLD, SIGHUP, SIGINT, SIGTERM};
+	struct sigaction action = {.sa_handler = handle_signal};
+	action.sa_flags = SA_RESTART;
+	for (size_t i = 0; i < sizeof(numbers) / sizeof(numbers[0]); i++)
+		if (sigaction(numbers[i], &action, NULL) != 0)
+			return false;
+	// Losing whoever reads our messages must not end the session.
+	action.sa_handler = SIG_IGN;
+	if (sigaction(SIGPIPE, &action, NULL) != 0)
+		return false;
+	// Whoever started us may have blocked them.
+	sigset_t none;
+	sigemptyset(&none);
+	return sigprocmask(SIG_SETMASK, &none, NULL) == 0;
+}
+
+static int64_t now_ms(void) {
+	struct timespec now = {0};
+	(void)clock_gettime(CLOCK_MONOTONIC, &now); // cannot fail for this clock
+	return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+static void enter(struct session *session, enum phase phase, int timeout_ms) {
+	session->phase = phase;
+	session->deadline = timeout_ms < 0 ? NEVER : now_ms() + timeout_ms;
+}
+
+static void end(struct session *session, enum poop_error result) {
+	session->result = result;
+	enter(session, PHASE_ENDED, -1);
+}
+
+static void handle_failure(struct session *session, const char *what) {
+	struct poop_restart_decision next =
+		poop_restart_next(&session->failures, now_ms());
+	const char *plan = "starting it again";
+	if (next.action == POOP_RESTART_SAFE)
+		plan = "starting it again in safe mode";
+	else if (next.action == POOP_RESTART_GIVE_UP)
+		plan = "giving up, because safe mode fails too";
+	(void)fprintf(stderr, "poopwm-session: poopwm %s; %s\n", what, plan);
+	if (next.action == POOP_RESTART_GIVE_UP) {
+		end(session, POOP_ERR_SESSION);
+		return;
+	}
+	session->safe = next.action == POOP_RESTART_SAFE;
+	enter(session, PHASE_WAITING, next.delay_ms);
+}
+
+static void start_compositor(struct session *session) {
+	const char *path = session->config->compositor;
+	struct poop_spawned spawned;
+	int error = poop_spawn_compositor(
+		path, session->socket_fd, session->safe, &spawned);
+	if (error == 0) {
+		session->compositor = spawned.pid;
+		session->ready_fd = spawned.ready_fd;
+		session->at_line_start = true;
+		enter(session, PHASE_STARTING, session->config->ready_timeout_ms);
+		return;
+	}
+	// Only a shortage can pass.
+	if (error == EAGAIN || error == ENOMEM || error == EMFILE ||
+		error == ENFILE) {
+		char what[128];
+		(void)snprintf(
+			what, sizeof(what), "could not be started (%s)", strerror(error));
+		handle_failure(session, what);
+		return;
+	}
+	(void)fprintf(stderr, "poopwm-session: %s: %s\n", path, strerror(error));
+	end(session, POOP_ERR_SESSION);
+}
+
+static void close_ready_fd(struct session *session) {
+	if (session->ready_fd >= 0)
+		close(session->ready_fd);
+	session->ready_fd = -1;
+}
+
+// The message ends with an empty line. The end of the file without one means
+// nothing: either the compositor ends too, or it runs into the timeout.
+static void read_ready_message(struct session *session) {
+	char text[128];
+	ssize_t length = 0;
+	while (session->ready_fd >= 0 &&
+		(length = read(session->ready_fd, text, sizeof(text))) > 0) {
+		for (ssize_t i = 0; i < length; i++) {
+			bool ends_line = text[i] == '\n';
+			if (ends_line && session->at_line_start) {
+				close_ready_fd(session);
+				if (session->phase == PHASE_STARTING)
+					enter(session, PHASE_RUNNING, -1);
+				return;
+			}
+			session->at_line_start = ends_line;
+		}
+	}
+	if (length == 0)
+		close_ready_fd(session);
+}
+
+static void log_out(struct session *session) {
+	if (session->compositor == 0) {
+		end(session, POOP_OK);
+		return;
+	}
+	(void)kill(session->compositor, SIGTERM);
+	enter(session, PHASE_STOPPING, STOP_TIMEOUT_MS);
+}
+
+static bool is_final(int exit_status) {
+	return exit_status == POOP_EXIT_BAD_ARGUMENTS ||
+		exit_status == POOP_EXIT_NO_HOST ||
+		exit_status == EXIT_NOT_EXECUTABLE || exit_status == EXIT_NOT_FOUND;
+}
+
+static void reap_compositor(struct session *session) {
+	int status = 0;
+	if (session->compositor == 0 ||
+		waitpid(session->compositor, &status, WNOHANG) != session->compositor)
+		return;
+	session->compositor = 0;
+	close_ready_fd(session);
+
+	char what[64];
+	if (session->phase == PHASE_STOPPING ||
+		(WIFEXITED(status) && WEXITSTATUS(status) == EXIT_SUCCESS)) {
+		end(session, POOP_OK);
+	} else if (WIFEXITED(status) && is_final(WEXITSTATUS(status))) {
+		(void)fprintf(stderr,
+			"poopwm-session: poopwm cannot run here (exit status %d)\n",
+			WEXITSTATUS(status));
+		end(session, POOP_ERR_SESSION);
+	} else {
+		(void)snprintf(what, sizeof(what), "%s %d",
+			WIFEXITED(status) ? "failed with status" : "was ended by signal",
+			WIFEXITED(status) ? WEXITSTATUS(status) : WTERMSIG(status));
+		handle_failure(session, what);
+	}
+}
+
+static void handle_deadline(struct session *session) {
+	if (session->phase == PHASE_WAITING) {
+		start_compositor(session);
+		return;
+	}
+	(void)fprintf(stderr, "poopwm-session: poopwm did not %s in time\n",
+		session->phase == PHASE_STOPPING ? "stop" : "answer");
+	(void)kill(session->compositor, SIGKILL);
+	session->deadline = NEVER; // the end of the process comes next
+}
+
+static void wait_for_event(const struct session *session) {
+	int timeout = -1;
+	if (session->deadline != NEVER) {
+		int64_t left = session->deadline - now_ms();
+		if (left < 0)
+			left = 0;
+		timeout = left > INT_MAX ? INT_MAX : (int)left;
+	}
+	struct pollfd sources[] = {
+		{.fd = session->wake_fd, .events = POLLIN},
+		{.fd = session->ready_fd, .events = POLLIN}, // -1 is skipped
+	};
+	(void)poll(sources, sizeof(sources) / sizeof(sources[0]), timeout);
+	char ignored[64];
+	while (read(session->wake_fd, ignored, sizeof(ignored)) > 0)
+		continue;
+}
+
+static enum poop_error run(
+	const struct poop_session_config *config, int socket_fd) {
+	struct session session = {
+		.config = config,
+		.socket_fd = socket_fd,
+		.wake_fd = wake_ends[0],
+		.ready_fd = -1,
+	};
+	enter(&session, PHASE_WAITING, 0);
+	while (session.phase != PHASE_ENDED) {
+		wait_for_event(&session);
+		read_ready_message(&session);
+		if (logout_requested != 0 && session.phase != PHASE_STOPPING)
+			log_out(&session);
+		reap_compositor(&session);
+		if (now_ms() >= session.deadline)
+			handle_deadline(&session);
+	}
+	return session.result;
+}
+
+static enum poop_error check_runtime_dir(const char *path) {
+	struct stat status;
+	struct poop_dir_info info = {0};
+	if (path != NULL && stat(path, &status) == 0) {
+		info.is_directory = S_ISDIR(status.st_mode);
+		info.is_ours = status.st_uid == getuid();
+		info.mode = status.st_mode & 0777U;
+	}
+	return poop_runtime_dir_check(path, &info);
+}
+
+// WAYLAND_DISPLAY and DISPLAY stay as they are: if we run inside another
+// session, poopwm needs them to open its window there.
+static bool describe_session(void) {
+	const struct poop_session_env inherited = {
+		.wayland_display = getenv("WAYLAND_DISPLAY"),
+		.x11_display = getenv("DISPLAY"),
+		.current_desktop = getenv("XDG_CURRENT_DESKTOP"),
+		.session_desktop = getenv("XDG_SESSION_DESKTOP"),
+		.session_type = getenv("XDG_SESSION_TYPE"),
+	};
+	struct poop_assignment plan[POOP_SESSION_ENV_MAX];
+	size_t count = poop_session_env_plan(&inherited, plan);
+	for (size_t i = 0; i < count; i++)
+		if (setenv(plan[i].name, plan[i].value, 1) != 0)
+			return false;
+	return true;
+}
 
 enum poop_error poop_session_run(const struct poop_session_config *config) {
-	(void)config;
-	return POOP_ERR_SESSION;
+	const char *runtime_dir = getenv("XDG_RUNTIME_DIR");
+	enum poop_error error = check_runtime_dir(runtime_dir);
+	if (error != POOP_OK)
+		return error;
+	if (!catch_signals())
+		return POOP_ERR_SIGNAL;
+	struct poop_listen_socket listener;
+	error = poop_listen_socket_open(runtime_dir, &listener);
+	if (error != POOP_OK)
+		return error;
+	// This may invalidate runtime_dir.
+	error = describe_session() ? run(config, listener.fd) : POOP_ERR_MEMORY;
+	poop_listen_socket_close(&listener);
+	return error;
 }
