@@ -13,7 +13,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include <cmocka.h>
+#include <cmocka.h> // IWYU pragma: export
 
 #define POOP_KIND_normal 1
 #define POOP_KIND_edge 1

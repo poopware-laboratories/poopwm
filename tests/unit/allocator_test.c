@@ -27,6 +27,7 @@ POOP_TEST(allocator, failure, impossible_size_is_null)
 	volatile size_t impossible = PTRDIFF_MAX;
 	void *block = malloc(impossible);
 	assert_null(block);
+	free(block);
 }
 
 int main(void)
