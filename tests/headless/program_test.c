@@ -211,7 +211,23 @@ POOP_TEST(program, failure, refuses_and_says_why) {
 	expect_refusal(no_runtime_dir, POOP_ERR_SOCKET);
 }
 
+// Other tests run at the same time and could take a socket name we just freed,
+// so use a runtime directory of our own. Returns whether that worked.
+static bool enter_own_runtime_dir(char *path, size_t size) {
+	const char *parent = getenv("XDG_RUNTIME_DIR");
+	if (parent == NULL)
+		return false;
+	int length = snprintf(path, size, "%s/program-XXXXXX", parent);
+	return length > 0 && (size_t)length < size && mkdtemp(path) != NULL &&
+		setenv("XDG_RUNTIME_DIR", path, 1) == 0;
+}
+
 int main(void) {
+	char runtime_dir[128];
+	if (!enter_own_runtime_dir(runtime_dir, sizeof(runtime_dir))) {
+		(void)fprintf(stderr, "run the tests with tools/dev test\n");
+		return EXIT_FAILURE;
+	}
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(program, normal, serves_clients_until_sigterm),
 		POOP_CASE(program, edge, two_instances_run_side_by_side),
@@ -219,5 +235,6 @@ int main(void) {
 	};
 	int failed = POOP_RUN(cases);
 	stop_leftovers();
+	(void)rmdir(runtime_dir);
 	return failed;
 }
