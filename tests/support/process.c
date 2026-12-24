@@ -3,6 +3,7 @@
 #include "poop_test.h"
 
 #include <poll.h>
+#include <regex.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdbool.h>
@@ -115,6 +116,32 @@ void poop_read_text(int fd, char *text, size_t size, bool line) {
 		length++;
 	}
 	text[length] = '\0';
+}
+
+// SemVer's own pattern, in POSIX syntax. Numbers have no leading zeros, except
+// in the build metadata after the plus.
+#define NUMBER "(0|[1-9][0-9]*)"
+#define LABEL "(" NUMBER "|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)"
+#define DOTTED(part) part "(\\." part ")*"
+#define RELEASE NUMBER "\\." NUMBER "\\." NUMBER
+#define PRERELEASE "(-" DOTTED(LABEL) ")?"
+#define METADATA "(\\+" DOTTED("[0-9a-zA-Z-]+") ")?"
+
+void poop_expect_semantic_version(const char *binary) {
+	const char *const arguments[] = {"--version", NULL};
+	const char *const none[] = {NULL};
+	struct poop_process process = poop_process_start(binary, arguments, none);
+	char text[128];
+	poop_read_text(process.out, text, sizeof(text), true);
+	assert_int_equal(poop_process_finish(&process), 0);
+	const char *version = "^[a-z-]+ " RELEASE PRERELEASE METADATA "\n?$";
+	regex_t pattern;
+	int error = regcomp(&pattern, version, REG_EXTENDED | REG_NOSUB);
+	assert_int_equal(error, 0);
+	int result = regexec(&pattern, text, 0, NULL, 0);
+	regfree(&pattern);
+	if (result != 0)
+		fail_msg("not a semantic version: %s", text);
 }
 
 void poop_wait_until_ready(

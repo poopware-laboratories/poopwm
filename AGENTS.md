@@ -90,6 +90,8 @@ LLVM style, enforced by `tools/dev lint`, with these points settled for us:
   `type(scope): description`, with `!` or a `BREAKING CHANGE:` footer for breaking
   changes. Pull request titles too, because they become the merge commit's message.
   To undo work, remove its behavior; there is no `revert:` type.
+- Versions and tags follow [SemVer 2.0](docs/decisions/0008-semantic-versioning.md),
+  below 1.0 for now. Mark a commit that breaks the public API defined there with `!`.
 - Sign every commit and tag. Never use `--no-gpg-sign` or `--no-verify`.
 - Update a branch by merging `main` into it. Resolve conflicts in the merge commit,
   and change nothing else there.

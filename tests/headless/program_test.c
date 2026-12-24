@@ -114,12 +114,16 @@ static void expect_version(const char *const *without) {
 	struct poop_process program = spawn_with(arguments, without);
 	char text[128];
 	poop_read_text(program.out, text, sizeof(text), true);
-	static const char expected[] = "poopwm 0.1.0 (";
+	static const char expected[] = "poopwm ";
 	assert_int_equal(strncmp(text, expected, strlen(expected)), 0);
 	assert_int_equal(poop_process_finish(&program), 0);
 }
 
 POOP_TEST(program_options, normal, prints_its_version) { expect_version(none); }
+
+POOP_TEST(program_options, normal, version_is_semantic) {
+	poop_expect_semantic_version("POOPWM_BINARY");
+}
 
 POOP_TEST(program_options, edge, version_needs_no_session) {
 	static const char *const nothing[] = {"WAYLAND_DISPLAY", "WAYLAND_SOCKET",
@@ -296,6 +300,7 @@ int main(void) {
 		POOP_CASE(program, failure, refusing_a_bare_tty_has_its_own_status),
 		POOP_CASE(program, normal, is_realtime_if_allowed_but_not_in_safe_mode),
 		POOP_CASE(program_options, normal, prints_its_version),
+		POOP_CASE(program_options, normal, version_is_semantic),
 		POOP_CASE(program_options, edge, version_needs_no_session),
 		POOP_CASE(program_options, edge, safe_mode_survives_a_broken_gpu_setup),
 		POOP_CASE(program_options, failure, rejects_unknown_options),

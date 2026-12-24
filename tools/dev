@@ -302,12 +302,12 @@ def find_elevation():
 
 
 def destination(args):
-    """The directory that stands for the root of the system, and how to write to it."""
+    """The directory that stands for the root of the system."""
     if args.destdir:
-        return Path(args.destdir).resolve(), []
+        return install.prepare_destdir(args.destdir)
     if os.geteuid() == 0:
         raise CommandFailed("run this as yourself; it asks for more rights when it needs them")
-    return Path("/"), find_elevation()
+    return Path("/")
 
 
 def installer(elevation, *arguments):
@@ -318,17 +318,20 @@ def installer(elevation, *arguments):
 def cmd_install(args):
     files = install.plan(args.prefix, release.OUTPUT)
     targets = [file.target for file in files]
-    destdir, elevation = destination(args)
+    destdir = destination(args)
     install.check_conflicts(targets, destdir, args.prefix)
+    elevation = [] if args.destdir else find_elevation()
     release.build(native=not args.universal, prefix=args.prefix)
     with tempfile.TemporaryDirectory(prefix="poopwm-") as folder:
         install.stage(files, args.prefix, Path(folder))
         installer(elevation, "apply", folder, destdir, args.prefix)
-    print(f"install: PoopWM is in {install.below(destdir, args.prefix)}; choose it when logging in")
+    print(f"install: PoopWM is in {install.below(destdir, install.clean_prefix(args.prefix))}")
 
 
 def cmd_uninstall(args):
-    destdir, elevation = destination(args)
+    destdir = destination(args)
+    install.require_installed(destdir, args.prefix)
+    elevation = [] if args.destdir else find_elevation()
     installer(elevation, "remove", destdir, args.prefix)
     print("uninstall: PoopWM is gone")
 

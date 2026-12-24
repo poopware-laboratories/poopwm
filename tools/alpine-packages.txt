@@ -18,6 +18,7 @@ libseat-dev
 libxkbcommon-dev
 lld
 llvm
+make
 mesa-dev
 meson
 musl-dev

@@ -41,8 +41,8 @@ platform_dep = declare_dependency(
 version_dep = declare_dependency(
 	compile_args: '-DPOOP_VERSION="' + meson.project_version() + '"',
 	sources: vcs_tag(
-		command: ['git', 'rev-parse', '--short', 'HEAD'],
-		fallback: 'unknown commit',
+		command: ['git', '-c', 'log.showSignature=false', 'log', '-1', '--format=+%h'],
+		fallback: '',
 		input: 'version.h.in',
 		output: 'version.h',
 	),

@@ -9,8 +9,8 @@ problem, and what an attacker gains.
 
 ## Supported versions
 
-There are no releases yet. Only the latest commit on `main` gets fixes. PoopWM is
-not ready for daily use.
+There are no [releases](docs/decisions/0008-semantic-versioning.md) yet. Only the
+latest commit on `main` gets fixes. PoopWM is not ready for daily use.
 
 ## What a compositor must protect
 

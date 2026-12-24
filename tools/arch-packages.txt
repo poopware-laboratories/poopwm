@@ -19,6 +19,7 @@ libxkbcommon
 lld
 llvm
 llvm-bolt
+make
 mesa
 meson
 ninja
