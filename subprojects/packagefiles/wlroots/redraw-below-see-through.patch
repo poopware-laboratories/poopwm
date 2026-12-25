@@ -1,0 +1,24 @@
+A buffer that hides what is below it may be replaced by one of the same size that
+doesn't. wlroots then draws the new one, but not what is below, so that stays black.
+It has to find out again what can be seen.
+
+diff --git a/types/scene/wlr_scene.c b/types/scene/wlr_scene.c
+index b23808e..8711c02 100644
+--- a/types/scene/wlr_scene.c
++++ b/types/scene/wlr_scene.c
+@@ -1004,11 +1004,15 @@ void wlr_scene_buffer_set_buffer_with_options(struct wlr_scene_buffer *scene_buf
+ 		}
+ 	}
+ 
++	bool prev_opaque = scene_buffer->buffer_is_opaque;
+ 	scene_buffer_set_buffer(scene_buffer, buffer);
+ 	scene_buffer_set_texture(scene_buffer, NULL);
+ 	scene_buffer_set_wait_timeline(scene_buffer,
+ 		options->wait_timeline, options->wait_point);
+ 
++	// The nodes below become visible or hidden if the opacity changes
++	update = update || scene_buffer->buffer_is_opaque != prev_opaque;
++
+ 	if (update) {
+ 		scene_node_update(&scene_buffer->node, NULL);
+ 		// updating the node will already damage the whole node for us. Return
