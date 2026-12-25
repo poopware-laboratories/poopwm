@@ -21,8 +21,9 @@
 #define ASKED "ListUnitsByNames graphical-session.target"
 #define ANNOUNCED "UnsetAndSetEnvironment "
 #define TAKEN_BACK "UnsetEnvironment "
-#define ALL_NAMES \
-	"WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_DESKTOP XDG_SESSION_TYPE"
+#define OUR_VALUES \
+	"WAYLAND_DISPLAY=wayland-0 XDG_CURRENT_DESKTOP=poopwm:wlroots " \
+	"XDG_SESSION_DESKTOP=poopwm"
 
 // A bus with systemd on it.
 struct desktop {
@@ -74,13 +75,47 @@ static void expect_message(
 POOP_TEST(announcing, normal, tells_systemd_and_takes_it_back) {
 	struct desktop desktop = start_desktop();
 	struct poop_process session = start_alone("run");
-	assert_true(poop_services_wait_for(ANNOUNCED
-		"DISPLAY WAYLAND_DISPLAY=wayland-0 XDG_CURRENT_DESKTOP=poopwm:wlroots "
-		"XDG_SESSION_DESKTOP=poopwm XDG_SESSION_TYPE=wayland\n",
-		1));
+	assert_true(poop_services_wait_for(
+		ANNOUNCED "DISPLAY " OUR_VALUES " XDG_SESSION_TYPE=wayland\n", 1));
 	assert_int_equal(poop_services_count(TAKEN_BACK), 0);
 	log_out(&session, "");
-	assert_int_equal(poop_services_count(TAKEN_BACK ALL_NAMES "\n"), 1);
+	assert_int_equal(poop_services_count(TAKEN_BACK), 1);
+	stop_desktop(&desktop);
+}
+
+// A compositor that runs next to the session. Close the result to end it.
+static int start_neighbor(const struct sockaddr_un *address) {
+	int listener = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (listener < 0)
+		fail_msg("no socket");
+	assert_int_equal(
+		bind(listener, (const struct sockaddr *)address, sizeof(*address)), 0);
+	assert_int_equal(listen(listener, 1), 0);
+	return listener;
+}
+
+// systemd removes a name with a value only if it still has that value. By now
+// it may have the one of another session.
+POOP_TEST(announcing, normal, takes_back_only_its_own_values) {
+	struct desktop desktop = start_desktop();
+	struct poop_process session = start_alone("run");
+	assert_true(poop_services_wait_for(ANNOUNCED, 1));
+	log_out(&session, "");
+	const char *all = TAKEN_BACK OUR_VALUES " XDG_SESSION_TYPE=wayland\n";
+	assert_int_equal(poop_services_count(all), 1);
+	stop_desktop(&desktop);
+}
+
+POOP_TEST(announcing, edge, leaves_a_later_neighbor_what_it_needs) {
+	struct desktop desktop = start_desktop();
+	struct poop_process session = start_alone("run");
+	assert_true(poop_services_wait_for(ANNOUNCED, 1));
+	struct sockaddr_un neighbor = poop_socket_address("wayland-7");
+	int listener = start_neighbor(&neighbor);
+	log_out(&session, "");
+	close(listener);
+	(void)unlink(neighbor.sun_path);
+	assert_int_equal(poop_services_count(TAKEN_BACK OUR_VALUES "\n"), 1);
 	stop_desktop(&desktop);
 }
 
@@ -177,12 +212,7 @@ POOP_TEST(announcing, edge, leaves_the_outer_session_alone) {
 POOP_TEST(announcing, edge, leaves_a_neighbor_alone) {
 	struct desktop desktop = start_desktop();
 	struct sockaddr_un neighbor = poop_socket_address("wayland-7");
-	int listener = socket(AF_UNIX, SOCK_STREAM, 0);
-	if (listener < 0)
-		fail_msg("no socket");
-	assert_int_equal(
-		bind(listener, (struct sockaddr *)&neighbor, sizeof(neighbor)), 0);
-	assert_int_equal(listen(listener, 1), 0);
+	int listener = start_neighbor(&neighbor);
 	struct poop_process session = start_alone("run");
 	expect_nothing_announced(&session);
 
@@ -218,6 +248,18 @@ POOP_TEST(announcing, failure, does_not_wait_for_a_silent_systemd) {
 	stop_desktop(&desktop);
 }
 
+// After a cold start it may need longer than we wait. It is there all the same.
+POOP_TEST(announcing, failure, tells_a_slow_systemd_too) {
+	setenv("SERVICES_SILENT", "ListUnitsByNames", 1);
+	struct desktop desktop = start_desktop();
+	unsetenv("SERVICES_SILENT");
+	struct poop_process session = start_alone("run");
+	assert_true(poop_services_wait_for(ANNOUNCED, 1));
+	log_out(&session, "");
+	assert_int_equal(poop_services_count(TAKEN_BACK), 1);
+	stop_desktop(&desktop);
+}
+
 POOP_TEST(announcing, failure, a_refusal_does_not_end_the_session) {
 	setenv("SERVICES_REFUSE", "UnsetAndSetEnvironment", 1);
 	struct desktop desktop = start_desktop();
@@ -246,12 +288,15 @@ int main(void) {
 		return EXIT_FAILURE;
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(announcing, normal, tells_systemd_and_takes_it_back),
+		POOP_CASE(announcing, normal, takes_back_only_its_own_values),
+		POOP_CASE(announcing, edge, leaves_a_later_neighbor_what_it_needs),
 		POOP_CASE(announcing, edge, waits_for_the_compositor),
 		POOP_CASE(announcing, edge, tells_the_bus_without_systemd),
 		POOP_CASE(announcing, edge, leaves_the_outer_session_alone),
 		POOP_CASE(announcing, edge, leaves_a_neighbor_alone),
 		POOP_CASE(announcing, edge, leaves_an_active_desktop_alone),
 		POOP_CASE(announcing, failure, does_not_wait_for_a_silent_systemd),
+		POOP_CASE(announcing, failure, tells_a_slow_systemd_too),
 		POOP_CASE(announcing, failure, a_refusal_does_not_end_the_session),
 		POOP_CASE(announcing, failure, logout_does_not_wait_forever),
 	};

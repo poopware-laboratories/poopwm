@@ -3,6 +3,7 @@
 
 #include "poopwm/core/session_env.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 
 enum { POOP_ANNOUNCE_MAX = 5 };
@@ -20,5 +21,10 @@ struct poop_announcement {
 // socket. The result points to the same strings.
 struct poop_announcement poop_announce_plan(
 	const struct poop_session_env *env, const char *socket);
+
+// The part of it to remove at logout, each only if it still has our value. If
+// others are logged in by then, what fits their session too stays.
+struct poop_announcement poop_announce_take_back(
+	const struct poop_announcement *announced, bool others);
 
 #endif

@@ -2,6 +2,7 @@
 
 #include "poopwm/core/session_env.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 
 struct poop_announcement poop_announce_plan(
@@ -18,4 +19,12 @@ struct poop_announcement poop_announce_plan(
 			plan.set[plan.set_count++] = all[i];
 	plan.unset[plan.unset_count++] = "DISPLAY";
 	return plan;
+}
+
+// Stub: takes nothing back.
+struct poop_announcement poop_announce_take_back(
+	const struct poop_announcement *announced, bool others) {
+	(void)announced;
+	(void)others;
+	return (struct poop_announcement){.set_count = 0, .unset_count = 0};
 }
