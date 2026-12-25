@@ -179,6 +179,8 @@ and devices. All of it takes C and wlroots.
 - [x] `xdg-output-unstable-v1`: position and size of monitors
 - [x] `wl_fixes`: small additions to Wayland itself
 - [x] `xdg-activation-v1`: an app asks for the focus, for example after a click on a link
+- [x] `xdg-foreign-unstable-v1` and `-v2`: a dialog that belongs to another app's window,
+  such as the file chooser of a sandboxed app
 
 ### First: what a terminal needs
 
@@ -187,7 +189,6 @@ and devices. All of it takes C and wlroots.
 ### First: what wlroots does almost alone
 
 - [ ] `color-representation-v1`: how a video stores its colors
-- [ ] `xdg-foreign-unstable-v1` and `-v2`: a dialog that belongs to another app's window
 - [x] Two mistakes of wlroots with transparency, with [patches](docs/building.md#patches) of
   our own. If an app faded an area of one color, that got brighter. If a window became
   see-through and kept its size, what was behind it stayed black
