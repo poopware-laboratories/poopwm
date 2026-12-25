@@ -47,7 +47,8 @@ struct poop_windows {
 	struct poop_input *input;
 	struct wlr_scene *scene;
 	struct wlr_scene_tree *tiles;
-	struct wlr_scene_tree *popups; // above all tiles
+	struct wlr_scene_tree *floating; // above all tiles
+	struct wlr_scene_tree *popups; // above all windows
 	struct poop_desk *desk;
 	uint64_t last_id; // of a window or a monitor
 	struct wl_list windows; // window.link
@@ -72,7 +73,7 @@ struct window {
 	struct wlr_xdg_toplevel *toplevel;
 	struct wlr_scene_tree *tree; // everything but the popups
 	struct wlr_scene_rect *sides[SIDES];
-	struct wlr_scene_rect *background; // where the app draws nothing
+	struct wlr_scene_rect *background; // where a tile draws nothing
 	struct wlr_scene_tree *content;
 	struct wlr_scene_tree *popups;
 	bool wants_attention; // until it has the focus
@@ -155,6 +156,26 @@ static void update_focus(struct poop_windows *windows) {
 		focused != NULL ? focused->toplevel->base->surface : NULL);
 }
 
+// Puts the windows that float above the others, and in the right order. What is
+// below them can be seen in their round corners.
+static void stack(const struct poop_windows *windows) {
+	const struct window *window = NULL;
+	wl_list_for_each(window, &windows->windows, link) {
+		bool floats = poop_desk_floats(windows->desk, window->id);
+		wlr_scene_node_reparent(
+			&window->tree->node, floats ? windows->floating : windows->tiles);
+		wlr_scene_node_set_enabled(&window->background->node, !floats);
+	}
+	struct wlr_scene_node *below = NULL;
+	poop_window id = 0;
+	while ((id = poop_desk_next_floating(windows->desk, id)) != 0) {
+		struct wlr_scene_node *node = &find_window(windows, id)->tree->node;
+		if (below != NULL)
+			wlr_scene_node_place_above(node, below);
+		below = node;
+	}
+}
+
 // Brings the screen in line with the desk.
 static void update(struct poop_windows *windows) {
 	update_focus(windows);
@@ -167,13 +188,44 @@ static void update(struct poop_windows *windows) {
 		if (is_visible)
 			draw(window, place);
 	}
+	stack(windows);
+}
+
+// The window that this one belongs to, or 0.
+static poop_window owner_id(const struct window *window) {
+	const struct window *owner = NULL;
+	wl_list_for_each(owner, &window->windows->windows,
+		link) if (owner->toplevel == window->toplevel->parent) return owner->id;
+	return 0;
+}
+
+static bool is_fixed(int least, int most) { return least > 0 && least == most; }
+
+// Whether a window is made for a size of its own: a dialog, or one that can't
+// be resized in some direction.
+static bool wants_to_float(const struct window *window) {
+	const struct wlr_xdg_toplevel_state *state = &window->toplevel->current;
+	return window->toplevel->parent != NULL ||
+		is_fixed(state->min_width, state->max_width) ||
+		is_fixed(state->min_height, state->max_height);
+}
+
+// False without memory.
+static bool open_window(const struct window *window) {
+	struct poop_desk *desk = window->windows->desk;
+	if (!wants_to_float(window))
+		return poop_desk_open(desk, window->id);
+	const struct wlr_box *geometry = &window->toplevel->base->geometry;
+	return poop_desk_open_floating(desk, window->id, owner_id(window),
+		poop_frame_length(geometry->width, BORDER),
+		poop_frame_length(geometry->height, BORDER));
 }
 
 static void handle_map(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct window *window = wl_container_of(listener, window, map);
 	struct poop_windows *windows = window->windows;
-	if (!poop_desk_open(windows->desk, window->id)) {
+	if (!open_window(window)) {
 		wl_resource_post_no_memory(window->toplevel->resource);
 		return;
 	}
@@ -189,18 +241,31 @@ static void handle_unmap(struct wl_listener *listener, void *data) {
 }
 
 // The app waits for this before it draws. It learns how much space it will get,
-// so that its first picture fits, and at which scale.
+// so that its first picture fits, and at which scale. One that floats chooses
+// its size, and learns how large it can be.
 static void welcome(struct window *window) {
 	const struct poop_windows *windows = window->windows;
+	bool floats = wants_to_float(window);
 	struct poop_rect place = poop_desk_next_place(windows->desk);
-	struct poop_frame frame = poop_frame_divide(place, BORDER);
+	if (floats)
+		(void)poop_desk_find(windows->desk, owner_id(window), &place);
 	struct wlr_xdg_toplevel *toplevel = window->toplevel;
-	const struct wlr_output *monitor =
+	struct wlr_output *monitor =
 		wlr_output_layout_output_at(windows->layout, place.x, place.y);
 	if (monitor != NULL)
 		poop_surfaces_tell_scale(toplevel->base->surface, monitor->scale);
-	wlr_xdg_toplevel_set_size(
-		toplevel, frame.inside.width, frame.inside.height);
+	if (floats && monitor != NULL) {
+		struct wlr_box box = {0, 0, 0, 0};
+		wlr_output_layout_get_box(windows->layout, monitor, &box);
+		place = (struct poop_rect){box.x, box.y, box.width, box.height};
+	}
+	struct poop_frame frame = poop_frame_divide(place, BORDER);
+	if (floats)
+		wlr_xdg_toplevel_set_bounds(
+			toplevel, frame.inside.width, frame.inside.height);
+	else
+		wlr_xdg_toplevel_set_size(
+			toplevel, frame.inside.width, frame.inside.height);
 	// No shadows and no round corners, please.
 	static const uint32_t all = (uint32_t)WLR_EDGE_LEFT |
 		(uint32_t)WLR_EDGE_RIGHT | (uint32_t)WLR_EDGE_TOP |
@@ -210,13 +275,32 @@ static void welcome(struct window *window) {
 	wlr_xdg_toplevel_set_wm_capabilities(toplevel, 0);
 }
 
+// A window that floats has the size in which the app draws it, but the app has
+// to know what we want before. Otherwise its last picture in the old size would
+// undo what the user does.
+static void follow_size(const struct window *window) {
+	const struct wlr_xdg_surface *base = window->toplevel->base;
+	const struct wlr_box *geometry = &base->geometry;
+	bool is_same =
+		geometry->width == window->width && geometry->height == window->height;
+	if (is_same || base->current.configure_serial != base->scheduled_serial)
+		return;
+	if (poop_desk_resize(window->windows->desk, window->id,
+			poop_frame_length(geometry->width, BORDER),
+			poop_frame_length(geometry->height, BORDER)))
+		update(window->windows);
+}
+
 static void handle_commit(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct window *window = wl_container_of(listener, window, commit);
-	if (window->toplevel->base->initial_commit)
+	const struct wlr_xdg_surface *base = window->toplevel->base;
+	if (base->initial_commit) {
 		welcome(window);
-	else if (window->toplevel->base->surface->mapped)
+	} else if (base->surface->mapped) {
+		follow_size(window);
 		clip(window);
+	}
 }
 
 // The protocol wants an answer, even if it is no.
@@ -422,9 +506,10 @@ enum poop_error poop_windows_create(struct poop_windows **out,
 	wl_list_init(&windows->monitors);
 	windows->desk = poop_desk_create();
 	windows->tiles = wlr_scene_tree_create(&scene->tree);
+	windows->floating = wlr_scene_tree_create(&scene->tree);
 	windows->popups = wlr_scene_tree_create(&scene->tree);
 	if (windows->desk != NULL && windows->tiles != NULL &&
-		windows->popups != NULL)
+		windows->floating != NULL && windows->popups != NULL)
 		windows->shell = wlr_xdg_shell_create(display, SHELL_VERSION);
 	if (windows->shell == NULL) {
 		poop_windows_destroy(windows);
@@ -499,7 +584,11 @@ bool poop_windows_handle(
 		(void)poop_desk_split(desk, POOP_SPLIT_VERTICAL);
 		return true;
 	case POOP_SHORTCUT_TOGGLE_FLOATING:
+		(void)poop_desk_toggle_floating(desk);
+		break;
 	case POOP_SHORTCUT_SWITCH_FOCUS:
+		(void)poop_desk_switch_focus(desk);
+		break;
 	case POOP_SHORTCUT_NONE:
 	case POOP_SHORTCUT_TERMINAL:
 	case POOP_SHORTCUT_QUIT:
@@ -545,6 +634,8 @@ void poop_windows_destroy(struct poop_windows *windows) {
 		forget_monitor(monitor);
 	if (windows->popups != NULL)
 		wlr_scene_node_destroy(&windows->popups->node);
+	if (windows->floating != NULL)
+		wlr_scene_node_destroy(&windows->floating->node);
 	if (windows->tiles != NULL)
 		wlr_scene_node_destroy(&windows->tiles->node);
 	poop_activation_destroy(windows->activation);
