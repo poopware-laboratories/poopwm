@@ -102,8 +102,8 @@ static void handle_shortcut(void *data, enum poop_shortcut shortcut) {
 	case POOP_SHORTCUT_QUIT:
 		(void)handle_signal(SIGTERM, server);
 		return;
-	case POOP_SHORTCUT_CLOSE: // there are no windows yet
 	case POOP_SHORTCUT_NONE:
+	default: // there are no windows yet
 		return;
 	}
 }

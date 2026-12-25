@@ -173,15 +173,20 @@ there and does not end the frame of the buttons, so we do both.
 The windows of a monitor form a tree in `src/core/layout.c`, as in i3. Leaves hold
 windows, and containers split their space horizontally or vertically.
 
-- **A new window** comes after the focused one and gets an equal share of the container.
-  The others keep their proportions, also when it closes again.
-- **`split`** wraps the focused window in a new container, so the next window joins it
-  there and can nest. A window that is alone in its container only turns that.
+- **A new window** takes half of the focused one: beside it if that is wide, below it if it
+  is tall. When it closes, the others are as before. That is `open`. With `add`, it gets an
+  equal share of the container instead, as in i3. Nothing uses that alone yet.
+- **`split`** decides where the next window goes. It wraps the focused window in a new
+  container, so the next one joins it there. A window that is alone in its container only
+  turns that.
 - **The focus** moves in tree order, or to the window beside it. If there are several, it
   goes to the one that had it last. So it does when a window closes, within the same
   container first.
+- **Moving** a window swaps it with the one that would get the focus in that direction. At
+  the edge, it takes all of that side.
 - **Resizing** moves one border by whole pixels, and leaves each side at least a twentieth
-  of the container.
+  of the container. With `push`, a key always moves a border to the same side: the one
+  there, or at the edge the opposite one.
 
 The tree stores shares, not sizes, and rounds the borders, so the rectangles have no gaps
 at any size. The compositor maps window ids to its own objects and places scene nodes at

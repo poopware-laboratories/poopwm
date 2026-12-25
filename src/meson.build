@@ -11,6 +11,7 @@ core_dep = declare_dependency(
 		'core/environment.c',
 		'core/error.c',
 		'core/exec_line.c',
+		'core/frame.c',
 		'core/host.c',
 		'core/launch.c',
 		'core/layout.c',
