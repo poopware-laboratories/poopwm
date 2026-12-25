@@ -9,8 +9,8 @@ struct wlr_keyboard;
 struct wlr_seat;
 struct wlr_surface;
 
-// All keyboards together. They act as one, so Shift on one of them also counts
-// for a key on another.
+// All keyboards together. The real ones act as one, so Shift on one of them
+// also counts for a key on another.
 struct poop_keyboards;
 
 // The layout comes from the environment, see xkeyboard-config(7):
@@ -23,6 +23,11 @@ enum poop_error poop_keyboards_create(struct poop_keyboards **out,
 
 // Uses this keyboard, too, until it is unplugged.
 void poop_keyboards_add(
+	struct poop_keyboards *keyboards, struct wlr_keyboard *keyboard);
+
+// The same for one that exists only in a program. It keeps its own layout and
+// modifiers. Shortcuts work on it as well.
+void poop_keyboards_add_program(
 	struct poop_keyboards *keyboards, struct wlr_keyboard *keyboard);
 
 // Gives the keys to an app, or to nobody if surface is NULL.
