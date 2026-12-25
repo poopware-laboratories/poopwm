@@ -4,6 +4,7 @@
 #include "process.h"
 
 #include <poll.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -49,6 +50,22 @@ struct poop_process poop_start_with_fake(const char *action) {
 	const char *const none[] = {NULL};
 	poop_prepare_fake(action);
 	return poop_start_session(poop_require_env("FAKE_COMPOSITOR"), none);
+}
+
+// What a session inherits from the one around it, after the address of the bus.
+static const char *const inherited[] = {"DBUS_SESSION_BUS_ADDRESS",
+	"WAYLAND_DISPLAY", "DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP",
+	"XDG_SESSION_TYPE", NULL};
+
+struct poop_process poop_start_without_bus(const char *action) {
+	poop_prepare_fake(action);
+	return poop_start_session(poop_require_env("FAKE_COMPOSITOR"), inherited);
+}
+
+struct poop_process poop_start_alone(const char *action) {
+	poop_prepare_fake(action);
+	return poop_start_session(
+		poop_require_env("FAKE_COMPOSITOR"), inherited + 1);
 }
 
 struct poop_starts poop_read_starts(void) {
@@ -110,4 +127,22 @@ void poop_expect_end(
 	assert_int_equal(poop_process_finish(session), status);
 	if (strstr(output, text) == NULL)
 		fail_msg("\"%s\" is missing in: %s", text, output);
+}
+
+void poop_log_out(const struct poop_process *session, const char *text) {
+	assert_int_equal(kill(session->pid, SIGTERM), 0);
+	poop_expect_end(session, 0, text);
+}
+
+void poop_expect_message(
+	const struct poop_process *session, const char *expected) {
+	char text[1024] = "";
+	size_t length = 0;
+	struct pollfd source = {.fd = session->err, .events = POLLIN};
+	while (strstr(text, expected) == NULL && length < sizeof(text) - 1 &&
+		poll(&source, 1, 4000) == 1 &&
+		read(session->err, text + length, 1) == 1)
+		text[++length] = '\0';
+	if (strstr(text, expected) == NULL)
+		fail_msg("\"%s\" is missing in: %s", expected, text);
 }

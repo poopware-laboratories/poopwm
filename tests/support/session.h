@@ -22,6 +22,11 @@ struct poop_process poop_start_session(
 // Starts one whose compositor does as told, see fake_compositor.c.
 struct poop_process poop_start_with_fake(const char *action);
 
+// The same, but it doesn't run inside another session, like after a login. The
+// second one doesn't tell it about a message bus either.
+struct poop_process poop_start_alone(const char *action);
+struct poop_process poop_start_without_bus(const char *action);
+
 // Forgets earlier starts, and tells the next fake compositor what to do.
 void poop_prepare_fake(const char *action);
 
@@ -42,6 +47,13 @@ void poop_wait_for_starts(const struct poop_process *session, int count);
 // Waits for the session to end with status. Its output has to mention text.
 void poop_expect_end(
 	const struct poop_process *session, int status, const char *text);
+
+// Asks the session to end, and expects that it does so without a failure.
+void poop_log_out(const struct poop_process *session, const char *text);
+
+// Waits until the session has printed this.
+void poop_expect_message(
+	const struct poop_process *session, const char *expected);
 
 int64_t poop_test_now_ms(void);
 

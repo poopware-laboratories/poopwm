@@ -226,6 +226,7 @@ if sd_bus_dep.found()
 			'session_announce_test',
 			'headless/session_announce_test.c',
 			'support/bus.c',
+			'support/desktop.c',
 			'support/process.c',
 			'support/services.c',
 			'support/session.c',

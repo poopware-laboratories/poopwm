@@ -40,11 +40,6 @@ static bool answers(const struct sockaddr_un *socket) {
 	return client >= 0;
 }
 
-static void log_out(const struct poop_process *session, const char *text) {
-	assert_int_equal(kill(session->pid, SIGTERM), 0);
-	poop_expect_end(session, 0, text);
-}
-
 POOP_TEST(session_bus, normal, starts_one_and_ends_it) {
 	struct sockaddr_un socket = poop_socket_address("bus");
 	assert_false(answers(&socket));
@@ -52,7 +47,7 @@ POOP_TEST(session_bus, normal, starts_one_and_ends_it) {
 	poop_wait_for_starts(&session, 1);
 	expect_usual_address(&socket);
 	assert_true(answers(&socket));
-	log_out(&session, "");
+	poop_log_out(&session, "");
 	assert_false(answers(&socket));
 }
 
@@ -64,7 +59,7 @@ POOP_TEST(session_bus, edge, uses_the_one_that_runs) {
 	poop_wait_for_starts(&session, 1);
 	expect_usual_address(&socket);
 	assert_int_equal(poop_peer_pid(socket.sun_path), bus.process.pid);
-	log_out(&session, "");
+	poop_log_out(&session, "");
 	assert_int_equal(poop_peer_pid(socket.sun_path), bus.process.pid);
 	poop_test_bus_stop(&bus);
 }
@@ -77,7 +72,7 @@ POOP_TEST(session_bus, failure, goes_on_if_it_dies) {
 	assert_true(bus > 1);
 	assert_int_equal(kill(bus, SIGKILL), 0);
 	poll(NULL, 0, 100);
-	log_out(&session, "lost the message bus");
+	poop_log_out(&session, "lost the message bus");
 	assert_int_equal(poop_read_starts().all, 1);
 
 	// Its socket is still there, but nobody answers.
@@ -86,7 +81,7 @@ POOP_TEST(session_bus, failure, goes_on_if_it_dies) {
 	poop_wait_for_starts(&next, 1);
 	expect_usual_address(&socket);
 	assert_true(answers(&socket));
-	log_out(&next, "");
+	poop_log_out(&next, "");
 }
 
 POOP_TEST(session_bus, failure, goes_on_without_dbus_daemon) {
@@ -97,7 +92,7 @@ POOP_TEST(session_bus, failure, goes_on_without_dbus_daemon) {
 	setenv("PATH", path, 1);
 	poop_wait_for_starts(&session, 1);
 	poop_expect_logged("DBUS_SESSION_BUS_ADDRESS=(unset) ");
-	log_out(&session, "dbus-daemon: No such file or directory");
+	poop_log_out(&session, "dbus-daemon: No such file or directory");
 }
 
 // It never says that it is ready.
@@ -123,7 +118,7 @@ POOP_TEST(session_bus, failure, does_not_wait_for_a_silent_dbus_daemon) {
 	setenv("PATH", before, 1);
 	poop_wait_for_starts(&session, 1);
 	int64_t elapsed = poop_test_now_ms() - start;
-	log_out(&session, "dbus-daemon did not answer");
+	poop_log_out(&session, "dbus-daemon did not answer");
 	assert_true(elapsed >= 1900 && elapsed < 4000);
 	poop_expect_logged("DBUS_SESSION_BUS_ADDRESS=(unset) ");
 
@@ -148,7 +143,7 @@ POOP_TEST(session_bus, failure, keeps_an_address_that_does_not_answer) {
 		"DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent/poopwm-tests ");
 	struct sockaddr_un socket = poop_socket_address("bus");
 	assert_false(answers(&socket));
-	log_out(&session, "the message bus does not answer");
+	poop_log_out(&session, "the message bus does not answer");
 }
 
 int main(void) {

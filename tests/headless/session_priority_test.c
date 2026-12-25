@@ -6,7 +6,6 @@
 #include "session.h"
 
 #include <poll.h>
-#include <signal.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,11 +44,6 @@ static struct poop_process start_with(const char *action) {
 	return poop_start_session(poop_require_env("FAKE_COMPOSITOR"), without);
 }
 
-static void log_out(const struct poop_process *session, const char *text) {
-	assert_int_equal(kill(session->pid, SIGTERM), 0);
-	poop_expect_end(session, 0, text);
-}
-
 // Expects exactly one call, for the compositor that runs now.
 static void expect_raised(void) {
 	assert_true(poop_services_wait_for(RAISED, 1));
@@ -69,7 +63,7 @@ POOP_TEST(priority, normal, is_raised_if_poopwm_asks) {
 	struct poop_process rtkit = start_rtkit(&bus);
 	struct poop_process session = start_with("ask for priority");
 	expect_raised();
-	log_out(&session, "");
+	poop_log_out(&session, "");
 	poop_services_stop(&rtkit);
 
 	// Another one, which doesn't ask.
@@ -77,7 +71,7 @@ POOP_TEST(priority, normal, is_raised_if_poopwm_asks) {
 	session = start_with("run");
 	assert_true(poop_services_wait_for("ready ", 1));
 	poll(NULL, 0, 200);
-	log_out(&session, "");
+	poop_log_out(&session, "");
 	assert_int_equal(poop_services_count(RAISED), 0);
 	poop_services_stop(&rtkit);
 	stop_system_bus(&bus);
@@ -100,7 +94,7 @@ POOP_TEST(priority, edge, starts_rtkit) {
 	struct poop_test_bus bus = start_system_bus();
 	struct poop_process session = start_with("ask for priority");
 	bool raised = poop_services_wait_for(RAISED, 1);
-	log_out(&session, "");
+	poop_log_out(&session, "");
 	(void)unlink(service.sun_path);
 	(void)rmdir(folder.sun_path);
 	assert_true(raised);
@@ -118,7 +112,8 @@ POOP_TEST(priority, failure, a_refusal_does_not_end_the_session) {
 	struct poop_process session = start_with("ask for priority");
 	assert_true(poop_services_wait_for(RAISED, 1));
 	poll(NULL, 0, 200);
-	log_out(&session, "no higher priority for poopwm: refused by the test");
+	poop_log_out(
+		&session, "no higher priority for poopwm: refused by the test");
 	assert_int_equal(poop_read_starts().all, 1);
 	poop_services_stop(&rtkit);
 	stop_system_bus(&bus);
@@ -129,7 +124,7 @@ POOP_TEST(priority, failure, goes_on_without_a_system_bus) {
 	struct poop_process session = start_with("ask for priority");
 	poop_wait_for_starts(&session, 1);
 	poll(NULL, 0, 200);
-	log_out(&session, "no higher priority for poopwm: ");
+	poop_log_out(&session, "no higher priority for poopwm: ");
 	assert_int_equal(poop_read_starts().all, 1);
 }
 
