@@ -5,6 +5,7 @@
 #include "poopwm/core/frame.h"
 #include "poopwm/core/layout.h"
 #include "poopwm/core/shortcut.h"
+#include "poopwm/platform/activation.h"
 #include "poopwm/platform/input.h"
 #include "poopwm/platform/popup.h"
 #include "poopwm/platform/surfaces.h"
@@ -36,6 +37,9 @@ enum {
 // So nobody has to tell colors apart.
 static const float bright[4] = {0.19F, 0.57F, 1, 1};
 static const float dim[4] = {0.23F, 0.25F, 0.30F, 1};
+// Asks for the user. It is as bright as the focus, but in the color that is the
+// easiest to tell from blue, also for people who see fewer colors.
+static const float loud[4] = {0.90F, 0.43F, 0, 1};
 static const float empty[4] = {0.08F, 0.08F, 0.10F, 1};
 
 struct poop_windows {
@@ -49,6 +53,7 @@ struct poop_windows {
 	struct wl_list windows; // window.link
 	struct wl_list monitors; // monitor.link
 	struct window *focused; // or NULL
+	struct poop_activation *activation;
 	struct wlr_xdg_shell *shell; // NULL before the listeners exist
 	struct wl_listener layout_change;
 	struct wl_listener new_toplevel;
@@ -70,6 +75,7 @@ struct window {
 	struct wlr_scene_rect *background; // where the app draws nothing
 	struct wlr_scene_tree *content;
 	struct wlr_scene_tree *popups;
+	bool wants_attention; // until it has the focus
 	int width; // of the content
 	int height;
 	struct wl_listener map;
@@ -105,6 +111,12 @@ static void set_size(struct window *window, int width, int height) {
 		wlr_xdg_toplevel_set_size(window->toplevel, width, height);
 }
 
+static const float *border_color(const struct window *window) {
+	if (window == window->windows->focused)
+		return bright;
+	return window->wants_attention ? loud : dim;
+}
+
 static void draw(struct window *window, struct poop_rect place) {
 	struct poop_frame frame = poop_frame_divide(place, BORDER);
 	const struct poop_rect *inside = &frame.inside;
@@ -113,8 +125,7 @@ static void draw(struct window *window, struct poop_rect place) {
 		struct wlr_scene_rect *rect = window->sides[i];
 		wlr_scene_node_set_position(&rect->node, side->x, side->y);
 		wlr_scene_rect_set_size(rect, side->width, side->height);
-		wlr_scene_rect_set_color(
-			rect, window == window->windows->focused ? bright : dim);
+		wlr_scene_rect_set_color(rect, border_color(window));
 	}
 	wlr_scene_node_set_position(
 		&window->background->node, inside->x, inside->y);
@@ -136,8 +147,10 @@ static void update_focus(struct poop_windows *windows) {
 	windows->focused = focused;
 	if (before != NULL)
 		wlr_xdg_toplevel_set_activated(before->toplevel, false);
-	if (focused != NULL)
+	if (focused != NULL) {
 		wlr_xdg_toplevel_set_activated(focused->toplevel, true);
+		focused->wants_attention = false;
+	}
 	poop_input_focus(windows->input,
 		focused != NULL ? focused->toplevel->base->surface : NULL);
 }
@@ -313,6 +326,24 @@ static void handle_new_toplevel(struct wl_listener *listener, void *data) {
 	wl_list_insert(&windows->windows, &window->link);
 }
 
+// An app asks for the focus. It gets that if it is what the user wants.
+// Otherwise it could take the keys while they type.
+static void handle_activation(
+	void *data, struct wlr_surface *surface, bool is_wanted) {
+	struct poop_windows *windows = data;
+	struct window *window = NULL;
+	wl_list_for_each(window, &windows->windows, link) {
+		if (window->toplevel->base->surface != surface)
+			continue;
+		if (is_wanted)
+			(void)poop_desk_focus(windows->desk, window->id);
+		else
+			window->wants_attention = window != windows->focused;
+		update(windows);
+		return;
+	}
+}
+
 static struct monitor *find_monitor(
 	const struct poop_windows *windows, const struct wlr_output *output) {
 	struct monitor *monitor = NULL;
@@ -403,7 +434,9 @@ enum poop_error poop_windows_create(struct poop_windows **out,
 	wl_signal_add(&layout->events.change, &windows->layout_change);
 	windows->new_toplevel.notify = handle_new_toplevel;
 	wl_signal_add(&windows->shell->events.new_toplevel, &windows->new_toplevel);
-	if (!update_monitors(windows)) {
+	enum poop_error error = poop_activation_create(&windows->activation,
+		display, poop_input_press(input), handle_activation, windows);
+	if (error != POOP_OK || !update_monitors(windows)) {
 		poop_windows_destroy(windows);
 		return POOP_ERR_MEMORY;
 	}
@@ -512,6 +545,7 @@ void poop_windows_destroy(struct poop_windows *windows) {
 		wlr_scene_node_destroy(&windows->popups->node);
 	if (windows->tiles != NULL)
 		wlr_scene_node_destroy(&windows->tiles->node);
+	poop_activation_destroy(windows->activation);
 	poop_desk_destroy(windows->desk);
 	free(windows);
 }

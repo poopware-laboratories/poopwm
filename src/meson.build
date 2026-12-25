@@ -32,11 +32,30 @@ core_dep = declare_dependency(
 	include_directories: poopwm_inc,
 )
 
+# Protocols that we handle without the help of wlroots. It has the code of this one already,
+# but keeps the header to itself.
+protocol_headers = []
+foreach name, folder : {
+	'xdg-activation-v1': 'staging/xdg-activation',
+}
+	protocol_headers += custom_target(
+		name + '-protocol.h',
+		command: [scanner, 'server-header', '@INPUT@', '@OUTPUT@'],
+		input: protocol_dir / folder / name + '.xml',
+		output: name + '-protocol.h',
+	)
+endforeach
+protocols_dep = declare_dependency(
+	include_directories: include_directories('.', is_system: true),
+	sources: protocol_headers,
+)
+
 # Everything that touches Wayland or wlroots.
 platform_dep = declare_dependency(
 	link_with: static_library(
 		'poopwm-platform',
 		sd_bus_dep.found() ? 'platform/bus_sd.c' : 'platform/bus_none.c',
+		'platform/activation.c',
 		'platform/autostart_files.c',
 		'platform/clock.c',
 		'platform/compositor_log.c',
@@ -51,6 +70,7 @@ platform_dep = declare_dependency(
 		'platform/listen_socket.c',
 		'platform/pointer.c',
 		'platform/popup.c',
+		'platform/press.c',
 		'platform/priority.c',
 		'platform/probe.c',
 		'platform/program_path.c',
@@ -71,7 +91,7 @@ platform_dep = declare_dependency(
 		host_machine.system() == 'linux' ? 'platform/reaper_linux.c' : 'platform/reaper_none.c',
 		c_args: sd_bus_args,
 		include_directories: poopwm_inc,
-		dependencies: [core_dep, wlroots_dep, sd_bus_dep],
+		dependencies: [core_dep, wlroots_dep, sd_bus_dep, protocols_dep],
 	),
 	dependencies: [core_dep, wlroots_dep, sd_bus_dep],
 )

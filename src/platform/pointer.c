@@ -5,6 +5,7 @@
 #include "poopwm/platform/clock.h"
 #include "poopwm/platform/drag.h"
 #include "poopwm/platform/input.h"
+#include "poopwm/platform/press.h"
 #include "poopwm/platform/seat.h"
 
 #include <wayland-server-core.h>
@@ -35,6 +36,7 @@ struct poop_pointers {
 	struct wlr_seat *seat;
 	struct wlr_scene *scene;
 	struct poop_drags *drags;
+	struct poop_press *press;
 	struct poop_input_handler handler;
 	double origin_x; // of the surface that has the pointer
 	double origin_y;
@@ -143,15 +145,19 @@ static void handle_button(struct wl_listener *listener, void *data) {
 	struct wlr_seat *seat = pointers->seat;
 	const struct wlr_pointer_button_event *event = data;
 	const struct wlr_cursor *cursor = pointers->cursor;
-	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && !is_held(seat) &&
-		seat->drag == NULL) {
+	bool is_press = event->state == WL_POINTER_BUTTON_STATE_PRESSED;
+	if (is_press)
+		poop_press_begin(pointers->press);
+	if (is_press && !is_held(seat) && seat->drag == NULL) {
 		pointers->handler.click(pointers->handler.data, cursor->x, cursor->y);
 		// A menu may have closed, and so given the pointer back.
 		point(pointers, event->time_msec);
 	}
 	wlr_seat_pointer_notify_button(
 		seat, event->time_msec, event->button, event->state);
-	if (event->state == WL_POINTER_BUTTON_STATE_RELEASED)
+	if (is_press)
+		poop_press_give(pointers->press, seat->pointer_state.focused_client);
+	else
 		point(pointers, event->time_msec); // it may have been dragged out
 }
 
@@ -244,7 +250,7 @@ static struct wlr_xcursor_manager *load_theme(void) {
 
 enum poop_error poop_pointers_create(struct poop_pointers **out,
 	struct wlr_seat *seat, struct wlr_output_layout *layout,
-	struct wlr_scene *scene, struct poop_drags *drags,
+	struct wlr_scene *scene, struct poop_drags *drags, struct poop_press *press,
 	const struct poop_input_handler *handler) {
 	*out = NULL;
 	struct poop_pointers *pointers = calloc(1, sizeof(*pointers));
@@ -253,6 +259,7 @@ enum poop_error poop_pointers_create(struct poop_pointers **out,
 	pointers->seat = seat;
 	pointers->scene = scene;
 	pointers->drags = drags;
+	pointers->press = press;
 	pointers->handler = *handler;
 	wl_list_init(&pointers->members);
 	pointers->theme = load_theme();

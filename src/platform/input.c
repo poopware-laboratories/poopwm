@@ -4,6 +4,7 @@
 #include "poopwm/platform/drag.h"
 #include "poopwm/platform/keyboard.h"
 #include "poopwm/platform/pointer.h"
+#include "poopwm/platform/press.h"
 #include "poopwm/platform/selection.h"
 
 #include <wayland-server-core.h>
@@ -21,6 +22,7 @@
 
 struct poop_input {
 	struct wlr_seat *seat;
+	struct poop_press *press;
 	struct poop_keyboards *keyboards;
 	struct poop_selections *selections;
 	struct poop_drags *drags;
@@ -86,8 +88,10 @@ enum poop_error poop_input_create(struct poop_input **out,
 		return POOP_ERR_MEMORY;
 	enum poop_error error = POOP_ERR_MEMORY;
 	input->seat = wlr_seat_create(display, "seat0");
-	if (input->seat != NULL)
-		error = poop_keyboards_create(&input->keyboards, input->seat, handler);
+	input->press = poop_press_create(display);
+	if (input->seat != NULL && input->press != NULL)
+		error = poop_keyboards_create(
+			&input->keyboards, input->seat, input->press, handler);
 	if (error == POOP_OK)
 		error =
 			poop_selections_create(&input->selections, display, input->seat);
@@ -96,7 +100,7 @@ enum poop_error poop_input_create(struct poop_input **out,
 			&input->drags, input->seat, scene, handle_drag_end, input);
 	if (error == POOP_OK)
 		error = poop_pointers_create(&input->pointers, input->seat, layout,
-			scene, input->drags, handler);
+			scene, input->drags, input->press, handler);
 	if (error != POOP_OK) {
 		poop_input_destroy(input);
 		return error;
@@ -112,6 +116,10 @@ enum poop_error poop_input_create(struct poop_input **out,
 
 struct wlr_seat *poop_input_seat(const struct poop_input *input) {
 	return input->seat;
+}
+
+const struct poop_press *poop_input_press(const struct poop_input *input) {
+	return input->press;
 }
 
 void poop_input_focus(struct poop_input *input, struct wlr_surface *surface) {
@@ -138,6 +146,7 @@ void poop_input_destroy(struct poop_input *input) {
 	poop_drags_destroy(input->drags);
 	poop_selections_destroy(input->selections);
 	poop_keyboards_destroy(input->keyboards);
+	poop_press_destroy(input->press);
 	wlr_seat_destroy(input->seat);
 	free(input);
 }
