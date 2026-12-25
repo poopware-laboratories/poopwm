@@ -4,9 +4,9 @@
 src/session.c       poopwm-session: options, reports errors
 src/main.c          poopwm: options, environment, reports errors
    |
-src/platform/       the system, Wayland and wlroots: session, server
+src/platform/       the system, Wayland and wlroots: session, server, input, windows
    |
-src/core/           pure logic: errors, layout, when to restart, later config
+src/core/           pure logic: errors, desk, layout, when to restart, later config
 ```
 
 Dependencies point down only. `core` knows nothing about the layers above it.
@@ -163,10 +163,37 @@ lid switches are ignored so far.
   by its place. If the active layout has no Latin letter there, the next one that has decides.
   Apps see neither the press nor the release of the key. Until there is a config file, a test
   makes sure that a 60 % keyboard has the keys for all of them.
-- **Pointers** move one cursor across all monitors. It is hidden while there is none.
+- **Pointers** move one cursor across all monitors. It is hidden while there is none. The
+  app below it gets what they do, and decides how it looks there. While a button is held,
+  it keeps getting that, wherever the cursor goes. After each frame we look again what is
+  below the cursor, because windows also move without it.
+- **The focus** gets the keys. Only a click or a shortcut moves it, never the cursor alone.
+  The app that was clicked learns about the click afterwards.
 
 When a device is unplugged, its keys and buttons are released. wlroots forgets modifiers
 there and does not end the frame of the buttons, so we do both.
+
+### Windows
+
+Three parts work together:
+
+| Part | Knows |
+|---|---|
+| `src/platform/windows.c` | The apps' windows. It asks the desk what to do and draws the answer |
+| `src/core/desk.c` | Which window is on which monitor, and which one has the focus |
+| `src/core/layout.c` | How the windows of one monitor share it |
+
+- **Each window** has a tile. A border of 2 pixels goes around it on the inside, and the app
+  fills the rest. What it draws beyond that, such as a shadow, is cut off. If it draws
+  less, a dark background shows.
+- **Title bars:** we tell apps that we draw them, and then draw none. Some draw one anyway,
+  such as those made with GTK.
+- **An app that wants to be maximized or to cover the monitor** gets an answer, as it has
+  to, but stays in its tile until there are fullscreen windows.
+- **Menus** are above all tiles, and may cover a neighbor. They move or flip to stay on the
+  monitor. A click elsewhere closes them, and so does a new focus.
+- **When a monitor goes,** its windows move to the closest one. Without any, they wait.
+- **Without memory for a window,** that app is disconnected. The others go on.
 
 ### Layout
 
@@ -189,8 +216,7 @@ windows, and containers split their space horizontally or vertically.
   there, or at the edge the opposite one.
 
 The tree stores shares, not sizes, and rounds the borders, so the rectangles have no gaps
-at any size. The compositor maps window ids to its own objects and places scene nodes at
-the rectangles.
+at any size.
 
 ## Core
 

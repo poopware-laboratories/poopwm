@@ -61,9 +61,9 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
   C · [design](docs/decisions/0004-core-platform-split.md)
 - [x] **Monitors:** draw on each one, at its own scale\
   C, wlroots
-- [ ] **App windows:** show, tile, focus and close them, also with shortcuts that a 60 %
+- [x] **App windows:** show, tile, focus and close them, also with shortcuts that a 60 %
   keyboard has\
-  C, wlroots · needs the layout tree, monitors, keyboard and pointer
+  [design](docs/architecture.md#windows)
 - [ ] **Floating and fullscreen windows**\
   C, wlroots · needs app windows
 - [ ] **Workspaces**\
@@ -160,18 +160,19 @@ and devices. All of it takes C and wlroots.
 - [x] `wl_seat`: keyboards and pointers
 - [x] `wl_output`: monitors
 - [x] `linux-drm-syncobj-v1`: explicit sync, where the GPU driver supports it
+- [x] `wl_compositor` and `wl_subcompositor`: surfaces, which everything else builds on
+- [x] `wl_shm`: pictures in shared memory
+- [x] `xdg-shell`: windows and menus
+- [x] `xdg-decoration-unstable-v1` and `kde-server-decoration`: who draws the title bar
 
 ### First: what a terminal needs
 
-- [ ] `wl_compositor` and `wl_subcompositor`: surfaces, which everything else builds on
-- [ ] `wl_shm`: pictures in shared memory
-- [ ] `linux-dmabuf-v1`: pictures on the GPU
-- [ ] `xdg-shell`: windows and menus
-- [ ] `xdg-decoration-unstable-v1` and `kde-server-decoration`: who draws the title bar
+- [ ] `linux-dmabuf-v1`: pictures on the GPU. Works, but has no tests: they have no GPU
 - [ ] `xdg-activation-v1`: an app asks for the focus, for example after a click on a link
 - [ ] `cursor-shape-v1`: cursors from our theme
 - [ ] `fractional-scale-v1` and `viewporter`: sharp windows at any scale
-- [ ] `wl_data_device_manager`: copy and paste, drag and drop
+- [ ] `wl_data_device_manager`: copy and paste, drag and drop. Without it, GTK 4 apps
+  don't start, and those with GTK 3 get no input
 - [ ] `primary-selection-unstable-v1`: paste with the middle button
 
 ### First: what wlroots does almost alone
