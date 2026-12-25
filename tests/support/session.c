@@ -25,7 +25,10 @@ bool poop_session_tests_begin(void) {
 		return false;
 	}
 	(void)snprintf(fake_log, sizeof(fake_log), "%s/fake.log", runtime_dir);
-	return setenv("FAKE_LOG", fake_log, 1) == 0;
+	// Never the real ones, or the sessions would start the user's own programs.
+	return setenv("FAKE_LOG", fake_log, 1) == 0 &&
+		setenv("XDG_CONFIG_HOME", "/nonexistent/user", 1) == 0 &&
+		setenv("XDG_CONFIG_DIRS", "/nonexistent/system", 1) == 0;
 }
 
 void poop_session_tests_end(void) {

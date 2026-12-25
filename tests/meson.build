@@ -206,6 +206,28 @@ test(
 	protocol: 'tap',
 )
 
+fake_service = executable('fake-service', 'support/fake_service.c', c_args: test_c_args)
+supervisor_env = session_env
+supervisor_env.set('FAKE_SERVICE', fake_service.full_path())
+test(
+	'supervisor',
+	executable(
+		'supervisor_test',
+		'headless/supervisor_test.c',
+		'support/autostart.c',
+		'support/process.c',
+		'support/services.c',
+		'support/session.c',
+		c_args: test_c_args,
+		include_directories: test_support_inc,
+		dependencies: [cmocka_dep, test_client_dep],
+	),
+	env: supervisor_env,
+	depends: [session_exe, fake_compositor, fake_service],
+	protocol: 'tap',
+	timeout: 90,
+)
+
 if sd_bus_dep.found()
 	test(
 		'session bus',
@@ -225,6 +247,7 @@ if sd_bus_dep.found()
 	)
 	announce_env = session_env
 	announce_env.set('FAKE_SERVICES', fake_services.full_path())
+	announce_env.set('FAKE_SERVICE', fake_service.full_path())
 	test(
 		'session announcement',
 		executable(
@@ -267,6 +290,7 @@ if sd_bus_dep.found()
 		executable(
 			'session_services_test',
 			'headless/session_services_test.c',
+			'support/autostart.c',
 			'support/bus.c',
 			'support/desktop.c',
 			'support/process.c',
@@ -277,7 +301,7 @@ if sd_bus_dep.found()
 			dependencies: [cmocka_dep, test_client_dep],
 		),
 		env: announce_env,
-		depends: [session_exe, fake_compositor, fake_services],
+		depends: [session_exe, fake_compositor, fake_services, fake_service],
 		protocol: 'tap',
 		timeout: 60,
 	)
