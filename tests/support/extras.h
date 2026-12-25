@@ -1,5 +1,6 @@
 // Smaller protocols, for the apps in tests: areas of one color, transparency,
-// when a picture was visible, where monitors are, and additions to Wayland.
+// when a picture was visible, where monitors are, additions to Wayland, and
+// asking for the focus.
 // NOLINTNEXTLINE(llvm-header-guard): it wants the path of the checkout
 #ifndef POOP_EXTRAS_H
 #define POOP_EXTRAS_H
@@ -15,8 +16,11 @@ struct wp_alpha_modifier_surface_v1;
 struct wp_alpha_modifier_v1;
 struct wp_presentation;
 struct wp_single_pixel_buffer_manager_v1;
+struct xdg_activation_v1;
 struct zxdg_output_manager_v1;
 struct zxdg_output_v1;
+
+enum { POOP_TOKEN_SIZE = 64 };
 
 struct poop_extras {
 	struct wp_single_pixel_buffer_manager_v1 *pixels;
@@ -25,6 +29,7 @@ struct poop_extras {
 	uint32_t clock; // which one the times are from
 	struct zxdg_output_manager_v1 *places;
 	struct wl_fixes *fixes;
+	struct xdg_activation_v1 *activation;
 	struct wl_output *monitors[4]; // in the order in which they came
 	int monitor_count;
 };
@@ -69,5 +74,11 @@ void poop_app_find_monitor(
 	struct poop_app *app, struct wl_output *monitor, struct poop_place *place);
 
 void poop_app_forget_monitor(struct poop_place *place);
+
+// Gets a text of up to POOP_TOKEN_SIZE that lets another app ask for the focus.
+// The reason is the event with this serial, or none if that is 0.
+void poop_app_ask_for_token(struct poop_app *app, uint32_t serial, char *token);
+
+void poop_app_ask_for_focus(struct poop_app_window *window, const char *token);
 
 #endif
