@@ -10,7 +10,7 @@ Use `tools/dev` for everything. Don't call Meson or Ninja directly.
 | Command | Does |
 |---|---|
 | `tools/dev build` | Debug build in `build/debug` |
-| `tools/dev test` | Build, then run all tests |
+| `tools/dev test` | Build, then run all tests. `--no-dbus` leaves D-Bus support out |
 | `tools/dev sanitize [name...]` | Run tests under `address`, `undefined`, `thread`, `memory`; all by default |
 | `tools/dev commits` | Check commit messages against Conventional Commits |
 | `tools/dev lint` | Check C (clang-format, clang-tidy, project rules), Python (Ruff), Meson, shell (ShellCheck, shfmt) and workflows (actionlint) |

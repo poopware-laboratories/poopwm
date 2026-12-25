@@ -101,8 +101,12 @@ def cmd_build(_args):
     compile_all(configure("debug", DEBUG))
 
 
-def cmd_test(_args):
-    build = configure("debug", DEBUG)
+def cmd_test(args):
+    build = (
+        configure("debug-no-dbus", [*DEBUG, "-Ddbus=disabled"])
+        if args.no_dbus
+        else configure("debug", DEBUG)
+    )
     compile_all(build)
     run_tests(build)
     run(sys.executable, "-B", "-m", "unittest", "discover", "-b", "-s", ROOT / "tools" / "tests")
@@ -356,11 +360,14 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
     for name, function, text in (
         ("build", cmd_build, "build for debugging into build/debug"),
-        ("test", cmd_test, "build, then run all tests"),
         ("lint", cmd_lint, "check the format and quality of C, Python, Meson, shell and workflows"),
         ("format", cmd_format, "fix the format of C, Python, Meson and shell files"),
     ):
         commands.add_parser(name, help=text, description=text).set_defaults(function=function)
+    text = "build, then run all tests"
+    command = commands.add_parser("test", help=text, description=text)
+    command.add_argument("--no-dbus", action="store_true", help="build without D-Bus support")
+    command.set_defaults(function=cmd_test)
     for name, function, text in (
         ("commits", cmd_commits, "check commit messages against Conventional Commits"),
         ("tdd", cmd_tdd, "verify the 3:1 TDD rules on this branch's commits"),

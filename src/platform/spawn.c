@@ -40,8 +40,29 @@ static int keep_open(
 	return error;
 }
 
-static int start(const struct poop_spawn *spawn, int ready_fd, pid_t *pid) {
+int poop_spawn_program(const char *program, char *const argv[], const int *keep,
+	size_t count, pid_t *pid) {
 	extern char **environ;
+	posix_spawn_file_actions_t actions;
+	int error = posix_spawn_file_actions_init(&actions);
+	if (error != 0)
+		return error;
+	posix_spawnattr_t attributes;
+	error = posix_spawnattr_init(&attributes);
+	if (error == 0) {
+		error = keep_open(&actions, keep, count);
+		if (error == 0)
+			error = reset_signals(&attributes);
+		if (error == 0)
+			error = posix_spawnp(
+				pid, program, &actions, &attributes, argv, environ);
+		posix_spawnattr_destroy(&attributes);
+	}
+	posix_spawn_file_actions_destroy(&actions);
+	return error;
+}
+
+static int start(const struct poop_spawn *spawn, int ready_fd, pid_t *pid) {
 	const int fds[] = {spawn->socket_fd, ready_fd, spawn->parent_fd};
 	enum { COUNT = sizeof(fds) / sizeof(fds[0]) };
 	char numbers[COUNT][NUMBER_SIZE];
@@ -51,24 +72,7 @@ static int start(const struct poop_spawn *spawn, int ready_fd, pid_t *pid) {
 	char *argv[] = {(char *)"poopwm", (char *)"--socket-fd", numbers[0],
 		(char *)"--ready-fd", numbers[1], (char *)"--parent-fd", numbers[2],
 		spawn->safe ? (char *)"--safe" : NULL, NULL};
-
-	posix_spawn_file_actions_t actions;
-	int error = posix_spawn_file_actions_init(&actions);
-	if (error != 0)
-		return error;
-	posix_spawnattr_t attributes;
-	error = posix_spawnattr_init(&attributes);
-	if (error == 0) {
-		error = keep_open(&actions, fds, COUNT);
-		if (error == 0)
-			error = reset_signals(&attributes);
-		if (error == 0)
-			error = posix_spawn(
-				pid, spawn->path, &actions, &attributes, argv, environ);
-		posix_spawnattr_destroy(&attributes);
-	}
-	posix_spawn_file_actions_destroy(&actions);
-	return error;
+	return poop_spawn_program(spawn->path, argv, fds, COUNT, pid);
 }
 
 int poop_spawn_compositor(

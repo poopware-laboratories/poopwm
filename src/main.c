@@ -31,15 +31,18 @@ static enum poop_error serve(
 		return error;
 
 	// The slow work of starting is done, so it can't run into the time limit.
+	bool realtime = !options->safe && poop_realtime_enter();
 	if (!options->safe)
 		wlr_log(WLR_INFO, "Realtime priority: %s",
-			poop_realtime_enter() ? "on" : "not available");
+			realtime ? "on" : "not available");
+	bool wants_priority = !realtime && !options->safe;
 
 	// Tells scripts and tests that clients can connect, and where.
 	printf("WAYLAND_DISPLAY=%s\n", poop_server_socket(*server));
 	(void)fflush(stdout);
 	if (options->ready_fd >= 0 &&
-		!poop_ready_announce(options->ready_fd, poop_server_socket(*server)))
+		!poop_ready_announce(
+			options->ready_fd, poop_server_socket(*server), wants_priority))
 		(void)fprintf(stderr, "poopwm: nobody waited for --ready-fd\n");
 
 	return poop_server_run(*server) != 0 ? POOP_OK : POOP_ERR_BACKEND_LOST;

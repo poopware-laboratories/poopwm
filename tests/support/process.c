@@ -21,8 +21,8 @@ enum { MAX_ENV = 256, MAX_ARGS = 8 };
 
 #define READY "WAYLAND_DISPLAY="
 
-// Programs not yet waited for.
-static pid_t running[8];
+// Programs not yet waited for. Failed tests leave some behind.
+static pid_t running[64];
 
 static void replace_running(pid_t old, pid_t new) {
 	for (size_t i = 0; i < sizeof(running) / sizeof(running[0]); i++) {
@@ -46,8 +46,21 @@ static bool names_variable(const char *entry, const char *name) {
 	return strncmp(entry, name, length) == 0 && entry[length] == '=';
 }
 
+// The programs would otherwise find the bus, the services and the autostart
+// entries of whoever runs the tests. Real buses are in /run.
+static void require_isolation(void) {
+	static const char *const names[] = {"DBUS_SESSION_BUS_ADDRESS",
+		"DBUS_SYSTEM_BUS_ADDRESS", "XDG_CONFIG_DIRS", "XDG_CONFIG_HOME"};
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		const char *value = poop_require_env(names[i]);
+		if (strstr(value, "/run/") != NULL || strstr(value, "/etc") != NULL)
+			fail_msg("%s=%s belongs to the real system", names[i], value);
+	}
+}
+
 struct poop_process poop_process_start(const char *binary,
 	const char *const *arguments, const char *const *without) {
+	require_isolation();
 	extern char **environ;
 	char *env[MAX_ENV] = {NULL};
 	size_t count = 0;

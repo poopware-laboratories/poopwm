@@ -46,6 +46,34 @@ fails:
 - `poopwm` prints its `WAYLAND_DISPLAY=` line after each start. The session prints
   only errors.
 
+### The message bus
+
+Before the first program, the session looks for a message bus: the one in
+`DBUS_SESSION_BUS_ADDRESS`, then the one in the runtime directory. If there is none, it
+starts `dbus-daemon`, and ends it at logout. Nothing waits for a bus for longer than two
+seconds, and the session goes on without one.
+
+Programs that the bus or systemd start don't inherit our environment. So once `poopwm`
+is ready, the session tells both about `WAYLAND_DISPLAY` and the `XDG_` variables. At
+logout, systemd forgets them again, each only if it still has our value. **A bus has no
+way to do that,** so one that outlives the session keeps them until the next session
+replaces them.
+
+The sessions of a user usually share the bus and systemd. If there is another one, we
+leave both alone, and programs they start keep opening there. Signs of one are an
+inherited display, another Wayland socket that answers, and an active
+`graphical-session.target`. Only a bus that we started ourselves always learns about us.
+
+**Known gap:** an X11 session that shows none of these signs, such as i3, goes unnoticed.
+Its apps that the bus or systemd start would then open in PoopWM.
+
+### Priority
+
+`poopwm` gives itself realtime priority if the user's limits allow it. If they don't, it
+adds `PRIORITY=normal` to its message on `--ready-fd`. The session then asks rtkit, over
+the system bus, for a nice level of -10. **`poopwm` doesn't ask itself,** because its main
+loop must never wait for an answer. With `--safe`, it wants neither.
+
 ## Core
 
 Plain C11 that takes values and returns values. It doesn't read the environment,

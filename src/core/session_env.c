@@ -12,9 +12,13 @@ static bool is_set(const char *value) {
 	return value != NULL && value[0] != '\0';
 }
 
+bool poop_session_env_is_nested(const struct poop_session_env *env) {
+	return is_set(env->wayland_display) || is_set(env->x11_display);
+}
+
 size_t poop_session_env_plan(const struct poop_session_env *env,
 	struct poop_assignment out[static POOP_SESSION_ENV_MAX]) {
-	bool nested = is_set(env->wayland_display) || is_set(env->x11_display);
+	bool nested = poop_session_env_is_nested(env);
 	size_t count = 0;
 	// The second name tells portals and tools what we are built on.
 	if (nested || !is_set(env->current_desktop))

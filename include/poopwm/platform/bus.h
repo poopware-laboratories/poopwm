@@ -1,0 +1,67 @@
+#ifndef POOPWM_PLATFORM_BUS_H
+#define POOPWM_PLATFORM_BUS_H
+
+#include "poopwm/core/announce.h"
+#include "poopwm/core/error.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <sys/types.h>
+
+// A connection to a message bus, for use in a poll() loop. Nothing here waits:
+// a bus that doesn't answer within two seconds counts as lost.
+struct poop_bus;
+
+enum poop_bus_kind {
+	POOP_BUS_SESSION, // DBUS_SESSION_BUS_ADDRESS
+	POOP_BUS_SYSTEM, // DBUS_SYSTEM_BUS_ADDRESS
+};
+
+// Begins to connect. Fails if nothing listens there, or if D-Bus support was
+// left out of the build.
+enum poop_error poop_bus_connect(
+	enum poop_bus_kind kind, struct poop_bus **out);
+void poop_bus_destroy(struct poop_bus *bus);
+
+// What to wait for. After a loss, or without a bus: -1, 0 and POOP_NEVER.
+int poop_bus_fd(const struct poop_bus *bus);
+short poop_bus_events(const struct poop_bus *bus);
+int64_t poop_bus_deadline_ms(const struct poop_bus *bus);
+
+// Sends and receives what is possible now. Returns false once the bus is lost.
+bool poop_bus_process(struct poop_bus *bus);
+
+// Whether the bus has let us in. Calls made before that are sent later.
+bool poop_bus_is_ready(const struct poop_bus *bus);
+
+// The calls below return at once. Their callback comes exactly once: from
+// poop_bus_process, or from the call itself if nothing can be sent. It never
+// comes after poop_bus_destroy. No answer within two seconds counts as a
+// failure.
+
+// Looks for a systemd that runs the services of this user. If there is none, or
+// it doesn't answer, both are false.
+typedef void (*poop_bus_found_systemd)(
+	void *data, bool present, bool graphical_session_active);
+void poop_bus_find_systemd(
+	struct poop_bus *bus, poop_bus_found_systemd found, void *data);
+
+// problem is NULL if it worked. It is only valid during the call.
+typedef void (*poop_bus_done)(void *data, const char *problem);
+
+// Passes the variables on to programs that the bus starts, and to those of
+// systemd if poop_bus_find_systemd has found it.
+void poop_bus_announce(struct poop_bus *bus,
+	const struct poop_announcement *what, poop_bus_done done, void *data);
+
+// Removes what is set there again, each only if it still has that value. This
+// is only for systemd: a bus has no way to do so.
+void poop_bus_withdraw(struct poop_bus *bus,
+	const struct poop_announcement *what, poop_bus_done done, void *data);
+
+// Asks rtkit, on the system bus, for a higher priority for the main thread of
+// the process pid. It must belong to our user.
+void poop_bus_request_priority(
+	struct poop_bus *system, pid_t pid, poop_bus_done done, void *data);
+
+#endif

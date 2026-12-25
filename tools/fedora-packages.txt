@@ -1,6 +1,7 @@
 bash
 clang
 compiler-rt
+dbus-daemon
 gcc
 git
 glslang

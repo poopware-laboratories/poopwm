@@ -1,0 +1,71 @@
+// Stands in for bus_sd.c in builds without D-Bus.
+#include "poopwm/core/announce.h"
+#include "poopwm/core/error.h"
+#include "poopwm/platform/bus.h"
+#include "poopwm/platform/clock.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <sys/types.h>
+
+enum poop_error poop_bus_connect(
+	enum poop_bus_kind kind, struct poop_bus **out) {
+	(void)kind;
+	*out = NULL;
+	return POOP_ERR_NO_DBUS;
+}
+
+void poop_bus_destroy(struct poop_bus *bus) { (void)bus; }
+
+int poop_bus_fd(const struct poop_bus *bus) {
+	(void)bus;
+	return -1;
+}
+
+short poop_bus_events(const struct poop_bus *bus) {
+	(void)bus;
+	return 0;
+}
+
+int64_t poop_bus_deadline_ms(const struct poop_bus *bus) {
+	(void)bus;
+	return POOP_NEVER;
+}
+
+bool poop_bus_process(struct poop_bus *bus) {
+	(void)bus;
+	return false;
+}
+
+bool poop_bus_is_ready(const struct poop_bus *bus) {
+	(void)bus;
+	return false;
+}
+
+void poop_bus_find_systemd(
+	struct poop_bus *bus, poop_bus_found_systemd found, void *data) {
+	(void)bus;
+	found(data, false, false);
+}
+
+void poop_bus_announce(struct poop_bus *bus,
+	const struct poop_announcement *what, poop_bus_done done, void *data) {
+	(void)bus;
+	(void)what;
+	done(data, poop_error_string(POOP_ERR_NO_DBUS));
+}
+
+void poop_bus_withdraw(struct poop_bus *bus,
+	const struct poop_announcement *what, poop_bus_done done, void *data) {
+	(void)bus;
+	(void)what;
+	done(data, poop_error_string(POOP_ERR_NO_DBUS));
+}
+
+void poop_bus_request_priority(
+	struct poop_bus *system, pid_t pid, poop_bus_done done, void *data) {
+	(void)system;
+	(void)pid;
+	done(data, poop_error_string(POOP_ERR_NO_DBUS));
+}

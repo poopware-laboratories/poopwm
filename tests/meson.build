@@ -44,7 +44,18 @@ if get_option('mimalloc')
 	)
 endif
 
-foreach name : ['error', 'host', 'options', 'restart', 'session_env', 'sync']
+foreach name : [
+	'announce',
+	'bus_choice',
+	'error',
+	'host',
+	'options',
+	'ready_message',
+	'restart',
+	'session_env',
+	'shared',
+	'sync',
+]
 	test(
 		name,
 		executable(
@@ -104,6 +115,34 @@ test(
 	protocol: 'tap',
 )
 
+if sd_bus_dep.found()
+	fake_services = executable(
+		'fake-services',
+		'support/fake_services.c',
+		c_args: [test_c_args, sd_bus_args],
+		include_directories: poopwm_inc,
+		dependencies: sd_bus_dep,
+	)
+	bus_env = test_env
+	bus_env.set('FAKE_SERVICES', fake_services.full_path())
+	test(
+		'bus',
+		executable(
+			'bus_test',
+			'headless/bus_test.c',
+			'support/bus.c',
+			'support/process.c',
+			'support/services.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [platform_dep, mimalloc_dep, cmocka_dep],
+		),
+		env: bus_env,
+		depends: fake_services,
+		protocol: 'tap',
+	)
+endif
+
 if host_machine.system() == 'linux'
 	test(
 		'realtime',
@@ -152,6 +191,7 @@ test(
 		'session_test',
 		'headless/session_test.c',
 		'support/process.c',
+		'support/session.c',
 		c_args: test_c_args,
 		include_directories: test_support_inc,
 		dependencies: [cmocka_dep, test_client_dep],
@@ -160,3 +200,60 @@ test(
 	depends: [poopwm_exe, session_exe, fake_compositor],
 	protocol: 'tap',
 )
+
+if sd_bus_dep.found()
+	test(
+		'session bus',
+		executable(
+			'session_bus_test',
+			'headless/session_bus_test.c',
+			'support/bus.c',
+			'support/process.c',
+			'support/session.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [cmocka_dep, test_client_dep],
+		),
+		env: session_env,
+		depends: [session_exe, fake_compositor],
+		protocol: 'tap',
+	)
+	announce_env = session_env
+	announce_env.set('FAKE_SERVICES', fake_services.full_path())
+	test(
+		'session announcement',
+		executable(
+			'session_announce_test',
+			'headless/session_announce_test.c',
+			'support/bus.c',
+			'support/process.c',
+			'support/services.c',
+			'support/session.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [cmocka_dep, test_client_dep],
+		),
+		env: announce_env,
+		depends: [session_exe, fake_compositor, fake_services],
+		protocol: 'tap',
+		timeout: 60,
+	)
+	test(
+		'session priority',
+		executable(
+			'session_priority_test',
+			'headless/session_priority_test.c',
+			'support/bus.c',
+			'support/process.c',
+			'support/services.c',
+			'support/session.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [cmocka_dep, test_client_dep],
+		),
+		env: announce_env,
+		depends: [session_exe, fake_compositor, fake_services],
+		protocol: 'tap',
+		timeout: 60,
+	)
+endif

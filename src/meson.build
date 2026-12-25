@@ -2,11 +2,15 @@
 core_dep = declare_dependency(
 	link_with: static_library(
 		'poopwm-core',
+		'core/announce.c',
+		'core/bus_choice.c',
 		'core/error.c',
 		'core/host.c',
 		'core/options.c',
+		'core/ready_message.c',
 		'core/restart.c',
 		'core/session_env.c',
+		'core/shared.c',
 		'core/sync.c',
 		include_directories: poopwm_inc,
 	),
@@ -17,16 +21,22 @@ core_dep = declare_dependency(
 platform_dep = declare_dependency(
 	link_with: static_library(
 		'poopwm-platform',
+		sd_bus_dep.found() ? 'platform/bus_sd.c' : 'platform/bus_none.c',
+		'platform/clock.c',
 		'platform/listen_socket.c',
+		'platform/priority.c',
+		'platform/probe.c',
 		'platform/ready.c',
 		'platform/server.c',
 		'platform/session.c',
+		'platform/session_bus.c',
 		'platform/spawn.c',
 		host_machine.system() == 'linux' ? 'platform/realtime_linux.c' : 'platform/realtime_none.c',
+		c_args: sd_bus_args,
 		include_directories: poopwm_inc,
-		dependencies: [core_dep, wlroots_dep],
+		dependencies: [core_dep, wlroots_dep, sd_bus_dep],
 	),
-	dependencies: [core_dep, wlroots_dep],
+	dependencies: [core_dep, wlroots_dep, sd_bus_dep],
 )
 
 # The version, and the commit it was built from.
