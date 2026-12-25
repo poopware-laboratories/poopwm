@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/types.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -54,4 +55,10 @@ bool poop_other_display_answers(const char *runtime_dir, const char *own_name) {
 	}
 	closedir(folder);
 	return answers;
+}
+
+bool poop_x11_server_answers(const char *folder, uid_t user) {
+	(void)folder;
+	(void)user;
+	return false;
 }

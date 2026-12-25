@@ -168,6 +168,19 @@ test(
 	protocol: 'tap',
 )
 
+test(
+	'probe',
+	executable(
+		'probe_test',
+		'headless/probe_test.c',
+		c_args: test_c_args,
+		include_directories: test_support_inc,
+		dependencies: [platform_dep, mimalloc_dep, cmocka_dep],
+	),
+	env: test_env,
+	protocol: 'tap',
+)
+
 if sd_bus_dep.found()
 	fake_services = executable(
 		'fake-services',

@@ -223,6 +223,30 @@ POOP_TEST(announcing, edge, leaves_a_neighbor_alone) {
 	poop_desktop_stop(&desktop);
 }
 
+// Such as i3, which tells neither systemd nor Wayland that it is there.
+POOP_TEST(announcing, edge, leaves_an_x11_session_alone) {
+	struct poop_desktop desktop = poop_desktop_start();
+	struct sockaddr_un folder = poop_socket_address("x11");
+	assert_int_equal(mkdir(folder.sun_path, 0700), 0);
+	struct sockaddr_un server = poop_socket_address("x11/X0");
+	int listener = poop_neighbor_start(&server);
+	// Without the variable, the next tests would find the real servers.
+	char nowhere[128];
+	(void)snprintf(
+		nowhere, sizeof(nowhere), "%s", poop_require_env("POOPWM_X11_SOCKETS"));
+	setenv("POOPWM_X11_SOCKETS", folder.sun_path, 1);
+	struct poop_process session = poop_start_alone("run");
+	setenv("POOPWM_X11_SOCKETS", nowhere, 1);
+	bool is_told = poop_says(&session, NOT_ALONE);
+	close(listener);
+	(void)unlink(server.sun_path);
+	(void)rmdir(folder.sun_path);
+	assert_true(is_told);
+	poop_log_out(&session, "");
+	assert_int_equal(poop_services_count(ANNOUNCED), 0);
+	poop_desktop_stop(&desktop);
+}
+
 POOP_TEST(announcing, edge, leaves_an_active_desktop_alone) {
 	setenv("SERVICES_TARGET", "active", 1);
 	struct poop_desktop desktop = poop_desktop_start();
@@ -293,6 +317,7 @@ int main(void) {
 		POOP_CASE(announcing, edge, tells_its_own_bus_despite_a_neighbor),
 		POOP_CASE(announcing, edge, leaves_the_outer_session_alone),
 		POOP_CASE(announcing, edge, leaves_a_neighbor_alone),
+		POOP_CASE(announcing, edge, leaves_an_x11_session_alone),
 		POOP_CASE(announcing, edge, leaves_an_active_desktop_alone),
 		POOP_CASE(announcing, failure, does_not_wait_for_a_silent_systemd),
 		POOP_CASE(announcing, failure, tells_a_slow_systemd_too),
