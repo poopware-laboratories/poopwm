@@ -28,6 +28,27 @@ None of them has to run. `-Ddbus=disabled` leaves D-Bus and systemd support out,
 
 When a pin changes, the next `tools/dev` command updates the checkout.
 
+### Patches
+
+A mistake in wlroots that we can't wait for gets fixed here, see
+[the decision](decisions/0010-patches-for-wlroots.md):
+
+1. Write a test of ours that shows it.
+2. Run `git -C subprojects/wlroots add --update`, so that the diff in step 4 leaves out the
+   patches that are already there.
+3. Fix the mistake in `subprojects/wlroots`.
+4. Save the output of `git -C subprojects/wlroots diff` as
+   `subprojects/packagefiles/wlroots/<what it does>.patch`, below a few words on why and an
+   empty line.
+5. Add it to `diff_files` in `subprojects/wlroots.wrap`, separated by commas. Now the test
+   passes.
+
+Meson applies the patches after a download. `tools/dev` makes sure that they, and nothing
+else, are what differs from the pinned commit. Any other change there ends up in the
+`git stash` of that folder, so do steps 3 to 5 without a `tools/dev` command in between.
+
+### Updating wlroots
+
 `tools/dev bump-wlroots` moves the wlroots pin. If its API changed, adapt our code
 in a `refactor:` commit that includes the new pin, so that each commit builds.
 

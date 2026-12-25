@@ -1,7 +1,10 @@
-"""Edits Meson wrap files."""
+"""Edits Meson wrap files, and compares downloads with them."""
 
+import os
 import re
 import subprocess
+import tempfile
+from pathlib import Path
 
 FULL_SHA = re.compile(r"[0-9a-f]{40}")
 REVISION = re.compile(r"^revision = .*$", re.MULTILINE)
@@ -25,6 +28,12 @@ def revision(wrap_text):
     return match[1]
 
 
+def patches(wrap_text):
+    """Returns the names of our patches, below packagefiles, in their order."""
+    match = re.search(r"^diff_files = (.+)$", wrap_text, re.MULTILINE)
+    return [name.strip() for name in match[1].split(",")] if match else []
+
+
 def is_current(checkout, wanted):
     """Whether a Git checkout is at the wanted commit or tag."""
 
@@ -34,3 +43,26 @@ def is_current(checkout, wanted):
 
     head = resolve("HEAD")
     return bool(head) and head == resolve(wanted)
+
+
+def is_patched(checkout, files):
+    """Whether exactly these patches are what changed in a Git checkout since its commit.
+
+    New files don't count. False also if a patch does not fit."""
+    with tempfile.TemporaryDirectory() as folder:
+
+        def tree(name, *commands):
+            # An index of its own, so that this changes nothing in the checkout.
+            env = {**os.environ, "GIT_INDEX_FILE": str(Path(folder) / name)}
+            for command in (["read-tree", "HEAD"], *commands, ["write-tree"]):
+                done = subprocess.run(
+                    ["git", *command], cwd=checkout, env=env, capture_output=True, text=True
+                )
+                if done.returncode != 0:
+                    return None
+            return done.stdout
+
+        found = tree("found", ["add", "--update"])
+        return found is not None and found == tree(
+            "wanted", *(["apply", "--cached", file] for file in files)
+        )

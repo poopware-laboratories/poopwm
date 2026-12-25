@@ -85,7 +85,7 @@ jobs:
             subprojects/pixman
             subprojects/wayland
             subprojects/wlroots
-          key: subprojects-${{ hashFiles('subprojects/*.wrap') }}
+          key: subprojects-${{ hashFiles('subprojects/*.wrap', 'subprojects/packagefiles/**') }}
       # No job uses all of them, and would save an incomplete cache.
       - name: Download the subprojects
         if: matrix.name != 'commits' && steps.subprojects.outputs.cache-hit != 'true'
@@ -145,7 +145,7 @@ jobs:
           path: |
             subprojects/wlroots
             subprojects/mimalloc
-          key: subprojects-test-${{ hashFiles('subprojects/*.wrap') }}
+          key: subprojects-test-${{ hashFiles('subprojects/*.wrap', 'subprojects/packagefiles/**') }}
       # A slow mirror once took 20 minutes for the packages. So they are installed only
       # when the list, a pinned library or this file has changed.
       - name: Cache the image

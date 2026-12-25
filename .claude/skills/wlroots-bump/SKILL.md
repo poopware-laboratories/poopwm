@@ -25,5 +25,10 @@ pull request.
 If the memory sanitizer build says that a library is too old, raise that library's
 version in `subprojects/<name>.wrap`, in a `build:` commit before the bump.
 
+If one of our patches no longer fits, look at what changed there upstream. Remove the patch
+from `subprojects/wlroots.wrap` and `subprojects/packagefiles/wlroots/` if that fixed the
+mistake: its test tells. Otherwise, write it again for the new code, in the same commit as
+the pin.
+
 If wlroots itself doesn't build with its own `-Werror`, don't turn that off. Pin the
 newest commit that builds, and tell the user.

@@ -28,4 +28,6 @@ grep -rn "wlr_output_commit_state" subprojects/wlroots/include subprojects/wlroo
    listeners left when they are destroyed. Remove ours in the `destroy` handler.
 4. **Is it a global?** Those live until the `wl_display` is destroyed. Don't free them.
 
-Never edit `subprojects/wlroots`: the directory is not in Git. Report bugs upstream.
+`subprojects/wlroots` is not in Git, and an edit there does not last. To fix a mistake in
+wlroots, add a patch as in `docs/building.md`. Don't report it upstream unless the user
+asks.
