@@ -9,10 +9,6 @@ POOP_TEST(error_string, normal, describes_every_error) {
 		enum poop_error error;
 		const char *text;
 	} expected[] = {
-		{POOP_ERR_NO_HOST,
-			"refusing to start on a bare TTY: input is not supported yet; run "
-			"inside a "
-			"Wayland or X11 session, or set WLR_BACKENDS"},
 		{POOP_ERR_MEMORY, "out of memory"},
 		{POOP_ERR_DISPLAY, "could not create the Wayland display"},
 		{POOP_ERR_SIGNAL, "could not install signal handlers"},
@@ -28,6 +24,12 @@ POOP_TEST(error_string, normal, describes_every_error) {
 		assert_string_equal(
 			poop_error_string(expected[i].error), expected[i].text);
 	}
+}
+
+POOP_TEST(error_string, normal, describes_a_bare_tty) {
+	assert_string_equal(poop_error_string(POOP_ERR_NO_HOST),
+		"refusing to start on a bare TTY: real screens are not supported yet; "
+		"run inside a Wayland or X11 session, or set WLR_BACKENDS");
 }
 
 POOP_TEST(error_string, normal, describes_a_lost_backend) {
@@ -74,6 +76,7 @@ POOP_TEST(error_string, failure, unknown_value) {
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(error_string, normal, describes_every_error),
+		POOP_CASE(error_string, normal, describes_a_bare_tty),
 		POOP_CASE(error_string, normal, describes_a_lost_backend),
 		POOP_CASE(error_string, normal, describes_an_unusable_socket),
 		POOP_CASE(error_string, normal, describes_a_missing_keyboard_layout),
