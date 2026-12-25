@@ -1,0 +1,207 @@
+#include "extras.h"
+
+#include "app.h"
+#include "poop_test.h"
+
+#include <wayland-client-protocol.h>
+
+#include <alpha-modifier-v1-client-protocol.h>
+#include <presentation-time-client-protocol.h>
+#include <single-pixel-buffer-v1-client-protocol.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <viewporter-client-protocol.h>
+#include <xdg-output-unstable-v1-client-protocol.h>
+
+static void handle_clock(
+	void *data, struct wp_presentation *presentation, uint32_t clock) {
+	(void)presentation;
+	struct poop_extras *extras = data;
+	extras->clock = clock;
+}
+
+static const struct wp_presentation_listener presentation_listener = {
+	.clock_id = handle_clock,
+};
+
+void poop_extras_bind(struct poop_extras *extras, struct wl_registry *registry,
+	uint32_t name, const char *interface) {
+	if (strcmp(interface, "wp_single_pixel_buffer_manager_v1") == 0)
+		extras->pixels = wl_registry_bind(
+			registry, name, &wp_single_pixel_buffer_manager_v1_interface, 1);
+	if (strcmp(interface, "wp_alpha_modifier_v1") == 0)
+		extras->transparency = wl_registry_bind(
+			registry, name, &wp_alpha_modifier_v1_interface, 1);
+	if (strcmp(interface, "wp_presentation") == 0) {
+		extras->presentation =
+			wl_registry_bind(registry, name, &wp_presentation_interface, 2);
+		(void)wp_presentation_add_listener(
+			extras->presentation, &presentation_listener, extras);
+	}
+	if (strcmp(interface, "zxdg_output_manager_v1") == 0)
+		extras->places = wl_registry_bind(
+			registry, name, &zxdg_output_manager_v1_interface, 3);
+	if (strcmp(interface, "wl_fixes") == 0)
+		extras->fixes =
+			wl_registry_bind(registry, name, &wl_fixes_interface, 1);
+	if (strcmp(interface, "wl_output") == 0 && extras->monitor_count < 4)
+		extras->monitors[extras->monitor_count++] =
+			wl_registry_bind(registry, name, &wl_output_interface, 4);
+}
+
+void poop_extras_finish(struct poop_extras *extras) {
+	for (int i = 0; i < extras->monitor_count; i++)
+		wl_output_release(extras->monitors[i]);
+	if (extras->fixes != NULL)
+		wl_fixes_destroy(extras->fixes);
+	if (extras->places != NULL)
+		zxdg_output_manager_v1_destroy(extras->places);
+	if (extras->presentation != NULL)
+		wp_presentation_destroy(extras->presentation);
+	if (extras->transparency != NULL)
+		wp_alpha_modifier_v1_destroy(extras->transparency);
+	if (extras->pixels != NULL)
+		wp_single_pixel_buffer_manager_v1_destroy(extras->pixels);
+	*extras = (struct poop_extras){0};
+}
+
+// One of the three parts of color, as the protocol wants it.
+static uint32_t scale_part(uint32_t color, unsigned shift, double opacity) {
+	return (uint32_t)((color >> shift & 0xffU) / 255.0 * opacity * UINT32_MAX);
+}
+
+void poop_app_fill(struct poop_app_window *window, int width, int height,
+	uint32_t color, double opacity) {
+	struct poop_app *app = window->app;
+	assert_non_null(app->extras.pixels);
+	assert_non_null(app->scaling.viewporter);
+	if (window->scaling.viewport == NULL)
+		window->scaling.viewport = wp_viewporter_get_viewport(
+			app->scaling.viewporter, window->surface);
+	assert_non_null(window->scaling.viewport);
+	wp_viewport_set_destination(window->scaling.viewport, width, height);
+	poop_app_show_picture(window,
+		wp_single_pixel_buffer_manager_v1_create_u32_rgba_buffer(
+			app->extras.pixels, scale_part(color, 16, opacity),
+			scale_part(color, 8, opacity), scale_part(color, 0, opacity),
+			(uint32_t)(opacity * UINT32_MAX)));
+}
+
+struct wp_alpha_modifier_surface_v1 *poop_app_watch_opacity(
+	struct poop_app_window *window) {
+	assert_non_null(window->app->extras.transparency);
+	struct wp_alpha_modifier_surface_v1 *opacity =
+		wp_alpha_modifier_v1_get_surface(
+			window->app->extras.transparency, window->surface);
+	assert_non_null(opacity);
+	return opacity;
+}
+
+static void ignore_sync_output(void *data,
+	struct wp_presentation_feedback *feedback, struct wl_output *monitor) {
+	(void)data;
+	(void)feedback;
+	(void)monitor;
+}
+
+static void handle_shown(void *data, struct wp_presentation_feedback *feedback,
+	uint32_t seconds_high, uint32_t seconds_low, uint32_t nanoseconds,
+	uint32_t refresh, uint32_t sequence_high, uint32_t sequence_low,
+	uint32_t flags) {
+	(void)refresh;
+	(void)sequence_high;
+	(void)sequence_low;
+	(void)flags;
+	struct poop_showing *showing = data;
+	showing->shown++;
+	uint64_t seconds = (uint64_t)seconds_high << 32U | seconds_low;
+	showing->nanoseconds = seconds * 1000000000U + nanoseconds;
+	wp_presentation_feedback_destroy(feedback);
+}
+
+static void handle_discarded(
+	void *data, struct wp_presentation_feedback *feedback) {
+	struct poop_showing *showing = data;
+	showing->discarded++;
+	wp_presentation_feedback_destroy(feedback);
+}
+
+static const struct wp_presentation_feedback_listener feedback_listener = {
+	.sync_output = ignore_sync_output,
+	.presented = handle_shown,
+	.discarded = handle_discarded,
+};
+
+void poop_app_draw_and_watch(
+	struct poop_app_window *window, struct poop_showing *showing) {
+	*showing = (struct poop_showing){0};
+	assert_non_null(window->app->extras.presentation);
+	struct wp_presentation_feedback *feedback = wp_presentation_feedback(
+		window->app->extras.presentation, window->surface);
+	assert_non_null(feedback);
+	(void)wp_presentation_feedback_add_listener(
+		feedback, &feedback_listener, showing);
+	poop_app_draw(window, window->width, window->height);
+}
+
+static void handle_position(
+	void *data, struct zxdg_output_v1 *watch, int32_t x, int32_t y) {
+	(void)watch;
+	struct poop_place *place = data;
+	place->x = x;
+	place->y = y;
+}
+
+static void handle_size(
+	void *data, struct zxdg_output_v1 *watch, int32_t width, int32_t height) {
+	(void)watch;
+	struct poop_place *place = data;
+	place->width = width;
+	place->height = height;
+}
+
+static void ignore_done(void *data, struct zxdg_output_v1 *watch) {
+	(void)data;
+	(void)watch;
+}
+
+static void handle_name(
+	void *data, struct zxdg_output_v1 *watch, const char *name) {
+	(void)watch;
+	struct poop_place *place = data;
+	int length = snprintf(place->name, sizeof(place->name), "%s", name);
+	assert_int_in_range(length, 1, sizeof(place->name) - 1);
+}
+
+static void ignore_description(
+	void *data, struct zxdg_output_v1 *watch, const char *description) {
+	(void)data;
+	(void)watch;
+	(void)description;
+}
+
+static const struct zxdg_output_v1_listener place_listener = {
+	.logical_position = handle_position,
+	.logical_size = handle_size,
+	.done = ignore_done,
+	.name = handle_name,
+	.description = ignore_description,
+};
+
+void poop_app_find_monitor(
+	struct poop_app *app, struct wl_output *monitor, struct poop_place *place) {
+	*place = (struct poop_place){0};
+	assert_non_null(app->extras.places);
+	place->watch =
+		zxdg_output_manager_v1_get_xdg_output(app->extras.places, monitor);
+	assert_non_null(place->watch);
+	(void)zxdg_output_v1_add_listener(place->watch, &place_listener, place);
+	poop_app_sync(app);
+}
+
+void poop_app_forget_monitor(struct poop_place *place) {
+	zxdg_output_v1_destroy(place->watch);
+	*place = (struct poop_place){0};
+}

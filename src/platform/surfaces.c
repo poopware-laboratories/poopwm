@@ -37,7 +37,9 @@ static bool offer_gpu(struct wl_display *display, struct wlr_renderer *renderer,
 }
 
 bool poop_surfaces_offer(struct wl_display *display,
-	struct wlr_renderer *renderer, struct wlr_scene *scene) {
+	struct wlr_backend *backend, struct wlr_renderer *renderer,
+	struct wlr_scene *scene) {
+	(void)backend;
 	return wlr_compositor_create(display, COMPOSITOR_VERSION, renderer) !=
 		NULL &&
 		wlr_subcompositor_create(display) != NULL &&

@@ -5,6 +5,7 @@
 #define POOP_APP_H
 
 #include "exchange.h"
+#include "extras.h"
 #include "scaling.h"
 
 #include <stdbool.h>
@@ -57,6 +58,7 @@ struct poop_app {
 	uint32_t older_mode; // what KDE's protocol says about title bars
 	struct poop_exchange exchange;
 	struct poop_scaling scaling;
+	struct poop_extras extras;
 	struct poop_app_window *windows; // all that are open, newest first
 };
 

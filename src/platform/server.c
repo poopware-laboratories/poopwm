@@ -346,8 +346,8 @@ static enum poop_error init(struct poop_server *server) {
 		server->backend, server->layout, server->scene, &handler);
 	if (error != POOP_OK)
 		return error;
-	if (!poop_surfaces_offer(
-			server->display, server->renderer, server->scene) ||
+	if (!poop_surfaces_offer(server->display, server->backend, server->renderer,
+			server->scene) ||
 		!poop_decorations_offer(server->display))
 		return POOP_ERR_MEMORY;
 	error = poop_windows_create(&server->windows, server->display,

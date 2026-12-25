@@ -178,8 +178,8 @@ POOP_TEST(picture_size, failure, a_shortage_is_noticed) {
 		struct wl_display *display = wl_display_create();
 		assert_non_null(display);
 		calls_until_failure = shortages + 1;
-		bool has_offered =
-			poop_surfaces_offer(display, stage.renderer, stage.scene);
+		bool has_offered = poop_surfaces_offer(
+			display, stage.backend, stage.renderer, stage.scene);
 		has_worked = calls_until_failure > 0;
 		calls_until_failure = 0;
 		assert_int_equal(has_offered, has_worked);
