@@ -5,6 +5,7 @@
 #include "poopwm/core/sync.h"
 #include "poopwm/platform/capture.h"
 #include "poopwm/platform/decorations.h"
+#include "poopwm/platform/gamma.h"
 #include "poopwm/platform/input.h"
 #include "poopwm/platform/launcher.h"
 #include "poopwm/platform/sandbox.h"
@@ -361,7 +362,8 @@ static enum poop_error init(struct poop_server *server) {
 			server->scene) ||
 		!poop_decorations_offer(server->display) ||
 		!poop_sandbox_offer(server->display) ||
-		!poop_capture_offer(server->display))
+		!poop_capture_offer(server->display) ||
+		!poop_gamma_offer(server->display, server->scene))
 		return POOP_ERR_MEMORY;
 	error = poop_windows_create(&server->windows, server->display,
 		server->scene, server->layout, server->input);

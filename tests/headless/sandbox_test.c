@@ -192,6 +192,7 @@ static const char *const powerful[] = {
 	"wp_security_context_manager_v1",
 	"zwlr_data_control_manager_v1",
 	"zwlr_export_dmabuf_manager_v1",
+	"zwlr_gamma_control_manager_v1",
 	"zwlr_output_power_manager_v1",
 	"zwlr_screencopy_manager_v1",
 };

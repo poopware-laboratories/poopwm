@@ -68,6 +68,7 @@ platform_dep = declare_dependency(
 		'platform/crash_report.c',
 		'platform/decorations.c',
 		'platform/drag.c',
+		'platform/gamma.c',
 		'platform/idle.c',
 		'platform/input.c',
 		'platform/keyboard.c',
