@@ -1,11 +1,14 @@
 #include "poopwm/platform/surfaces.h"
 
 #include <wlr/render/wlr_renderer.h>
+#include <wlr/types/wlr_alpha_modifier_v1.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_linux_dmabuf_v1.h>
+#include <wlr/types/wlr_presentation_time.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_single_pixel_buffer_v1.h>
 #include <wlr/types/wlr_subcompositor.h>
 #include <wlr/types/wlr_viewporter.h>
 
@@ -18,6 +21,7 @@ enum {
 	COMPOSITOR_VERSION = 6,
 	DMABUF_VERSION = 5,
 	FRACTIONAL_SCALE_VERSION = 1,
+	PRESENTATION_VERSION = 2,
 };
 
 static bool offer_gpu(struct wl_display *display, struct wlr_renderer *renderer,
@@ -37,7 +41,8 @@ static bool offer_gpu(struct wl_display *display, struct wlr_renderer *renderer,
 }
 
 bool poop_surfaces_offer(struct wl_display *display,
-	struct wlr_renderer *renderer, struct wlr_scene *scene) {
+	struct wlr_backend *backend, struct wlr_renderer *renderer,
+	struct wlr_scene *scene) {
 	return wlr_compositor_create(display, COMPOSITOR_VERSION, renderer) !=
 		NULL &&
 		wlr_subcompositor_create(display) != NULL &&
@@ -45,7 +50,10 @@ bool poop_surfaces_offer(struct wl_display *display,
 		offer_gpu(display, renderer, scene) &&
 		wlr_viewporter_create(display) != NULL &&
 		wlr_fractional_scale_manager_v1_create(
-			display, FRACTIONAL_SCALE_VERSION) != NULL;
+			display, FRACTIONAL_SCALE_VERSION) != NULL &&
+		wlr_single_pixel_buffer_manager_v1_create(display) != NULL &&
+		wlr_alpha_modifier_v1_create(display) != NULL &&
+		wlr_presentation_create(display, backend, PRESENTATION_VERSION) != NULL;
 }
 
 void poop_surfaces_tell_scale(struct wlr_surface *surface, double scale) {

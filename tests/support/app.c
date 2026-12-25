@@ -1,6 +1,7 @@
 #include "app.h"
 
 #include "exchange.h"
+#include "extras.h"
 #include "poop_test.h"
 #include "scaling.h"
 
@@ -255,6 +256,7 @@ static void handle_global(void *data, struct wl_registry *registry,
 	}
 	poop_exchange_bind(&app->exchange, registry, name, interface);
 	poop_scaling_bind(&app->scaling, registry, name, interface);
+	poop_extras_bind(&app->extras, registry, name, interface);
 }
 
 static void ignore_removal(
@@ -347,6 +349,7 @@ void poop_app_stop(struct poop_app *app) {
 		poop_app_close(app->windows);
 	poop_exchange_finish(&app->exchange);
 	poop_scaling_finish(&app->scaling);
+	poop_extras_finish(&app->extras);
 	if (app->cursor != NULL)
 		wl_surface_destroy(app->cursor);
 	if (app->cursor_buffer != NULL)

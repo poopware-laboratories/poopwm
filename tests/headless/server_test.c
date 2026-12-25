@@ -3,12 +3,14 @@
 #include "app.h"
 #include "client.h"
 #include "devices.h"
+#include "extras.h"
 #include "poop_test.h"
 
 #include "poopwm/core/error.h"
 #include "poopwm/core/sync.h"
 #include "poopwm/platform/launcher.h"
 
+#include <wayland-client-protocol.h>
 #include <wayland-server-core.h>
 #include <wayland-util.h>
 #include <wlr/backend.h>
@@ -708,7 +710,20 @@ POOP_TEST(server_apps, normal, a_click_moves_the_focus) {
 	stop_with_app(server, &app);
 }
 
-// The window came there after the cursor.
+static void handle_frame(
+	void *data, struct wl_callback *callback, uint32_t time) {
+	(void)callback;
+	(void)time;
+	bool *may_draw = data;
+	*may_draw = true;
+}
+
+static const struct wl_callback_listener frame_listener = {
+	.done = handle_frame,
+};
+
+// The window came there after the cursor. The app also learns that it may draw
+// again.
 POOP_TEST(server_apps, edge, each_frame_looks_below_the_cursor) {
 	struct poop_app app;
 	struct poop_app_window window;
@@ -716,8 +731,16 @@ POOP_TEST(server_apps, edge, each_frame_looks_below_the_cursor) {
 	struct wlr_output *output =
 		wlr_output_layout_output_at(last_layout, 100, 50);
 	assert_non_null(output);
+	bool may_draw = false;
+	struct wl_callback *frame = wl_surface_frame(window.surface);
+	assert_non_null(frame);
+	(void)wl_callback_add_listener(frame, &frame_listener, &may_draw);
+	poop_app_draw(&window, 196, 96);
+	assert_false(may_draw);
 	wl_signal_emit_mutable(&output->events.frame, output);
 	poop_app_sync(&app);
+	assert_true(may_draw);
+	wl_callback_destroy(frame);
 	assert_ptr_equal(app.pointed, window.surface);
 	assert_int_equal(app.x, 98);
 	assert_int_equal(app.y, 48);
@@ -734,6 +757,160 @@ POOP_TEST(server_apps, edge, windows_do_not_block_shutdown) {
 	app.is_broken = true;
 	poop_app_stop(&app);
 	poop_unplug_all();
+}
+
+POOP_TEST(server_places, normal, apps_learn_where_monitors_are) {
+	struct poop_server *server = start_with_monitors();
+	(void)add_output(800, 600);
+	const struct wlr_output *output = add_output(640, 480);
+	struct poop_app app;
+	poop_app_start(&app, last_display);
+	assert_int_equal(app.extras.monitor_count, 2);
+	struct poop_place places[2];
+	for (int i = 0; i < 2; i++)
+		poop_app_find_monitor(&app, app.extras.monitors[i], &places[i]);
+	// Their order is not certain.
+	const struct poop_place *second = &places[places[0].x == 0 ? 1 : 0];
+	assert_int_equal(second->x, 800);
+	assert_int_equal(second->y, 0);
+	assert_int_equal(second->width, 640);
+	assert_int_equal(second->height, 480);
+	assert_string_equal(second->name, output->name);
+	for (int i = 0; i < 2; i++)
+		poop_app_forget_monitor(&places[i]);
+	poop_app_stop(&app);
+	poop_server_destroy(server);
+}
+
+POOP_TEST(server_places, edge, a_scale_leaves_less_space) {
+	struct poop_server *server = start_with_monitors();
+	struct wlr_output *output = add_output(800, 600);
+	struct poop_app app;
+	poop_app_start(&app, last_display);
+	struct poop_place place;
+	poop_app_find_monitor(&app, app.extras.monitors[0], &place);
+	assert_int_equal(place.width, 800);
+	struct wlr_output_state state;
+	wlr_output_state_init(&state);
+	wlr_output_state_set_scale(&state, 2);
+	assert_true(wlr_output_commit_state(output, &state));
+	wlr_output_state_finish(&state);
+	poop_app_sync(&app);
+	assert_int_equal(place.width, 400);
+	assert_int_equal(place.height, 300);
+	poop_app_forget_monitor(&place);
+	poop_app_stop(&app);
+	poop_server_destroy(server);
+}
+
+// The app does not know yet that it is gone.
+POOP_TEST(server_places, failure, the_monitor_may_be_gone) {
+	struct poop_server *server = start_with_monitors();
+	struct wlr_output *output = add_output(800, 600);
+	struct poop_app app;
+	poop_app_start(&app, last_display);
+	wlr_output_destroy(output);
+	struct poop_place place;
+	poop_app_find_monitor(&app, app.extras.monitors[0], &place);
+	assert_false(app.is_broken);
+	assert_int_equal(place.width, 0);
+	assert_string_equal(place.name, "");
+	poop_app_forget_monitor(&place);
+	poop_app_stop(&app);
+	poop_server_destroy(server);
+}
+
+static void count_global(void *data, struct wl_registry *registry,
+	uint32_t name, const char *interface, uint32_t version) {
+	(void)registry;
+	(void)name;
+	(void)interface;
+	(void)version;
+	int *count = data;
+	(*count)++;
+}
+
+static void ignore_removal(
+	void *data, struct wl_registry *registry, uint32_t name) {
+	(void)data;
+	(void)registry;
+	(void)name;
+}
+
+static const struct wl_registry_listener counter = {
+	.global = count_global,
+	.global_remove = ignore_removal,
+};
+
+// A second list of what the compositor offers, as each library of an app has.
+static struct wl_registry *list_again(struct poop_app *app, int *count) {
+	*count = 0;
+	assert_non_null(app->extras.fixes);
+	struct wl_registry *list = wl_display_get_registry(app->display);
+	assert_non_null(list);
+	(void)wl_registry_add_listener(list, &counter, count);
+	poop_app_sync(app);
+	return list;
+}
+
+POOP_TEST(server_fixes, normal, an_app_can_end_a_list) {
+	struct poop_server *server = start_with_monitors();
+	struct poop_app app;
+	poop_app_start(&app, last_display);
+	int count = 0;
+	struct wl_registry *list = list_again(&app, &count);
+	int count_before = count;
+	assert_int_in_range(count_before, 10, 100);
+	(void)add_output(800, 600);
+	poop_app_sync(&app);
+	assert_int_equal(count, count_before + 1);
+	wl_fixes_destroy_registry(app.extras.fixes, list);
+	poop_app_sync(&app);
+	(void)add_output(640, 480);
+	poop_app_sync(&app);
+	assert_int_equal(count, count_before + 1);
+	wl_registry_destroy(list);
+	poop_app_stop(&app);
+	poop_server_destroy(server);
+}
+
+POOP_TEST(server_fixes, edge, other_lists_stay) {
+	struct poop_server *server = start_with_monitors();
+	struct poop_app app;
+	poop_app_start(&app, last_display);
+	int count = 0;
+	struct wl_registry *list = list_again(&app, &count);
+	wl_fixes_destroy_registry(app.extras.fixes, list);
+	poop_app_sync(&app);
+	(void)add_output(800, 600);
+	poop_app_sync(&app);
+	assert_false(app.is_broken);
+	assert_int_equal(app.extras.monitor_count, 1);
+	wl_registry_destroy(list);
+	poop_app_stop(&app);
+	poop_server_destroy(server);
+}
+
+POOP_TEST(server_fixes, failure, ending_it_twice_ends_only_the_app) {
+	struct poop_server *server = start_with_monitors();
+	struct poop_app app;
+	struct poop_app other;
+	poop_app_start(&app, last_display);
+	poop_app_start(&other, last_display);
+	int count = 0;
+	struct wl_registry *list = list_again(&app, &count);
+	wl_fixes_destroy_registry(app.extras.fixes, list);
+	poop_app_sync(&app);
+	assert_false(app.is_broken);
+	wl_fixes_destroy_registry(app.extras.fixes, list);
+	poop_app_sync(&app);
+	assert_true(app.is_broken);
+	poop_app_sync(&other);
+	assert_false(other.is_broken);
+	wl_registry_destroy(list);
+	poop_app_stop(&other);
+	poop_app_stop(&app);
+	poop_server_destroy(server);
 }
 
 // Without one of its parts, the server must not even start.
@@ -796,6 +973,12 @@ int main(void) {
 		POOP_CASE(server_apps, edge, each_frame_looks_below_the_cursor),
 		POOP_CASE(server_apps, edge, windows_do_not_block_shutdown),
 		POOP_CASE(server_apps, failure, every_allocation_is_checked),
+		POOP_CASE(server_places, normal, apps_learn_where_monitors_are),
+		POOP_CASE(server_places, edge, a_scale_leaves_less_space),
+		POOP_CASE(server_places, failure, the_monitor_may_be_gone),
+		POOP_CASE(server_fixes, normal, an_app_can_end_a_list),
+		POOP_CASE(server_fixes, edge, other_lists_stay),
+		POOP_CASE(server_fixes, failure, ending_it_twice_ends_only_the_app),
 	};
 	return POOP_RUN(cases);
 }

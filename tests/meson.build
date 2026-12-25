@@ -120,11 +120,15 @@ scanner = find_program(
 )
 app_headers = []
 foreach name, folder : {
+	'alpha-modifier-v1': 'staging/alpha-modifier',
 	'cursor-shape-v1': 'staging/cursor-shape',
 	'fractional-scale-v1': 'staging/fractional-scale',
+	'presentation-time': 'stable/presentation-time',
 	'primary-selection-unstable-v1': 'unstable/primary-selection',
+	'single-pixel-buffer-v1': 'staging/single-pixel-buffer',
 	'viewporter': 'stable/viewporter',
 	'xdg-decoration-unstable-v1': 'unstable/xdg-decoration',
+	'xdg-output-unstable-v1': 'unstable/xdg-output',
 	'xdg-shell': 'stable/xdg-shell',
 }
 	app_headers += custom_target(
@@ -170,6 +174,7 @@ test(
 		'support/app.c',
 		'support/devices.c',
 		'support/exchange.c',
+		'support/extras.c',
 		'support/scaling.c',
 		c_args: test_c_args,
 		include_directories: test_support_inc,
@@ -195,7 +200,7 @@ test(
 	protocol: 'tap',
 )
 
-foreach name : ['app_input', 'exchange', 'scaling', 'windows']
+foreach name : ['app_input', 'exchange', 'scaling', 'surfaces', 'windows']
 	test(
 		name,
 		executable(
@@ -204,6 +209,7 @@ foreach name : ['app_input', 'exchange', 'scaling', 'windows']
 			'support/app.c',
 			'support/devices.c',
 			'support/exchange.c',
+			'support/extras.c',
 			'support/scaling.c',
 			'support/stage.c',
 			c_args: test_c_args,

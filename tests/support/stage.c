@@ -55,8 +55,8 @@ void poop_stage_prepare(struct poop_stage *stage) {
 	stage->scene_layout =
 		wlr_scene_attach_output_layout(stage->scene, stage->layout);
 	assert_non_null(stage->scene_layout);
-	assert_true(
-		poop_surfaces_offer(stage->display, stage->renderer, stage->scene));
+	assert_true(poop_surfaces_offer(
+		stage->display, stage->backend, stage->renderer, stage->scene));
 	const struct poop_input_handler handler = {
 		.shortcut = handle_shortcut, .click = handle_click, .data = stage};
 	enum poop_error error = poop_input_create(&stage->input, stage->display,

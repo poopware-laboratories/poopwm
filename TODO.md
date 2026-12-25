@@ -168,6 +168,11 @@ and devices. All of it takes C and wlroots.
 - [x] `primary-selection-unstable-v1`: paste with the middle button
 - [x] `cursor-shape-v1`: cursors from our theme
 - [x] `fractional-scale-v1` and `viewporter`: sharp windows at any scale
+- [x] `presentation-time`: when a frame was visible, for smooth video
+- [x] `single-pixel-buffer-v1`: areas of one color
+- [x] `alpha-modifier-v1`: transparency
+- [x] `xdg-output-unstable-v1`: position and size of monitors
+- [x] `wl_fixes`: small additions to Wayland itself
 
 ### First: what a terminal needs
 
@@ -176,13 +181,11 @@ and devices. All of it takes C and wlroots.
 
 ### First: what wlroots does almost alone
 
-- [ ] `presentation-time`: when a frame was visible, for smooth video
-- [ ] `single-pixel-buffer-v1`: areas of one color
-- [ ] `alpha-modifier-v1`: transparency
 - [ ] `color-representation-v1`: how a video stores its colors
-- [ ] `xdg-output-unstable-v1`: position and size of monitors
 - [ ] `xdg-foreign-unstable-v1` and `-v2`: a dialog that belongs to another app's window
-- [ ] `wl_fixes`: small additions to Wayland itself
+- [ ] Two mistakes of wlroots with transparency, which have to be fixed there. If an app fades
+  an area of one color, that gets brighter. If a window becomes see-through and keeps its
+  size, what is behind it stays black
 
 ### Windows
 

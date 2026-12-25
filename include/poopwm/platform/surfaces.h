@@ -4,15 +4,19 @@
 #include <stdbool.h>
 
 struct wl_display;
+struct wlr_backend;
 struct wlr_renderer;
 struct wlr_scene;
 struct wlr_surface;
 
 // Lets apps draw, in shared memory or on the GPU, into what scene shows. Their
-// pictures can have any size there, so that they are sharp at every scale.
-// Lasts until the display is destroyed. False without memory.
+// pictures can have any size there, so that they are sharp at every scale. Apps
+// can also fill areas with one color without a picture, make something
+// transparent, and learn when a monitor of backend has shown it. Lasts until
+// the display is destroyed. False without memory.
 bool poop_surfaces_offer(struct wl_display *display,
-	struct wlr_renderer *renderer, struct wlr_scene *scene);
+	struct wlr_backend *backend, struct wlr_renderer *renderer,
+	struct wlr_scene *scene);
 
 // Tells an app how large to draw something before it is visible. After that,
 // scene does.
