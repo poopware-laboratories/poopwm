@@ -3,11 +3,10 @@
 A Wayland compositor in strict C11, built on the development branch of
 [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots).
 
-**Status: not usable yet.** It starts, draws an empty screen on every monitor,
-accepts Wayland clients, restarts after a crash and shuts down cleanly. It does
-not show windows or handle input. The first release, 0.1.0, will be the first
-that you can log in to and use. See
-[versions](docs/decisions/0008-semantic-versioning.md).
+**Status: not usable yet.** It starts, draws an empty screen on every monitor, moves
+a cursor, knows a few shortcuts, restarts after a crash and shuts down cleanly. It
+does not show windows. The first release, 0.1.0, will be the first that you can log
+in to and use. See [versions](docs/decisions/0008-semantic-versioning.md).
 
 ## Try it
 
@@ -25,14 +24,31 @@ WLR_BACKENDS=headless build/debug/src/poopwm-session --compositor build/debug/sr
 ```
 
 It prints the socket name for clients and runs until Ctrl+C. Without
-`WLR_BACKENDS` it connects to your current Wayland or X11 session. It refuses to
-start on a bare TTY, because without input handling you could not get out.
+`WLR_BACKENDS` it connects to your current Wayland or X11 session and opens in a
+window. It refuses to start on a bare TTY, because it can't switch to another one yet.
+
+## Shortcuts
+
+There is no config file yet, so these are fixed. All of them work on a 60 % keyboard.
+
+| Keys | Do |
+|---|---|
+| Super+Return | Start a terminal, `poopterm`. Only `poopwm-session` can do that |
+| Super+Q | Close the focused window, once there are windows |
+| Super+Shift+Q | Log out |
+
+The environment decides about the rest, for example in `~/.profile`:
+
+| Variable | Sets |
+|---|---|
+| `XKB_DEFAULT_LAYOUT` | The keyboard layout, such as `br` or `us,ru`. `XKB_DEFAULT_VARIANT` and `XKB_DEFAULT_OPTIONS` add to it, see `man xkeyboard-config` |
+| `XCURSOR_THEME`, `XCURSOR_SIZE` | How the cursor looks |
 
 ## Install
 
 `make install` builds an optimized version for your CPU and adds PoopWM to the login
 screen. See [installing](docs/installing.md). Choosing it there does nothing useful yet:
-without input handling it refuses to start on a real screen.
+it refuses to start on a real screen.
 
 ## Documentation
 
