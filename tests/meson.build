@@ -96,7 +96,7 @@ foreach name : [
 	)
 endforeach
 
-foreach name : ['desk', 'floating', 'layout']
+foreach name : ['desk', 'floating', 'fullscreen', 'layout']
 	test(
 		name,
 		executable(
@@ -234,20 +234,27 @@ test(
 	protocol: 'tap',
 )
 
-foreach name : [
-	'app_input',
-	'capture',
-	'clipboard_manager',
-	'dialogs',
-	'exchange',
-	'gamma',
-	'idle',
-	'power',
-	'scaling',
-	'surfaces',
-	'virtual_input',
-	'windows',
-]
+# With the functions that a test replaces, so that they can fail.
+foreach name, replaced : {
+	'activation': ['calloc', 'read'],
+	'app_input': ['calloc'],
+	'capture': ['calloc'],
+	'clipboard_manager': ['calloc'],
+	'dialogs': ['calloc'],
+	'exchange': ['calloc'],
+	'fullscreen_apps': [],
+	'gamma': ['calloc'],
+	'idle': ['calloc'],
+	'power': ['calloc'],
+	'scaling': ['calloc'],
+	'surfaces': ['calloc'],
+	'virtual_input': ['calloc'],
+	'windows': ['calloc'],
+}
+	link_args = []
+	foreach function : replaced
+		link_args += '-Wl,--wrap=' + function
+	endforeach
 	test(
 		name,
 		executable(
@@ -262,32 +269,12 @@ foreach name : [
 			c_args: test_c_args,
 			include_directories: test_support_inc,
 			dependencies: [platform_dep, mimalloc_dep, cmocka_dep, app_dep],
-			link_args: ['-Wl,--wrap=calloc'],
+			link_args: link_args,
 		),
 		env: test_env,
 		protocol: 'tap',
 	)
 endforeach
-
-test(
-	'activation',
-	executable(
-		'activation_test',
-		'headless/activation_test.c',
-		'support/app.c',
-		'support/devices.c',
-		'support/exchange.c',
-		'support/extras.c',
-		'support/scaling.c',
-		'support/stage.c',
-		c_args: test_c_args,
-		include_directories: test_support_inc,
-		dependencies: [platform_dep, mimalloc_dep, cmocka_dep, app_dep],
-		link_args: ['-Wl,--wrap=calloc', '-Wl,--wrap=read'],
-	),
-	env: test_env,
-	protocol: 'tap',
-)
 
 test(
 	'listen_socket',

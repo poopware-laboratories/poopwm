@@ -609,6 +609,7 @@ bool poop_windows_handle(
 	case POOP_SHORTCUT_SWITCH_FOCUS:
 		(void)poop_desk_switch_focus(desk);
 		break;
+	case POOP_SHORTCUT_TOGGLE_FULLSCREEN:
 	case POOP_SHORTCUT_NONE:
 	case POOP_SHORTCUT_TERMINAL:
 	case POOP_SHORTCUT_QUIT:

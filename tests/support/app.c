@@ -477,12 +477,15 @@ static void handle_toplevel_configure(void *data, struct xdg_toplevel *toplevel,
 	window->height = height;
 	window->is_active = false;
 	window->is_tiled = false;
+	window->is_fullscreen = false;
 	const uint32_t *state = states->data;
 	for (size_t i = 0; i < states->size / sizeof(*state); i++) {
 		if (state[i] == XDG_TOPLEVEL_STATE_ACTIVATED)
 			window->is_active = true;
 		if (state[i] == XDG_TOPLEVEL_STATE_TILED_LEFT)
 			window->is_tiled = true;
+		if (state[i] == XDG_TOPLEVEL_STATE_FULLSCREEN)
+			window->is_fullscreen = true;
 	}
 }
 
@@ -500,18 +503,23 @@ static void handle_bounds(
 	window->bounds_height = height;
 }
 
-static void ignore_capabilities(
+static void handle_window_capabilities(
 	void *data, struct xdg_toplevel *toplevel, struct wl_array *capabilities) {
-	(void)data;
 	(void)toplevel;
-	(void)capabilities;
+	struct poop_app_window *window = data;
+	const uint32_t *capability = capabilities->data;
+	window->capability_count = (int)(capabilities->size / sizeof(*capability));
+	window->can_be_fullscreen = false;
+	for (int i = 0; i < window->capability_count; i++)
+		if (capability[i] == XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN)
+			window->can_be_fullscreen = true;
 }
 
 static const struct xdg_toplevel_listener toplevel_listener = {
 	.configure = handle_toplevel_configure,
 	.close = handle_toplevel_close,
 	.configure_bounds = handle_bounds,
-	.wm_capabilities = ignore_capabilities,
+	.wm_capabilities = handle_window_capabilities,
 };
 
 static void handle_mode(
@@ -776,11 +784,25 @@ void poop_app_ask_for_title_bar(struct poop_app_window *window) {
 	poop_app_sync(window->app);
 }
 
-void poop_app_ask_for_monitor(struct poop_app_window *window) {
+void poop_app_maximize(struct poop_app_window *window) {
 	xdg_toplevel_set_maximized(window->toplevel);
 	poop_app_sync(window->app);
-	xdg_toplevel_set_fullscreen(window->toplevel, NULL);
+}
+
+void poop_app_set_fullscreen(
+	struct poop_app_window *window, bool is_fullscreen) {
+	if (is_fullscreen)
+		xdg_toplevel_set_fullscreen(window->toplevel, NULL);
+	else
+		xdg_toplevel_unset_fullscreen(window->toplevel);
 	poop_app_sync(window->app);
+}
+
+void poop_app_open_fullscreen(
+	struct poop_app *app, struct poop_app_window *window, uint32_t color) {
+	create_toplevel(app, window);
+	xdg_toplevel_set_fullscreen(window->toplevel, NULL);
+	show_first_picture(window, color, 100, 100);
 }
 
 void poop_app_hide(struct poop_app_window *window) {

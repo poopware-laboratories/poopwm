@@ -23,11 +23,11 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/util/box.h>
 
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include <string.h>
 
 static void handle_shortcut(void *data, enum poop_shortcut shortcut) {
 	struct poop_stage *stage = data;
@@ -157,13 +157,29 @@ uint32_t *poop_stage_look(
 	assert_true(wlr_buffer_begin_data_ptr_access(state.buffer,
 		WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format, &stride));
 	const uint32_t *pixels = data;
-	size_t width = (size_t)monitor->width;
-	size_t height = (size_t)monitor->height;
-	uint32_t *copy = calloc(width * height, sizeof(*copy));
+	// The monitor may show a part of an app's buffer directly, at this place.
+	// Otherwise, both are empty, and mean all of it. The rest is black.
+	const struct wlr_buffer *buffer = state.buffer;
+	struct wlr_fbox part = state.buffer_src_box;
+	if (wlr_fbox_empty(&part))
+		part = (struct wlr_fbox){0, 0, buffer->width, buffer->height};
+	struct wlr_box box = state.buffer_dst_box;
+	if (wlr_box_empty(&box))
+		box = (struct wlr_box){0, 0, (int)part.width, (int)part.height};
+	uint32_t *copy =
+		calloc((size_t)monitor->width * (size_t)monitor->height, sizeof(*copy));
 	assert_non_null(copy);
-	for (size_t y = 0; y < height; y++)
-		memcpy(copy + y * width, pixels + y * (stride / sizeof(*pixels)),
-			width * sizeof(*copy));
+	uint32_t *next = copy;
+	for (int y = 0; y < monitor->height; y++) {
+		for (int x = 0; x < monitor->width; x++, next++) {
+			if (!wlr_box_contains_point(&box, x, y))
+				continue;
+			double column = part.x + (x - box.x + 0.5) * part.width / box.width;
+			double row = part.y + (y - box.y + 0.5) * part.height / box.height;
+			*next = pixels[(size_t)row * (stride / sizeof(*pixels)) +
+				(size_t)column];
+		}
+	}
 	wlr_buffer_end_data_ptr_access(state.buffer);
 	wlr_output_state_finish(&state);
 	return copy;

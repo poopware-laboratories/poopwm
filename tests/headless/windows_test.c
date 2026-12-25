@@ -269,8 +269,8 @@ POOP_TEST(app_windows, failure, asking_for_the_monitor_changes_nothing) {
 	poop_app_open(&app, &left, RED);
 	poop_app_open(&app, &right, GREEN);
 	int configures = right.configures;
-	poop_app_ask_for_monitor(&right);
-	assert_int_equal(right.configures, configures + 2);
+	poop_app_maximize(&right);
+	assert_int_equal(right.configures, configures + 1);
 	expect_size(&right, 96, 96);
 	expect_size(&left, 96, 96);
 	log_out();
