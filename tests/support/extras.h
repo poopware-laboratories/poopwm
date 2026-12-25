@@ -1,10 +1,11 @@
 // Smaller protocols, for the apps in tests: areas of one color, transparency,
-// when a picture was visible, where monitors are, additions to Wayland, and
-// asking for the focus.
+// when a picture was visible, where monitors are, additions to Wayland, asking
+// for the focus, and dialogs that belong to another app's window.
 // NOLINTNEXTLINE(llvm-header-guard): it wants the path of the checkout
 #ifndef POOP_EXTRAS_H
 #define POOP_EXTRAS_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 struct poop_app;
@@ -17,10 +18,33 @@ struct wp_alpha_modifier_v1;
 struct wp_presentation;
 struct wp_single_pixel_buffer_manager_v1;
 struct xdg_activation_v1;
+struct zxdg_exported_v1;
+struct zxdg_exported_v2;
+struct zxdg_exporter_v1;
+struct zxdg_exporter_v2;
+struct zxdg_imported_v1;
+struct zxdg_imported_v2;
+struct zxdg_importer_v1;
+struct zxdg_importer_v2;
 struct zxdg_output_manager_v1;
 struct zxdg_output_v1;
 
 enum { POOP_TOKEN_SIZE = 64 };
+
+// Both versions of the protocol for dialogs that belong to another app's
+// window. An app shares one window and uses one of another app.
+struct poop_foreign {
+	struct zxdg_exporter_v1 *older_exporter;
+	struct zxdg_exporter_v2 *exporter;
+	struct zxdg_importer_v1 *older_importer;
+	struct zxdg_importer_v2 *importer;
+	struct zxdg_exported_v1 *older_exported;
+	struct zxdg_exported_v2 *exported;
+	struct zxdg_imported_v1 *older_imported;
+	struct zxdg_imported_v2 *imported;
+	char handle[POOP_TOKEN_SIZE]; // of the shared window
+	bool is_gone; // the window of the other app
+};
 
 struct poop_extras {
 	struct wp_single_pixel_buffer_manager_v1 *pixels;
@@ -30,6 +54,7 @@ struct poop_extras {
 	struct zxdg_output_manager_v1 *places;
 	struct wl_fixes *fixes;
 	struct xdg_activation_v1 *activation;
+	struct poop_foreign foreign;
 	struct wl_output *monitors[4]; // in the order in which they came
 	int monitor_count;
 };
@@ -80,5 +105,13 @@ void poop_app_forget_monitor(struct poop_place *place);
 void poop_app_ask_for_token(struct poop_app *app, uint32_t serial, char *token);
 
 void poop_app_ask_for_focus(struct poop_app_window *window, const char *token);
+
+// Lets other apps open dialogs over this window, through version 1 or 2 of the
+// protocol. app->extras.foreign.handle is what they need for that.
+void poop_app_share(struct poop_app_window *window, int version);
+
+// Lets a window belong to the shared one with this handle.
+void poop_app_belong_to(
+	struct poop_app_window *window, const char *handle, int version);
 
 #endif

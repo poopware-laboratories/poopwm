@@ -14,6 +14,8 @@
 #include <string.h>
 #include <viewporter-client-protocol.h>
 #include <xdg-activation-v1-client-protocol.h>
+#include <xdg-foreign-unstable-v1-client-protocol.h>
+#include <xdg-foreign-unstable-v2-client-protocol.h>
 #include <xdg-output-unstable-v1-client-protocol.h>
 
 static void handle_clock(
@@ -27,8 +29,44 @@ static const struct wp_presentation_listener presentation_listener = {
 	.clock_id = handle_clock,
 };
 
+static void bind_foreign(struct poop_foreign *foreign,
+	struct wl_registry *registry, uint32_t name, const char *interface) {
+	if (strcmp(interface, "zxdg_exporter_v1") == 0)
+		foreign->older_exporter =
+			wl_registry_bind(registry, name, &zxdg_exporter_v1_interface, 1);
+	if (strcmp(interface, "zxdg_exporter_v2") == 0)
+		foreign->exporter =
+			wl_registry_bind(registry, name, &zxdg_exporter_v2_interface, 1);
+	if (strcmp(interface, "zxdg_importer_v1") == 0)
+		foreign->older_importer =
+			wl_registry_bind(registry, name, &zxdg_importer_v1_interface, 1);
+	if (strcmp(interface, "zxdg_importer_v2") == 0)
+		foreign->importer =
+			wl_registry_bind(registry, name, &zxdg_importer_v2_interface, 1);
+}
+
+static void finish_foreign(const struct poop_foreign *foreign) {
+	if (foreign->older_imported != NULL)
+		zxdg_imported_v1_destroy(foreign->older_imported);
+	if (foreign->imported != NULL)
+		zxdg_imported_v2_destroy(foreign->imported);
+	if (foreign->older_exported != NULL)
+		zxdg_exported_v1_destroy(foreign->older_exported);
+	if (foreign->exported != NULL)
+		zxdg_exported_v2_destroy(foreign->exported);
+	if (foreign->older_importer != NULL)
+		zxdg_importer_v1_destroy(foreign->older_importer);
+	if (foreign->importer != NULL)
+		zxdg_importer_v2_destroy(foreign->importer);
+	if (foreign->older_exporter != NULL)
+		zxdg_exporter_v1_destroy(foreign->older_exporter);
+	if (foreign->exporter != NULL)
+		zxdg_exporter_v2_destroy(foreign->exporter);
+}
+
 void poop_extras_bind(struct poop_extras *extras, struct wl_registry *registry,
 	uint32_t name, const char *interface) {
+	bind_foreign(&extras->foreign, registry, name, interface);
 	if (strcmp(interface, "wp_single_pixel_buffer_manager_v1") == 0)
 		extras->pixels = wl_registry_bind(
 			registry, name, &wp_single_pixel_buffer_manager_v1_interface, 1);
@@ -56,6 +94,7 @@ void poop_extras_bind(struct poop_extras *extras, struct wl_registry *registry,
 }
 
 void poop_extras_finish(struct poop_extras *extras) {
+	finish_foreign(&extras->foreign);
 	for (int i = 0; i < extras->monitor_count; i++)
 		wl_output_release(extras->monitors[i]);
 	if (extras->activation != NULL)
@@ -244,4 +283,88 @@ void poop_app_ask_for_token(
 void poop_app_ask_for_focus(struct poop_app_window *window, const char *token) {
 	xdg_activation_v1_activate(
 		window->app->extras.activation, token, window->surface);
+}
+
+static void save_handle(struct poop_foreign *foreign, const char *handle) {
+	(void)snprintf(foreign->handle, sizeof(foreign->handle), "%s", handle);
+}
+
+static void handle_older_handle(
+	void *data, struct zxdg_exported_v1 *exported, const char *handle) {
+	(void)exported;
+	save_handle(data, handle);
+}
+
+static void handle_handle(
+	void *data, struct zxdg_exported_v2 *exported, const char *handle) {
+	(void)exported;
+	save_handle(data, handle);
+}
+
+static const struct zxdg_exported_v1_listener older_exported_listener = {
+	.handle = handle_older_handle,
+};
+
+static const struct zxdg_exported_v2_listener exported_listener = {
+	.handle = handle_handle,
+};
+
+void poop_app_share(struct poop_app_window *window, int version) {
+	struct poop_foreign *foreign = &window->app->extras.foreign;
+	if (version == 1) {
+		assert_non_null(foreign->older_exporter);
+		foreign->older_exported =
+			zxdg_exporter_v1_export(foreign->older_exporter, window->surface);
+		(void)zxdg_exported_v1_add_listener(
+			foreign->older_exported, &older_exported_listener, foreign);
+	} else {
+		assert_non_null(foreign->exporter);
+		foreign->exported = zxdg_exporter_v2_export_toplevel(
+			foreign->exporter, window->surface);
+		(void)zxdg_exported_v2_add_listener(
+			foreign->exported, &exported_listener, foreign);
+	}
+	poop_app_sync(window->app);
+	assert_int_not_equal(strlen(foreign->handle), 0);
+}
+
+static void handle_older_end(void *data, struct zxdg_imported_v1 *imported) {
+	(void)imported;
+	struct poop_foreign *foreign = data;
+	foreign->is_gone = true;
+}
+
+static void handle_end(void *data, struct zxdg_imported_v2 *imported) {
+	(void)imported;
+	struct poop_foreign *foreign = data;
+	foreign->is_gone = true;
+}
+
+static const struct zxdg_imported_v1_listener older_imported_listener = {
+	.destroyed = handle_older_end,
+};
+
+static const struct zxdg_imported_v2_listener imported_listener = {
+	.destroyed = handle_end,
+};
+
+void poop_app_belong_to(
+	struct poop_app_window *window, const char *handle, int version) {
+	struct poop_foreign *foreign = &window->app->extras.foreign;
+	if (version == 1) {
+		assert_non_null(foreign->older_importer);
+		foreign->older_imported =
+			zxdg_importer_v1_import(foreign->older_importer, handle);
+		(void)zxdg_imported_v1_add_listener(
+			foreign->older_imported, &older_imported_listener, foreign);
+		zxdg_imported_v1_set_parent_of(
+			foreign->older_imported, window->surface);
+		return;
+	}
+	assert_non_null(foreign->importer);
+	foreign->imported =
+		zxdg_importer_v2_import_toplevel(foreign->importer, handle);
+	(void)zxdg_imported_v2_add_listener(
+		foreign->imported, &imported_listener, foreign);
+	zxdg_imported_v2_set_parent_of(foreign->imported, window->surface);
 }

@@ -231,6 +231,8 @@ does any other window after Super+Shift+Space.
 - **The place** is the middle of the window they belong to, or of the monitor. They never
   leave the monitor. The desk remembers what they would like, so one that was cut gets its
   full size on a larger monitor.
+- **Dialogs of other apps** count, too: an app can share its window with another one, such
+  as the program that shows the file chooser of a sandboxed app.
 - **The size** is up to the app. We only tell it how large it can be. If the user changes
   it, the app hears that and may still draw another size. The border follows what it draws,
   but not before it has seen our last message: a picture that was on its way in the old
