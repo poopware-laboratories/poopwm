@@ -49,6 +49,7 @@ foreach name : [
 	'bus_choice',
 	'desktop_entry',
 	'error',
+	'exec_line',
 	'host',
 	'options',
 	'ready_message',

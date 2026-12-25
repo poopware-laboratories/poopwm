@@ -6,6 +6,7 @@ core_dep = declare_dependency(
 		'core/bus_choice.c',
 		'core/desktop_entry.c',
 		'core/error.c',
+		'core/exec_line.c',
 		'core/host.c',
 		'core/options.c',
 		'core/ready_message.c',
