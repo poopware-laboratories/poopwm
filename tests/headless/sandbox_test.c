@@ -186,6 +186,7 @@ static void log_out(void) {
 // They can watch or control other apps, so they have to be hidden.
 static const char *const powerful[] = {
 	"ext_data_control_manager_v1",
+	"ext_idle_notifier_v1",
 	"wp_security_context_manager_v1",
 	"zwlr_data_control_manager_v1",
 };
