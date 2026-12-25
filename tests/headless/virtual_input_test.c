@@ -12,10 +12,13 @@
 #include <wayland-util.h>
 #include <wlr/types/wlr_output.h>
 
+#include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <virtual-keyboard-unstable-v1-client-protocol.h>
 #include <wlr-virtual-pointer-unstable-v1-client-protocol.h>
 
@@ -84,16 +87,19 @@ static void unplug_keyboard(void) {
 	program.keyboard = NULL;
 }
 
-static void set_layout(void) {
+// Says that the layout has this size.
+static void set_layout_of_size(uint32_t size) {
 	FILE *file = tmpfile();
 	assert_non_null(file);
 	assert_int_equal(fwrite(layout, 1, sizeof(layout), file), sizeof(layout));
 	assert_int_equal(fflush(file), 0);
-	zwp_virtual_keyboard_v1_keymap(program.keyboard,
-		WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, fileno(file), sizeof(layout));
+	zwp_virtual_keyboard_v1_keymap(
+		program.keyboard, WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1, fileno(file), size);
 	poop_app_sync(&program.app);
 	(void)fclose(file);
 }
+
+static void set_layout(void) { set_layout_of_size(sizeof(layout)); }
 
 static void start_program(void) {
 	program = (struct program){0};
@@ -396,6 +402,21 @@ POOP_TEST(typing, failure, a_key_without_a_layout_ends_only_the_program) {
 	log_out();
 }
 
+// In a process of its own, because the kernel ends one that reads what a file
+// doesn't have.
+POOP_TEST(typing, failure, a_wrong_size_ends_only_the_program) {
+	if (fork() == 0) {
+		(void)signal(SIGBUS, SIG_DFL);
+		log_in();
+		set_layout_of_size(1024 * 1024);
+		poop_app_sync(&other);
+		_exit(program.app.is_broken && !other.is_broken ? 0 : 1);
+	}
+	int status = -1;
+	assert_int_not_equal(wait(&status), -1);
+	assert_int_equal(status, 0);
+}
+
 POOP_TEST(typing, failure, a_shortage_ends_at_most_the_program) {
 	log_in();
 	int calls = 0;
@@ -568,6 +589,7 @@ int main(void) {
 		POOP_CASE(typing, failure, the_program_may_type_for_itself_and_crash),
 		POOP_CASE(
 			typing, failure, a_key_without_a_layout_ends_only_the_program),
+		POOP_CASE(typing, failure, a_wrong_size_ends_only_the_program),
 		POOP_CASE(typing, failure, a_shortage_ends_at_most_the_program),
 		POOP_CASE(clicking, normal, the_window_below_gets_it),
 		POOP_CASE(clicking, normal, there_is_only_one_cursor),
