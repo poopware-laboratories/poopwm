@@ -22,12 +22,13 @@ bool poop_options_parse(
 // The command line of poopwm-session.
 struct poop_session_options {
 	bool version; // print the version and exit
+	bool check; // say what works on this system and exit
 	const char *compositor; // path to poopwm, or NULL for the installed one
 	int ready_timeout_s; // how long poopwm may take to start
 };
 
 // Like poop_options_parse. The path has to contain a slash: nothing is
-// searched.
+// searched. "check" may only come first, as the name of a command.
 bool poop_session_options_parse(int argc, char *const argv[],
 	struct poop_session_options *out, const char **bad);
 
