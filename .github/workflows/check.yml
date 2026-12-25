@@ -121,8 +121,17 @@ jobs:
       matrix:
         include:
           # Arch has no official image for ARM64.
-          - { libc: glibc, image: "fedora:rawhide", packages: fedora, install: dnf install -y }
-          - { libc: musl, image: "alpine:edge", packages: alpine, install: apk add --no-cache }
+          # dnf leaves a mirror that is slow, and what it only recommends stays away.
+          - libc: glibc
+            image: fedora:rawhide
+            packages: tools/fedora-packages.txt
+            install: >-
+              dnf install -y --setopt=install_weak_deps=False
+              --setopt=minrate=500k --setopt=timeout=10
+          - libc: musl
+            image: alpine:edge
+            packages: tools/alpine-packages.txt
+            install: apk add --no-cache
     runs-on: ubuntu-26.04-arm # there is no "latest" label for ARM64
     timeout-minutes: 20
     steps:
@@ -137,17 +146,34 @@ jobs:
             subprojects/wlroots
             subprojects/mimalloc
           key: subprojects-test-${{ hashFiles('subprojects/*.wrap') }}
-      - name: Run tools/dev
+      # A slow mirror once took 20 minutes for the packages. So they are installed only
+      # when the list, a pinned library or this file has changed.
+      - name: Cache the image
+        id: image
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/image.tar.zst
+          key: image-arm64-${{ matrix.libc }}-${{ hashFiles(matrix.packages, 'subprojects/*.wrap', '.github/workflows/check.yml') }}
+      - name: Install dependencies
+        if: steps.image.outputs.cache-hit != 'true'
         env:
           IMAGE: ${{ matrix.image }}
           INSTALL: ${{ matrix.install }}
-          PACKAGES: tools/${{ matrix.packages }}-packages.txt
+          PACKAGES: ${{ matrix.packages }}
         run: |
-          docker run --rm --cap-add SYS_NICE --env CI --env INSTALL --env PACKAGES --env PYTHONUNBUFFERED=1 \
-            --volume "$PWD:/src" --workdir /src "$IMAGE" sh -ec '
-              $INSTALL $(cat "$PACKAGES")
-              git config --global --add safe.directory "*"
-              tools/dev test'
+          docker run --name setup --env INSTALL --env PACKAGES --volume "$PWD:/src:ro" --workdir /src "$IMAGE" sh -ec '
+            $INSTALL $(cat "$PACKAGES")
+            git config --global --add safe.directory "*"
+            rm -rf /var/cache/*'
+          docker commit setup poopwm-ci
+          docker save poopwm-ci | zstd -T0 > ~/image.tar.zst
+      - name: Load the image
+        if: steps.image.outputs.cache-hit == 'true'
+        run: zstd -dc ~/image.tar.zst | docker load
+      - name: Run tools/dev
+        run: |
+          docker run --rm --cap-add SYS_NICE --env CI --env PYTHONUNBUFFERED=1 \
+            --volume "$PWD:/src" --workdir /src poopwm-ci tools/dev test
       - name: Keep the logs of a failure
         if: failure()
         uses: actions/upload-artifact@v7.0.2
