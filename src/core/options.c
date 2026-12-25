@@ -25,7 +25,17 @@ static bool parse_number(const char *text, long min, long max, int *number) {
 	return true;
 }
 
-static bool is_same(int fd, int other_fd) { return fd >= 0 && fd == other_fd; }
+// One descriptor cannot do two jobs: whichever ends first would close it.
+static bool has_shared_fd(const struct poop_options *options) {
+	const int fds[] = {options->socket_fd, options->ready_fd,
+		options->parent_fd, options->launch_fd};
+	enum { COUNT = sizeof(fds) / sizeof(fds[0]) };
+	for (size_t i = 0; i < COUNT; i++)
+		for (size_t j = i + 1; j < COUNT; j++)
+			if (fds[i] >= 0 && fds[i] == fds[j])
+				return true;
+	return false;
+}
 
 bool poop_options_parse(
 	int argc, char *const argv[], struct poop_options *out, const char **bad) {
@@ -49,6 +59,8 @@ bool poop_options_parse(
 			fd = &out->ready_fd;
 		else if (strcmp(argv[i], "--parent-fd") == 0)
 			fd = &out->parent_fd;
+		else if (strcmp(argv[i], "--launch-fd") == 0)
+			fd = &out->launch_fd;
 		else
 			return false;
 		if (fd == NULL)
@@ -60,12 +72,9 @@ bool poop_options_parse(
 			return false;
 		last_fd = argv[i];
 	}
-	// One descriptor cannot do two jobs: whichever ends first would close it.
-	bool same = is_same(out->socket_fd, out->ready_fd) ||
-		is_same(out->socket_fd, out->parent_fd) ||
-		is_same(out->ready_fd, out->parent_fd);
-	*bad = same ? last_fd : NULL;
-	return !same;
+	bool is_shared = has_shared_fd(out);
+	*bad = is_shared ? last_fd : NULL;
+	return !is_shared;
 }
 
 bool poop_session_options_parse(int argc, char *const argv[],
