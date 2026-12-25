@@ -1,0 +1,9 @@
+# Stops a session. It conflicts with the targets of the session and comes after them, so
+# once this has started, they have stopped, and so have the autostart apps and all else that
+# is ordered after graphical-session.target. Then this ends by itself.
+[Unit]
+Description=End of the PoopWM session
+DefaultDependencies=no
+Conflicts=poopwm-session.target graphical-session.target graphical-session-pre.target
+After=poopwm-session.target graphical-session.target graphical-session-pre.target
+StopWhenUnneeded=yes

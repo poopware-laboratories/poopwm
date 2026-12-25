@@ -16,6 +16,8 @@ import install
 EVERYTHING = {
     "usr/local/bin/poopwm": 0o755,
     "usr/local/bin/poopwm-session": 0o755,
+    "usr/local/lib/systemd/user/poopwm-session-shutdown.target": 0o644,
+    "usr/local/lib/systemd/user/poopwm-session.target": 0o644,
     "usr/local/share/poopwm/manifest": 0o644,
     "usr/local/share/xdg-desktop-portal/poopwm-portals.conf": 0o644,
     "usr/share/wayland-sessions/poopwm.desktop": 0o644,
@@ -239,11 +241,8 @@ class InstallTest(unittest.TestCase):
                     install.remove(self.dest, "/usr/local")
                 self.assertTrue(victim.exists())
                 self.assertTrue((self.dest / "usr/local/bin/poopwm").exists())
-                manifest.unlink()
-                (self.dest / ENTRY).unlink()
-                (self.dest / "usr/local/bin/poopwm").unlink()
-                (self.dest / "usr/local/bin/poopwm-session").unlink()
-                (self.dest / "usr/local/share/xdg-desktop-portal/poopwm-portals.conf").unlink()
+                for name in EVERYTHING:
+                    (self.dest / name).unlink()
 
 
 class MakefileTest(unittest.TestCase):

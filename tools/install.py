@@ -54,9 +54,11 @@ def plan(prefix, programs):
     """What to install. Programs is the directory with the finished ones."""
     top = clean_prefix(prefix)
     data = ROOT / "data"
+    units = ("poopwm-session.target", "poopwm-session-shutdown.target")
     return [
         File(programs / "poopwm", top / "bin/poopwm", 0o755),
         File(programs / "poopwm-session", top / "bin/poopwm-session", 0o755),
+        *(File(data / "systemd" / unit, top / "lib/systemd/user" / unit) for unit in units),
         File(data / "poopwm-portals.conf", top / "share/xdg-desktop-portal/poopwm-portals.conf"),
         File(data / "poopwm.desktop.in", SESSIONS / "poopwm.desktop", template=True),
     ]
