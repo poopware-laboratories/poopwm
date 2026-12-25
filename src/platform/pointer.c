@@ -2,18 +2,23 @@
 
 #include "poopwm/core/error.h"
 #include "poopwm/core/number.h"
+#include "poopwm/platform/clock.h"
+#include "poopwm/platform/input.h"
 #include "poopwm/platform/seat.h"
 
 #include <wayland-server-core.h>
 #include <wayland-server-protocol.h>
 #include <wayland-util.h>
+#include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_pointer.h>
+#include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/types/wlr_xcursor_manager.h>
 #include <wlr/util/log.h>
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -25,6 +30,10 @@ enum {
 
 struct poop_pointers {
 	struct wlr_seat *seat;
+	struct wlr_scene *scene;
+	struct poop_input_handler handler;
+	double origin_x; // of the surface that has the pointer
+	double origin_y;
 	struct wlr_xcursor_manager *theme;
 	struct wlr_cursor *cursor;
 	struct wl_listener motion;
@@ -32,6 +41,7 @@ struct poop_pointers {
 	struct wl_listener button;
 	struct wl_listener axis;
 	struct wl_listener frame;
+	struct wl_listener set_cursor;
 	struct wl_list members; // member.link
 };
 
@@ -42,12 +52,73 @@ struct member {
 	struct wl_listener destroy;
 };
 
+static void show_usual_cursor(struct poop_pointers *pointers) {
+	wlr_cursor_set_xcursor(pointers->cursor, pointers->theme, "default");
+}
+
+// Whether an app is being dragged in, so that it keeps the pointer even if the
+// cursor leaves it. Otherwise, one could not select text up to the edge.
+static bool is_held(const struct wlr_seat *seat) {
+	const struct wlr_surface *surface = seat->pointer_state.focused_surface;
+	return seat->pointer_state.button_count > 0 && surface != NULL &&
+		surface->mapped;
+}
+
+// The part of an app below the cursor, or NULL.
+static struct wlr_surface *find_surface(
+	const struct poop_pointers *pointers, double *x, double *y) {
+	const struct wlr_cursor *cursor = pointers->cursor;
+	struct wlr_scene_node *node = wlr_scene_node_at(
+		&pointers->scene->tree.node, cursor->x, cursor->y, x, y);
+	if (node == NULL || node->type != WLR_SCENE_NODE_BUFFER)
+		return NULL;
+	const struct wlr_scene_surface *surface =
+		wlr_scene_surface_try_from_buffer(wlr_scene_buffer_from_node(node));
+	return surface != NULL ? surface->surface : NULL;
+}
+
+// Tells the app below the cursor where that is.
+static void point(struct poop_pointers *pointers, uint32_t time) {
+	struct wlr_seat *seat = pointers->seat;
+	const struct wlr_cursor *cursor = pointers->cursor;
+	if (wl_list_empty(&pointers->members))
+		return;
+	if (!is_held(seat)) {
+		double x = 0;
+		double y = 0;
+		struct wlr_surface *surface = find_surface(pointers, &x, &y);
+		if (surface == NULL) {
+			show_usual_cursor(pointers);
+			wlr_seat_pointer_notify_clear_focus(seat);
+			return;
+		}
+		pointers->origin_x = cursor->x - x;
+		pointers->origin_y = cursor->y - y;
+		wlr_seat_pointer_notify_enter(seat, surface, x, y);
+	}
+	wlr_seat_pointer_notify_motion(seat, time, cursor->x - pointers->origin_x,
+		cursor->y - pointers->origin_y);
+}
+
+void poop_pointers_look_again(struct poop_pointers *pointers) {
+	const struct wlr_seat_pointer_state *state = &pointers->seat->pointer_state;
+	const struct wlr_surface *surface = state->focused_surface;
+	double x = state->sx;
+	double y = state->sy;
+	point(pointers, (uint32_t)poop_now_ms());
+	// Apps wait for the end of a frame, but not for one without anything in it.
+	if (surface != NULL && surface == state->focused_surface &&
+		(state->sx < x || state->sx > x || state->sy < y || state->sy > y))
+		wlr_seat_pointer_notify_frame(pointers->seat);
+}
+
 static void handle_motion(struct wl_listener *listener, void *data) {
 	struct poop_pointers *pointers =
 		wl_container_of(listener, pointers, motion);
 	const struct wlr_pointer_motion_event *event = data;
 	wlr_cursor_move(pointers->cursor, &event->pointer->base, event->delta_x,
 		event->delta_y);
+	point(pointers, event->time_msec);
 }
 
 // From devices that know where they are, such as that of a virtual machine.
@@ -57,14 +128,24 @@ static void handle_motion_absolute(struct wl_listener *listener, void *data) {
 	const struct wlr_pointer_motion_absolute_event *event = data;
 	wlr_cursor_warp_absolute(
 		pointers->cursor, &event->pointer->base, event->x, event->y);
+	point(pointers, event->time_msec);
 }
 
 static void handle_button(struct wl_listener *listener, void *data) {
 	struct poop_pointers *pointers =
 		wl_container_of(listener, pointers, button);
+	struct wlr_seat *seat = pointers->seat;
 	const struct wlr_pointer_button_event *event = data;
+	const struct wlr_cursor *cursor = pointers->cursor;
+	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && !is_held(seat)) {
+		pointers->handler.click(pointers->handler.data, cursor->x, cursor->y);
+		// A menu may have closed, and so given the pointer back.
+		point(pointers, event->time_msec);
+	}
 	wlr_seat_pointer_notify_button(
-		pointers->seat, event->time_msec, event->button, event->state);
+		seat, event->time_msec, event->button, event->state);
+	if (event->state == WL_POINTER_BUTTON_STATE_RELEASED)
+		point(pointers, event->time_msec); // it may have been dragged out
 }
 
 static void handle_axis(struct wl_listener *listener, void *data) {
@@ -82,6 +163,17 @@ static void handle_frame(struct wl_listener *listener, void *data) {
 	wlr_seat_pointer_notify_frame(pointers->seat);
 }
 
+static void handle_set_cursor(struct wl_listener *listener, void *data) {
+	struct poop_pointers *pointers =
+		wl_container_of(listener, pointers, set_cursor);
+	const struct wlr_seat_pointer_request_set_cursor_event *event = data;
+	// Any app can ask, but only one has the cursor.
+	if (event->seat_client != pointers->seat->pointer_state.focused_client)
+		return;
+	wlr_cursor_set_surface(
+		pointers->cursor, event->surface, event->hotspot_x, event->hotspot_y);
+}
+
 static void forget(struct member *member) {
 	wl_list_remove(&member->destroy.link);
 	wl_list_remove(&member->link);
@@ -97,6 +189,7 @@ static void handle_destroy(struct wl_listener *listener, void *data) {
 	wlr_seat_pointer_notify_frame(pointers->seat);
 	if (!wl_list_empty(&pointers->members))
 		return;
+	wlr_seat_pointer_notify_clear_focus(pointers->seat);
 	wlr_cursor_unset_image(pointers->cursor);
 	poop_seat_offer(pointers->seat, WL_SEAT_CAPABILITY_POINTER, false);
 }
@@ -112,9 +205,13 @@ void poop_pointers_add(
 	wlr_cursor_attach_input_device(pointers->cursor, &pointer->base);
 	member->destroy.notify = handle_destroy;
 	wl_signal_add(&pointer->base.events.destroy, &member->destroy);
+	bool is_first = wl_list_empty(&pointers->members);
 	wl_list_insert(&pointers->members, &member->link);
-	wlr_cursor_set_xcursor(pointers->cursor, pointers->theme, "default");
 	poop_seat_offer(pointers->seat, WL_SEAT_CAPABILITY_POINTER, true);
+	if (is_first) {
+		show_usual_cursor(pointers);
+		poop_pointers_look_again(pointers);
+	}
 }
 
 static struct wlr_xcursor_manager *load_theme(void) {
@@ -127,12 +224,15 @@ static struct wlr_xcursor_manager *load_theme(void) {
 }
 
 enum poop_error poop_pointers_create(struct poop_pointers **out,
-	struct wlr_seat *seat, struct wlr_output_layout *layout) {
+	struct wlr_seat *seat, struct wlr_output_layout *layout,
+	struct wlr_scene *scene, const struct poop_input_handler *handler) {
 	*out = NULL;
 	struct poop_pointers *pointers = calloc(1, sizeof(*pointers));
 	if (pointers == NULL)
 		return POOP_ERR_MEMORY;
 	pointers->seat = seat;
+	pointers->scene = scene;
+	pointers->handler = *handler;
 	wl_list_init(&pointers->members);
 	pointers->theme = load_theme();
 	if (pointers->theme != NULL)
@@ -153,6 +253,8 @@ enum poop_error poop_pointers_create(struct poop_pointers **out,
 	wl_signal_add(&cursor->events.axis, &pointers->axis);
 	pointers->frame.notify = handle_frame;
 	wl_signal_add(&cursor->events.frame, &pointers->frame);
+	pointers->set_cursor.notify = handle_set_cursor;
+	wl_signal_add(&seat->events.request_set_cursor, &pointers->set_cursor);
 	*out = pointers;
 	return POOP_OK;
 }
@@ -170,6 +272,7 @@ void poop_pointers_destroy(struct poop_pointers *pointers) {
 		wl_list_remove(&pointers->button.link);
 		wl_list_remove(&pointers->axis.link);
 		wl_list_remove(&pointers->frame.link);
+		wl_list_remove(&pointers->set_cursor.link);
 		wlr_cursor_destroy(pointers->cursor);
 	}
 	if (pointers->theme != NULL)

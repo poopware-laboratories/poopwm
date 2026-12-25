@@ -49,6 +49,7 @@ platform_dep = declare_dependency(
 		'platform/launcher.c',
 		'platform/listen_socket.c',
 		'platform/pointer.c',
+		'platform/popup.c',
 		'platform/priority.c',
 		'platform/probe.c',
 		'platform/program_path.c',

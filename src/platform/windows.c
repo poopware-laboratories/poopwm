@@ -1,33 +1,511 @@
 #include "poopwm/platform/windows.h"
 
+#include "poopwm/core/desk.h"
 #include "poopwm/core/error.h"
+#include "poopwm/core/frame.h"
+#include "poopwm/core/layout.h"
 #include "poopwm/core/shortcut.h"
+#include "poopwm/platform/input.h"
+#include "poopwm/platform/popup.h"
+
+#include <wayland-server-core.h>
+#include <wayland-util.h>
+#include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/util/box.h>
+#include <wlr/util/edges.h>
+#include <wlr/util/log.h>
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+
+enum {
+	SHELL_VERSION = 6,
+	BORDER = 2,
+	PUSH = 50, // how far one press of a key moves a border
+	SIDES = 4,
+};
+
+// Red, green, blue and opacity. How bright the border of the focus is differs
+// from the other one, from a white and from a black window, by at least 3 to 1.
+// So nobody has to tell colors apart.
+static const float bright[4] = {0.19F, 0.57F, 1, 1};
+static const float dim[4] = {0.23F, 0.25F, 0.30F, 1};
+static const float empty[4] = {0.08F, 0.08F, 0.10F, 1};
+
+struct poop_windows {
+	struct wlr_output_layout *layout;
+	struct poop_input *input;
+	struct wlr_scene *scene;
+	struct wlr_scene_tree *tiles;
+	struct wlr_scene_tree *popups; // above all tiles
+	struct poop_desk *desk;
+	uint64_t last_id; // of a window or a monitor
+	struct wl_list windows; // window.link
+	struct wl_list monitors; // monitor.link
+	struct window *focused; // or NULL
+	struct wlr_xdg_shell *shell; // NULL before the listeners exist
+	struct wl_listener layout_change;
+	struct wl_listener new_toplevel;
+};
+
+struct monitor {
+	struct wl_list link;
+	poop_monitor id;
+	struct wlr_output *output;
+};
+
+struct window {
+	struct wl_list link;
+	struct poop_windows *windows;
+	poop_window id;
+	struct wlr_xdg_toplevel *toplevel;
+	struct wlr_scene_tree *tree; // everything but the popups
+	struct wlr_scene_rect *sides[SIDES];
+	struct wlr_scene_rect *background; // where the app draws nothing
+	struct wlr_scene_tree *content;
+	struct wlr_scene_tree *popups;
+	int width; // of the content
+	int height;
+	struct wl_listener map;
+	struct wl_listener unmap;
+	struct wl_listener commit;
+	struct wl_listener request_maximize;
+	struct wl_listener request_fullscreen;
+	struct wl_listener new_popup;
+	struct wl_listener destroy;
+};
+
+static struct window *find_window(
+	const struct poop_windows *windows, poop_window id) {
+	struct window *window = NULL;
+	wl_list_for_each(
+		window, &windows->windows, link) if (window->id == id) return window;
+	return NULL;
+}
+
+// Hides what an app draws outside of its place, such as a shadow, or because it
+// can't get that small.
+static void clip(struct window *window) {
+	const struct wlr_box *geometry = &window->toplevel->base->geometry;
+	const struct wlr_box box = {
+		geometry->x, geometry->y, window->width, window->height};
+	wlr_scene_subsurface_tree_set_clip(&window->content->node, &box);
+}
+
+static void set_size(struct window *window, int width, int height) {
+	const struct wlr_xdg_toplevel_configure *scheduled =
+		&window->toplevel->scheduled;
+	if (scheduled->width != width || scheduled->height != height)
+		wlr_xdg_toplevel_set_size(window->toplevel, width, height);
+}
+
+static void draw(struct window *window, struct poop_rect place) {
+	struct poop_frame frame = poop_frame_divide(place, BORDER);
+	const struct poop_rect *inside = &frame.inside;
+	for (int i = 0; i < SIDES; i++) {
+		const struct poop_rect *side = &frame.sides[i];
+		struct wlr_scene_rect *rect = window->sides[i];
+		wlr_scene_node_set_position(&rect->node, side->x, side->y);
+		wlr_scene_rect_set_size(rect, side->width, side->height);
+		wlr_scene_rect_set_color(
+			rect, window == window->windows->focused ? bright : dim);
+	}
+	wlr_scene_node_set_position(
+		&window->background->node, inside->x, inside->y);
+	wlr_scene_rect_set_size(window->background, inside->width, inside->height);
+	wlr_scene_node_set_position(&window->content->node, inside->x, inside->y);
+	wlr_scene_node_set_position(&window->popups->node, inside->x, inside->y);
+	window->width = inside->width;
+	window->height = inside->height;
+	clip(window);
+	set_size(window, inside->width, inside->height);
+}
+
+static void update_focus(struct poop_windows *windows) {
+	struct window *focused =
+		find_window(windows, poop_desk_focused(windows->desk));
+	struct window *before = windows->focused;
+	if (focused == before)
+		return;
+	windows->focused = focused;
+	if (before != NULL)
+		wlr_xdg_toplevel_set_activated(before->toplevel, false);
+	if (focused != NULL)
+		wlr_xdg_toplevel_set_activated(focused->toplevel, true);
+	poop_input_focus(windows->input,
+		focused != NULL ? focused->toplevel->base->surface : NULL);
+}
+
+// Brings the screen in line with the desk.
+static void update(struct poop_windows *windows) {
+	update_focus(windows);
+	struct window *window = NULL;
+	wl_list_for_each(window, &windows->windows, link) {
+		struct poop_rect place = {0, 0, 0, 0};
+		bool is_visible = poop_desk_find(windows->desk, window->id, &place);
+		wlr_scene_node_set_enabled(&window->tree->node, is_visible);
+		wlr_scene_node_set_enabled(&window->popups->node, is_visible);
+		if (is_visible)
+			draw(window, place);
+	}
+}
+
+static void handle_map(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct window *window = wl_container_of(listener, window, map);
+	struct poop_windows *windows = window->windows;
+	if (!poop_desk_open(windows->desk, window->id)) {
+		wl_resource_post_no_memory(window->toplevel->resource);
+		return;
+	}
+	update(windows);
+}
+
+static void handle_unmap(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct window *window = wl_container_of(listener, window, unmap);
+	struct poop_windows *windows = window->windows;
+	(void)poop_desk_close(windows->desk, window->id);
+	update(windows);
+}
+
+// The app waits for this before it draws. It learns how much space it will get,
+// so that its first picture fits.
+static void welcome(struct window *window) {
+	struct poop_frame frame =
+		poop_frame_divide(poop_desk_next_place(window->windows->desk), BORDER);
+	struct wlr_xdg_toplevel *toplevel = window->toplevel;
+	wlr_xdg_toplevel_set_size(
+		toplevel, frame.inside.width, frame.inside.height);
+	// No shadows and no round corners, please.
+	static const uint32_t all = (uint32_t)WLR_EDGE_LEFT |
+		(uint32_t)WLR_EDGE_RIGHT | (uint32_t)WLR_EDGE_TOP |
+		(uint32_t)WLR_EDGE_BOTTOM;
+	wlr_xdg_toplevel_set_tiled(toplevel, all);
+	// So that it shows no buttons that do nothing.
+	wlr_xdg_toplevel_set_wm_capabilities(toplevel, 0);
+}
+
+static void handle_commit(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct window *window = wl_container_of(listener, window, commit);
+	if (window->toplevel->base->initial_commit)
+		welcome(window);
+	else if (window->toplevel->base->surface->mapped)
+		clip(window);
+}
+
+// The protocol wants an answer, even if it is no.
+static void refuse(const struct window *window) {
+	if (window->toplevel->base->initialized)
+		wlr_xdg_surface_schedule_configure(window->toplevel->base);
+}
+
+static void handle_request_maximize(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct window *window = wl_container_of(listener, window, request_maximize);
+	refuse(window);
+}
+
+static void handle_request_fullscreen(
+	struct wl_listener *listener, void *data) {
+	(void)data;
+	struct window *window =
+		wl_container_of(listener, window, request_fullscreen);
+	refuse(window);
+}
+
+static void handle_new_popup(struct wl_listener *listener, void *data) {
+	struct window *window = wl_container_of(listener, window, new_popup);
+	poop_popup_show(data, window->popups, window->windows->layout);
+}
+
+// By now, it is unmapped.
+static void handle_destroy(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct window *window = wl_container_of(listener, window, destroy);
+	wl_list_remove(&window->map.link);
+	wl_list_remove(&window->unmap.link);
+	wl_list_remove(&window->commit.link);
+	wl_list_remove(&window->request_maximize.link);
+	wl_list_remove(&window->request_fullscreen.link);
+	wl_list_remove(&window->new_popup.link);
+	wl_list_remove(&window->destroy.link);
+	wl_list_remove(&window->link);
+	wlr_scene_node_destroy(&window->popups->node);
+	wlr_scene_node_destroy(&window->tree->node);
+	free(window);
+}
+
+// Creates what a window consists of on the screen. update() gives it a place.
+// False without memory. The caller releases what exists so far.
+static bool create_scene(struct window *window) {
+	struct poop_windows *windows = window->windows;
+	window->tree = wlr_scene_tree_create(windows->tiles);
+	window->popups = wlr_scene_tree_create(windows->popups);
+	if (window->tree == NULL || window->popups == NULL)
+		return false;
+	// For poop_windows_click().
+	window->tree->node.data = window;
+	window->popups->node.data = window;
+	for (int i = 0; i < SIDES; i++) {
+		window->sides[i] = wlr_scene_rect_create(window->tree, 0, 0, dim);
+		if (window->sides[i] == NULL)
+			return false;
+	}
+	window->background = wlr_scene_rect_create(window->tree, 0, 0, empty);
+	if (window->background == NULL)
+		return false;
+	window->content =
+		wlr_scene_xdg_surface_create(window->tree, window->toplevel->base);
+	return window->content != NULL;
+}
+
+static void handle_new_toplevel(struct wl_listener *listener, void *data) {
+	struct poop_windows *windows =
+		wl_container_of(listener, windows, new_toplevel);
+	struct wlr_xdg_toplevel *toplevel = data;
+	struct window *window = calloc(1, sizeof(*window));
+	if (window == NULL) {
+		wl_resource_post_no_memory(toplevel->resource);
+		return;
+	}
+	window->windows = windows;
+	window->toplevel = toplevel;
+	if (!create_scene(window)) {
+		if (window->popups != NULL)
+			wlr_scene_node_destroy(&window->popups->node);
+		if (window->tree != NULL)
+			wlr_scene_node_destroy(&window->tree->node);
+		free(window);
+		wl_resource_post_no_memory(toplevel->resource);
+		return;
+	}
+	window->id = ++windows->last_id;
+	struct wlr_xdg_surface *base = toplevel->base;
+	window->map.notify = handle_map;
+	wl_signal_add(&base->surface->events.map, &window->map);
+	window->unmap.notify = handle_unmap;
+	wl_signal_add(&base->surface->events.unmap, &window->unmap);
+	window->commit.notify = handle_commit;
+	wl_signal_add(&base->surface->events.commit, &window->commit);
+	window->request_maximize.notify = handle_request_maximize;
+	wl_signal_add(
+		&toplevel->events.request_maximize, &window->request_maximize);
+	window->request_fullscreen.notify = handle_request_fullscreen;
+	wl_signal_add(
+		&toplevel->events.request_fullscreen, &window->request_fullscreen);
+	window->new_popup.notify = handle_new_popup;
+	wl_signal_add(&base->events.new_popup, &window->new_popup);
+	window->destroy.notify = handle_destroy;
+	wl_signal_add(&toplevel->events.destroy, &window->destroy);
+	wl_list_insert(&windows->windows, &window->link);
+}
+
+static struct monitor *find_monitor(
+	const struct poop_windows *windows, const struct wlr_output *output) {
+	struct monitor *monitor = NULL;
+	wl_list_for_each(monitor, &windows->monitors,
+		link) if (monitor->output == output) return monitor;
+	return NULL;
+}
+
+static void forget_monitor(struct monitor *monitor) {
+	wl_list_remove(&monitor->link);
+	free(monitor);
+}
+
+// False without memory.
+static bool place_monitor(
+	struct poop_windows *windows, struct wlr_output *output) {
+	struct monitor *monitor = find_monitor(windows, output);
+	if (monitor == NULL) {
+		monitor = calloc(1, sizeof(*monitor));
+		if (monitor == NULL) {
+			wlr_log(WLR_ERROR, "Output %s: no memory for windows on it",
+				output->name);
+			return false;
+		}
+		monitor->id = ++windows->last_id;
+		monitor->output = output;
+		wl_list_insert(&windows->monitors, &monitor->link);
+	}
+	struct wlr_box box = {0, 0, 0, 0};
+	wlr_output_layout_get_box(windows->layout, output, &box);
+	const struct poop_rect place = {box.x, box.y, box.width, box.height};
+	if (!poop_desk_set_monitor(windows->desk, monitor->id, place)) {
+		wlr_log(
+			WLR_ERROR, "Output %s: no memory for windows on it", output->name);
+		return false;
+	}
+	return true;
+}
+
+// False if there was no memory for one of them. The others work.
+static bool update_monitors(struct poop_windows *windows) {
+	bool has_all = true;
+	struct wlr_output_layout_output *place = NULL;
+	wl_list_for_each(place, &windows->layout->outputs, link) has_all =
+		place_monitor(windows, place->output) && has_all;
+	struct monitor *monitor = NULL;
+	struct monitor *next = NULL;
+	wl_list_for_each_safe(monitor, next, &windows->monitors, link) {
+		if (wlr_output_layout_get(windows->layout, monitor->output) != NULL)
+			continue;
+		poop_desk_remove_monitor(windows->desk, monitor->id);
+		forget_monitor(monitor);
+	}
+	update(windows);
+	return has_all;
+}
+
+static void handle_layout_change(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct poop_windows *windows =
+		wl_container_of(listener, windows, layout_change);
+	(void)update_monitors(windows); // it has logged what is missing
+}
 
 enum poop_error poop_windows_create(struct poop_windows **out,
 	struct wl_display *display, struct wlr_scene *scene,
 	struct wlr_output_layout *layout, struct poop_input *input) {
-	(void)display;
-	(void)scene;
-	(void)layout;
-	(void)input;
 	*out = NULL;
+	struct poop_windows *windows = calloc(1, sizeof(*windows));
+	if (windows == NULL)
+		return POOP_ERR_MEMORY;
+	windows->layout = layout;
+	windows->input = input;
+	windows->scene = scene;
+	wl_list_init(&windows->windows);
+	wl_list_init(&windows->monitors);
+	windows->desk = poop_desk_create();
+	windows->tiles = wlr_scene_tree_create(&scene->tree);
+	windows->popups = wlr_scene_tree_create(&scene->tree);
+	if (windows->desk != NULL && windows->tiles != NULL &&
+		windows->popups != NULL)
+		windows->shell = wlr_xdg_shell_create(display, SHELL_VERSION);
+	if (windows->shell == NULL) {
+		poop_windows_destroy(windows);
+		return POOP_ERR_MEMORY;
+	}
+	windows->layout_change.notify = handle_layout_change;
+	wl_signal_add(&layout->events.change, &windows->layout_change);
+	windows->new_toplevel.notify = handle_new_toplevel;
+	wl_signal_add(&windows->shell->events.new_toplevel, &windows->new_toplevel);
+	if (!update_monitors(windows)) {
+		poop_windows_destroy(windows);
+		return POOP_ERR_MEMORY;
+	}
+	*out = windows;
 	return POOP_OK;
+}
+
+static void close_focused(const struct poop_windows *windows) {
+	if (windows->focused != NULL)
+		wlr_xdg_toplevel_send_close(windows->focused->toplevel);
 }
 
 bool poop_windows_handle(
 	struct poop_windows *windows, enum poop_shortcut shortcut) {
-	(void)windows;
-	(void)shortcut;
-	return false;
+	struct poop_desk *desk = windows->desk;
+	switch (shortcut) {
+	case POOP_SHORTCUT_CLOSE:
+		close_focused(windows);
+		return true;
+	case POOP_SHORTCUT_FOCUS_LEFT:
+		(void)poop_desk_focus_direction(desk, POOP_DIRECTION_LEFT);
+		break;
+	case POOP_SHORTCUT_FOCUS_DOWN:
+		(void)poop_desk_focus_direction(desk, POOP_DIRECTION_DOWN);
+		break;
+	case POOP_SHORTCUT_FOCUS_UP:
+		(void)poop_desk_focus_direction(desk, POOP_DIRECTION_UP);
+		break;
+	case POOP_SHORTCUT_FOCUS_RIGHT:
+		(void)poop_desk_focus_direction(desk, POOP_DIRECTION_RIGHT);
+		break;
+	case POOP_SHORTCUT_MOVE_LEFT:
+		(void)poop_desk_move(desk, POOP_DIRECTION_LEFT);
+		break;
+	case POOP_SHORTCUT_MOVE_DOWN:
+		(void)poop_desk_move(desk, POOP_DIRECTION_DOWN);
+		break;
+	case POOP_SHORTCUT_MOVE_UP:
+		(void)poop_desk_move(desk, POOP_DIRECTION_UP);
+		break;
+	case POOP_SHORTCUT_MOVE_RIGHT:
+		(void)poop_desk_move(desk, POOP_DIRECTION_RIGHT);
+		break;
+	case POOP_SHORTCUT_PUSH_LEFT:
+		(void)poop_desk_push(desk, POOP_DIRECTION_LEFT, PUSH);
+		break;
+	case POOP_SHORTCUT_PUSH_DOWN:
+		(void)poop_desk_push(desk, POOP_DIRECTION_DOWN, PUSH);
+		break;
+	case POOP_SHORTCUT_PUSH_UP:
+		(void)poop_desk_push(desk, POOP_DIRECTION_UP, PUSH);
+		break;
+	case POOP_SHORTCUT_PUSH_RIGHT:
+		(void)poop_desk_push(desk, POOP_DIRECTION_RIGHT, PUSH);
+		break;
+	case POOP_SHORTCUT_SPLIT_BESIDE:
+		(void)poop_desk_split(desk, POOP_SPLIT_HORIZONTAL);
+		return true;
+	case POOP_SHORTCUT_SPLIT_BELOW:
+		(void)poop_desk_split(desk, POOP_SPLIT_VERTICAL);
+		return true;
+	case POOP_SHORTCUT_NONE:
+	case POOP_SHORTCUT_TERMINAL:
+	case POOP_SHORTCUT_QUIT:
+		return false;
+	}
+	update(windows);
+	return true;
+}
+
+// The window that this part of the scene belongs to, or NULL.
+static struct window *owner_of(const struct wlr_scene_node *node) {
+	while (node != NULL && node->data == NULL)
+		node = node->parent != NULL ? &node->parent->node : NULL;
+	return node != NULL ? node->data : NULL;
 }
 
 void poop_windows_click(struct poop_windows *windows, double x, double y) {
-	(void)windows;
-	(void)x;
-	(void)y;
+	double inner_x = 0;
+	double inner_y = 0;
+	const struct window *window = owner_of(wlr_scene_node_at(
+		&windows->scene->tree.node, x, y, &inner_x, &inner_y));
+	if (window != NULL) {
+		(void)poop_desk_focus(windows->desk, window->id);
+	} else {
+		const struct monitor *monitor = find_monitor(
+			windows, wlr_output_layout_output_at(windows->layout, x, y));
+		if (monitor != NULL)
+			(void)poop_desk_focus_monitor(windows->desk, monitor->id);
+	}
+	update(windows);
 }
 
-void poop_windows_destroy(struct poop_windows *windows) { (void)windows; }
+void poop_windows_destroy(struct poop_windows *windows) {
+	if (windows == NULL)
+		return;
+	if (windows->shell != NULL) {
+		wl_list_remove(&windows->layout_change.link);
+		wl_list_remove(&windows->new_toplevel.link);
+	}
+	struct monitor *monitor = NULL;
+	struct monitor *next = NULL;
+	wl_list_for_each_safe(monitor, next, &windows->monitors, link)
+		forget_monitor(monitor);
+	if (windows->popups != NULL)
+		wlr_scene_node_destroy(&windows->popups->node);
+	if (windows->tiles != NULL)
+		wlr_scene_node_destroy(&windows->tiles->node);
+	poop_desk_destroy(windows->desk);
+	free(windows);
+}

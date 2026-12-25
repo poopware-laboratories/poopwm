@@ -6,6 +6,7 @@
 struct poop_input_handler;
 struct wlr_keyboard;
 struct wlr_seat;
+struct wlr_surface;
 
 // All keyboards together. They act as one, so Shift on one of them also counts
 // for a key on another.
@@ -21,6 +22,10 @@ enum poop_error poop_keyboards_create(struct poop_keyboards **out,
 // Uses this keyboard, too, until it is unplugged.
 void poop_keyboards_add(
 	struct poop_keyboards *keyboards, struct wlr_keyboard *keyboard);
+
+// Gives the keys to an app, or to nobody if surface is NULL.
+void poop_keyboards_focus(
+	struct poop_keyboards *keyboards, struct wlr_surface *surface);
 
 // Call this before the seat is destroyed. NULL is allowed.
 void poop_keyboards_destroy(struct poop_keyboards *keyboards);
