@@ -2,270 +2,242 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 
-// No child of a container may shrink below this share of its parent.
-static const float MIN_WEIGHT = 0.05f;
+// A resize leaves each side at least this part of the container, a twentieth.
+enum { SMALLEST_PART = 20 };
+
+// Rounds to the nearest pixel. A bit more than a half, because the sum of some
+// shares is not exact, and a border in the middle of a pixel must not jump.
+static const double ROUNDING = 0.5001;
 
 struct poop_node {
-	struct poop_node *parent;
+	struct poop_node *parent; // NULL for the root
 	struct poop_node *first; // NULL for a leaf
 	struct poop_node *last;
 	struct poop_node *prev;
 	struct poop_node *next;
-	enum poop_split split; // for a container
-	float weight;
 	poop_window window; // 0 for a container
+	uint64_t focused_at; // for a leaf: the highest had the focus last
+	enum poop_split split; // for a container
+	double share; // of the parent, never 0. Those of all its children make 1
+	struct poop_rect rect; // always up to date
 };
 
+// Only the root can be empty, or have a container as its only child.
 struct poop_layout {
-	struct poop_node *root; // NULL when empty
-	struct poop_node *focused; // a leaf, or NULL
-	enum poop_split default_split;
-	struct poop_rect arranged;
-	bool has_arranged;
+	struct poop_node root; // a container
+	struct poop_node *focused; // a leaf, or NULL when empty
+	uint64_t focus_count;
 };
 
-static struct poop_node *new_leaf(poop_window window) {
-	struct poop_node *node = calloc(1, sizeof(*node));
-	if (node == NULL)
-		return NULL;
-	node->window = window;
-	node->weight = 1.0f;
-	return node;
-}
-
-static struct poop_node *new_container(enum poop_split split) {
-	struct poop_node *node = calloc(1, sizeof(*node));
-	if (node == NULL)
-		return NULL;
-	node->split = split;
-	node->weight = 1.0f;
-	return node;
-}
-
-// Removes node from its parent, leaving the rest of the tree alone.
-static void detach(struct poop_node *node) {
-	struct poop_node *parent = node->parent;
-	if (node->prev != NULL)
-		node->prev->next = node->next;
-	else
-		parent->first = node->next;
-	if (node->next != NULL)
-		node->next->prev = node->prev;
-	else
-		parent->last = node->prev;
-	node->parent = NULL;
-	node->prev = NULL;
-	node->next = NULL;
-}
-
-static void insert_after(struct poop_node *sibling, struct poop_node *node) {
-	struct poop_node *parent = sibling->parent;
-	node->parent = parent;
-	node->prev = sibling;
-	node->next = sibling->next;
-	if (sibling->next != NULL)
-		sibling->next->prev = node;
-	else
-		parent->last = node;
-	sibling->next = node;
-}
-
-// Puts new_node where old_node was, and leaves old_node on its own.
-static void replace_child(struct poop_node *parent, struct poop_node *old_node,
-	struct poop_node *new_node) {
-	new_node->parent = parent;
-	new_node->prev = old_node->prev;
-	new_node->next = old_node->next;
-	if (old_node->prev != NULL)
-		old_node->prev->next = new_node;
-	else
-		parent->first = new_node;
-	if (old_node->next != NULL)
-		old_node->next->prev = new_node;
-	else
-		parent->last = new_node;
-	old_node->parent = NULL;
-	old_node->prev = NULL;
-	old_node->next = NULL;
-}
-
-static struct poop_node *first_leaf(struct poop_node *node) {
+static struct poop_node *first_leaf(const struct poop_node *container) {
+	struct poop_node *node = container->first;
 	while (node != NULL && node->window == 0)
 		node = node->first;
 	return node;
 }
 
-static struct poop_node *last_leaf(struct poop_node *node) {
+static struct poop_node *last_leaf(const struct poop_node *container) {
+	struct poop_node *node = container->last;
 	while (node != NULL && node->window == 0)
 		node = node->last;
 	return node;
 }
 
-static struct poop_node *next_leaf(struct poop_node *node) {
-	while (node != NULL) {
-		if (node->next != NULL)
-			return first_leaf(node->next);
+// The leaf after node inside container, or NULL.
+static struct poop_node *next_leaf(
+	const struct poop_node *container, const struct poop_node *node) {
+	while (node != container && node->next == NULL)
 		node = node->parent;
-	}
-	return NULL;
-}
-
-static struct poop_node *previous_leaf(struct poop_node *node) {
-	while (node != NULL) {
-		if (node->prev != NULL)
-			return last_leaf(node->prev);
-		node = node->parent;
-	}
-	return NULL;
-}
-
-static size_t count_leaves(const struct poop_node *node) {
-	if (node == NULL)
-		return 0;
-	if (node->window != 0)
-		return 1;
-	size_t count = 0;
-	for (const struct poop_node *child = node->first; child != NULL;
-		child = child->next)
-		count += count_leaves(child);
-	return count;
-}
-
-static struct poop_node *find_leaf(struct poop_node *node, poop_window window) {
-	if (node == NULL)
+	if (node == container)
 		return NULL;
-	if (node->window != 0)
-		return node->window == window ? node : NULL;
+	return node->next->window != 0 ? node->next : first_leaf(node->next);
+}
+
+static struct poop_node *previous_leaf(
+	const struct poop_node *container, const struct poop_node *node) {
+	while (node != container && node->prev == NULL)
+		node = node->parent;
+	if (node == container)
+		return NULL;
+	return node->prev->window != 0 ? node->prev : last_leaf(node->prev);
+}
+
+static struct poop_node *find_leaf(
+	const struct poop_layout *layout, poop_window window) {
+	struct poop_node *leaf = first_leaf(&layout->root);
+	while (leaf != NULL && leaf->window != window)
+		leaf = next_leaf(&layout->root, leaf);
+	return leaf;
+}
+
+// The leaf inside container that had the focus last, or NULL if it is empty.
+static struct poop_node *last_focused(const struct poop_node *container) {
+	struct poop_node *best = first_leaf(container);
+	for (struct poop_node *leaf = best; leaf != NULL;
+		leaf = next_leaf(container, leaf))
+		if (leaf->focused_at > best->focused_at)
+			best = leaf;
+	return best;
+}
+
+static void set_focus(struct poop_layout *layout, struct poop_node *leaf) {
+	layout->focused = leaf;
+	if (leaf != NULL)
+		leaf->focused_at = ++layout->focus_count;
+}
+
+// Makes node a child of parent, after a sibling or as the first one.
+static void insert(struct poop_node *parent, struct poop_node *sibling,
+	struct poop_node *node) {
+	node->parent = parent;
+	node->prev = sibling;
+	node->next = sibling != NULL ? sibling->next : parent->first;
+	if (node->prev != NULL)
+		node->prev->next = node;
+	else
+		parent->first = node;
+	if (node->next != NULL)
+		node->next->prev = node;
+	else
+		parent->last = node;
+}
+
+static void detach(struct poop_node *node) {
+	if (node->prev != NULL)
+		node->prev->next = node->next;
+	else
+		node->parent->first = node->next;
+	if (node->next != NULL)
+		node->next->prev = node->prev;
+	else
+		node->parent->last = node->prev;
+	node->parent = NULL;
+	node->prev = NULL;
+	node->next = NULL;
+}
+
+// Puts node where old is. old is on its own then.
+static void replace(struct poop_node *old, struct poop_node *node) {
+	node->share = old->share;
+	insert(old->parent, old, node);
+	detach(old);
+}
+
+static int length_along(enum poop_split split, const struct poop_rect *rect) {
+	return split == POOP_SPLIT_HORIZONTAL ? rect->width : rect->height;
+}
+
+// Gives node this rectangle, and all below it a part of that.
+static void place(struct poop_node *node, struct poop_rect rect) {
+	node->rect = rect;
+	int length = length_along(node->split, &rect);
+	int start = 0;
+	double shares = 0;
 	for (struct poop_node *child = node->first; child != NULL;
 		child = child->next) {
-		struct poop_node *found = find_leaf(child, window);
-		if (found != NULL)
-			return found;
+		// Rounds the borders and not the sizes, so there are no gaps.
+		shares += child->share;
+		int end =
+			child->next != NULL ? (int)(length * shares + ROUNDING) : length;
+		struct poop_rect part = rect;
+		if (node->split == POOP_SPLIT_HORIZONTAL) {
+			part.x += start;
+			part.width = end - start;
+		} else {
+			part.y += start;
+			part.height = end - start;
+		}
+		place(child, part);
+		start = end;
 	}
-	return NULL;
 }
 
-static void destroy_node(struct poop_node *node) {
-	if (node == NULL)
-		return;
-	struct poop_node *child = node->first;
-	while (child != NULL) {
-		struct poop_node *next = child->next;
-		destroy_node(child);
-		child = next;
-	}
-	free(node);
+// Lets the children fill parent again after one came or went. The others keep
+// their proportions.
+static void balance(struct poop_node *parent) {
+	double sum = 0;
+	for (const struct poop_node *child = parent->first; child != NULL;
+		child = child->next)
+		sum += child->share;
+	for (struct poop_node *child = parent->first; child != NULL;
+		child = child->next)
+		child->share /= sum;
+	place(parent, parent->rect);
 }
 
 struct poop_layout *poop_layout_create(void) {
 	struct poop_layout *layout = calloc(1, sizeof(*layout));
 	if (layout == NULL)
 		return NULL;
-	layout->default_split = POOP_SPLIT_HORIZONTAL;
+	layout->root.split = POOP_SPLIT_HORIZONTAL;
 	return layout;
+}
+
+static void destroy_children(struct poop_node *node) {
+	struct poop_node *child = node->first;
+	while (child != NULL) {
+		struct poop_node *next = child->next;
+		destroy_children(child);
+		free(child);
+		child = next;
+	}
 }
 
 void poop_layout_destroy(struct poop_layout *layout) {
 	if (layout == NULL)
 		return;
-	destroy_node(layout->root);
+	destroy_children(&layout->root);
 	free(layout);
 }
 
 bool poop_layout_add(struct poop_layout *layout, poop_window window) {
-	if (window == 0 || find_leaf(layout->root, window) != NULL)
+	if (window == 0 || find_leaf(layout, window) != NULL)
 		return false;
-	struct poop_node *leaf = new_leaf(window);
+	struct poop_node *leaf = calloc(1, sizeof(*leaf));
 	if (leaf == NULL)
 		return false;
-	if (layout->root == NULL) {
-		layout->root = leaf;
-		layout->focused = leaf;
-		layout->has_arranged = false;
-		return true;
-	}
-	struct poop_node *target = layout->focused;
-	if (target == NULL || target->window == 0) {
-		free(leaf);
-		return false;
-	}
-	if (target->parent != NULL) {
-		// The new window takes half of the focused window's space.
-		leaf->weight = target->weight / 2.0f;
-		target->weight -= leaf->weight;
-		insert_after(target, leaf);
-	} else {
-		struct poop_node *container = new_container(layout->default_split);
-		if (container == NULL) {
-			free(leaf);
-			return false;
-		}
-		container->first = target;
-		container->last = leaf;
-		target->parent = container;
-		target->prev = NULL;
-		target->next = leaf;
-		target->weight = 1.0f;
-		leaf->parent = container;
-		leaf->prev = target;
-		leaf->next = NULL;
-		layout->root = container;
-	}
-	layout->focused = leaf;
-	layout->has_arranged = false;
+	leaf->window = window;
+	struct poop_node *sibling = layout->focused;
+	struct poop_node *parent =
+		sibling != NULL ? sibling->parent : &layout->root;
+	size_t siblings = 0;
+	for (const struct poop_node *child = parent->first; child != NULL;
+		child = child->next)
+		siblings++;
+	// As much as they have on average.
+	leaf->share = siblings > 0 ? 1.0 / (double)siblings : 1.0;
+	insert(parent, sibling, leaf);
+	balance(parent);
+	set_focus(layout, leaf);
 	return true;
 }
 
 bool poop_layout_remove(struct poop_layout *layout, poop_window window) {
-	struct poop_node *leaf = find_leaf(layout->root, window);
-	if (leaf == NULL)
+	struct poop_node *node = find_leaf(layout, window);
+	if (node == NULL)
 		return false;
-	struct poop_node *next = next_leaf(leaf);
-	if (next == NULL)
-		next = previous_leaf(leaf);
-	if (layout->focused == leaf)
-		layout->focused = next;
-	struct poop_node *parent = leaf->parent;
-	if (parent == NULL) {
-		layout->root = NULL;
-		layout->focused = NULL;
-		free(leaf);
-		layout->has_arranged = false;
-		return true;
+	bool had_focus = node == layout->focused;
+	struct poop_node *parent = node->parent;
+	detach(node);
+	free(node);
+	while (parent->first == NULL && parent != &layout->root) {
+		node = parent;
+		parent = node->parent;
+		detach(node);
+		free(node);
 	}
-	detach(leaf);
-	free(leaf);
-	while (parent != NULL) {
-		struct poop_node *grand = parent->parent;
-		if (parent->first == NULL) {
-			if (grand == NULL)
-				layout->root = NULL;
-			else
-				detach(parent);
-			free(parent);
-			parent = grand;
-			continue;
-		}
-		if (parent->first == parent->last) {
-			struct poop_node *only = parent->first;
-			if (grand == NULL) {
-				layout->root = only;
-				only->parent = NULL;
-				only->prev = NULL;
-				only->next = NULL;
-			} else {
-				replace_child(grand, parent, only);
-			}
-			only->weight = parent->weight;
-			free(parent);
-			parent = grand;
-			continue;
-		}
-		break;
+	balance(parent);
+	if (had_focus)
+		set_focus(layout, last_focused(parent));
+	if (parent->first == parent->last && parent != &layout->root) {
+		node = parent->first;
+		detach(node);
+		replace(parent, node);
+		free(parent);
 	}
-	layout->has_arranged = false;
 	return true;
 }
 
@@ -274,327 +246,158 @@ poop_window poop_layout_focused(const struct poop_layout *layout) {
 }
 
 size_t poop_layout_count(const struct poop_layout *layout) {
-	return count_leaves(layout->root);
+	size_t count = 0;
+	for (const struct poop_node *leaf = first_leaf(&layout->root); leaf != NULL;
+		leaf = next_leaf(&layout->root, leaf))
+		count++;
+	return count;
 }
 
 bool poop_layout_focus(struct poop_layout *layout, poop_window window) {
-	struct poop_node *leaf = find_leaf(layout->root, window);
+	struct poop_node *leaf = find_leaf(layout, window);
 	if (leaf == NULL)
 		return false;
-	layout->focused = leaf;
+	set_focus(layout, leaf);
 	return true;
 }
 
 bool poop_layout_focus_next(struct poop_layout *layout, bool previous) {
-	if (layout->root == NULL)
+	const struct poop_node *root = &layout->root;
+	if (layout->focused == NULL)
 		return false;
-	struct poop_node *leaf =
-		previous ? previous_leaf(layout->focused) : next_leaf(layout->focused);
-	if (leaf == NULL)
-		leaf = previous ? last_leaf(layout->root) : first_leaf(layout->root);
-	if (leaf == NULL)
+	struct poop_node *leaf = NULL;
+	if (previous) {
+		leaf = previous_leaf(root, layout->focused);
+		if (leaf == NULL)
+			leaf = last_leaf(root);
+	} else {
+		leaf = next_leaf(root, layout->focused);
+		if (leaf == NULL)
+			leaf = first_leaf(root);
+	}
+	set_focus(layout, leaf);
+	return true;
+}
+
+// Whether to begins where from ends, in that direction.
+static bool touches(const struct poop_rect *from, const struct poop_rect *to,
+	enum poop_direction direction) {
+	bool same_rows =
+		from->y < to->y + to->height && to->y < from->y + from->height;
+	bool same_columns =
+		from->x < to->x + to->width && to->x < from->x + from->width;
+	switch (direction) {
+	case POOP_DIRECTION_LEFT:
+		return same_rows && to->x + to->width == from->x;
+	case POOP_DIRECTION_RIGHT:
+		return same_rows && from->x + from->width == to->x;
+	case POOP_DIRECTION_UP:
+		return same_columns && to->y + to->height == from->y;
+	case POOP_DIRECTION_DOWN:
+		return same_columns && from->y + from->height == to->y;
+	}
+	return false;
+}
+
+bool poop_layout_focus_direction(
+	struct poop_layout *layout, enum poop_direction direction) {
+	struct poop_node *best = NULL;
+	for (struct poop_node *leaf = first_leaf(&layout->root); leaf != NULL;
+		leaf = next_leaf(&layout->root, leaf))
+		if (touches(&layout->focused->rect, &leaf->rect, direction) &&
+			(best == NULL || leaf->focused_at > best->focused_at))
+			best = leaf;
+	if (best == NULL)
 		return false;
-	layout->focused = leaf;
+	set_focus(layout, best);
 	return true;
 }
 
 bool poop_layout_split(struct poop_layout *layout, enum poop_split split) {
 	if (split != POOP_SPLIT_HORIZONTAL && split != POOP_SPLIT_VERTICAL)
 		return false;
-	if (layout->focused == NULL) {
-		layout->default_split = split;
+	struct poop_node *leaf = layout->focused;
+	if (leaf == NULL) {
+		layout->root.split = split;
 		return true;
 	}
-	struct poop_node *leaf = layout->focused;
-	struct poop_node *container = new_container(split);
+	if (leaf->prev == NULL && leaf->next == NULL) {
+		leaf->parent->split = split;
+		return true;
+	}
+	struct poop_node *container = calloc(1, sizeof(*container));
 	if (container == NULL)
 		return false;
-	container->weight = leaf->weight;
-	if (leaf->parent == NULL) {
-		layout->root = container;
-		container->parent = NULL;
-	} else {
-		replace_child(leaf->parent, leaf, container);
-	}
-	container->first = leaf;
-	container->last = leaf;
-	leaf->parent = container;
-	leaf->prev = NULL;
-	leaf->next = NULL;
-	leaf->weight = 1.0f;
-	layout->has_arranged = false;
+	container->split = split;
+	container->rect = leaf->rect;
+	replace(leaf, container);
+	leaf->share = 1;
+	insert(container, NULL, leaf);
 	return true;
 }
 
-// The offset and size of child inside parent along its orientation. The last
-// child takes the remainder, so the children always fill the parent.
-static void child_place(const struct poop_node *parent,
-	const struct poop_node *child, int length, int *offset, int *size) {
-	float total = 0.0f;
-	for (const struct poop_node *each = parent->first; each != NULL;
-		each = each->next)
-		total += each->weight;
-	if (total <= 0.0f)
-		total = 1.0f;
-	int at = 0;
-	for (const struct poop_node *each = parent->first; each != NULL;
-		each = each->next) {
-		int extent = each->next == NULL
-			? length - at
-			: (int)((float)length * each->weight / total);
-		if (each == child) {
-			*offset = at;
-			*size = extent;
-			return;
-		}
-		at += extent;
+// The closest one, from node upwards, with a sibling on that side.
+static struct poop_node *find_border(
+	struct poop_node *node, enum poop_split split, bool backwards) {
+	for (; node != NULL && node->parent != NULL; node = node->parent) {
+		const struct poop_node *sibling = backwards ? node->prev : node->next;
+		if (node->parent->split == split && sibling != NULL)
+			return node;
 	}
-	*offset = 0;
-	*size = 0;
-}
-
-static void arrange_node(struct poop_node *node, struct poop_rect rect,
-	struct poop_window_rect *out, size_t capacity, size_t *index) {
-	if (node->window != 0) {
-		if (*index < capacity) {
-			out[*index].window = node->window;
-			out[*index].rect = rect;
-		}
-		(*index)++;
-		return;
-	}
-	int length =
-		node->split == POOP_SPLIT_HORIZONTAL ? rect.width : rect.height;
-	for (struct poop_node *child = node->first; child != NULL;
-		child = child->next) {
-		int offset = 0;
-		int size = 0;
-		child_place(node, child, length, &offset, &size);
-		struct poop_rect child_rect = rect;
-		if (node->split == POOP_SPLIT_HORIZONTAL) {
-			child_rect.x = rect.x + offset;
-			child_rect.width = size;
-		} else {
-			child_rect.y = rect.y + offset;
-			child_rect.height = size;
-		}
-		arrange_node(child, child_rect, out, capacity, index);
-	}
-}
-
-size_t poop_layout_arrange(struct poop_layout *layout, struct poop_rect root,
-	struct poop_window_rect *out, size_t capacity) {
-	layout->arranged = root;
-	layout->has_arranged = true;
-	size_t index = 0;
-	if (layout->root != NULL)
-		arrange_node(layout->root, root, out, capacity, &index);
-	return index;
-}
-
-// The rectangle of a node inside the last arrangement.
-static bool node_rect(const struct poop_layout *layout,
-	const struct poop_node *node, struct poop_rect *out) {
-	if (!layout->has_arranged || node == NULL)
-		return false;
-	if (node == layout->root) {
-		*out = layout->arranged;
-		return true;
-	}
-	if (node->parent == NULL)
-		return false;
-	struct poop_rect parent;
-	if (!node_rect(layout, node->parent, &parent))
-		return false;
-	int length = parent.height;
-	if (node->parent->split == POOP_SPLIT_HORIZONTAL)
-		length = parent.width;
-	int offset = 0;
-	int size = 0;
-	child_place(node->parent, node, length, &offset, &size);
-	*out = parent;
-	if (node->parent->split == POOP_SPLIT_HORIZONTAL) {
-		out->x = parent.x + offset;
-		out->width = size;
-	} else {
-		out->y = parent.y + offset;
-		out->height = size;
-	}
-	return true;
-}
-
-static int smallest(int first, int second) {
-	return first < second ? first : second;
-}
-
-static int largest(int first, int second) {
-	return first > second ? first : second;
-}
-
-static bool overlaps(
-	int first_start, int first_end, int second_start, int second_end) {
-	return first_start < second_end && second_start < first_end;
-}
-
-static int overlap_length(enum poop_direction direction,
-	const struct poop_rect *from, const struct poop_rect *to) {
-	bool sideways =
-		direction == POOP_DIRECTION_LEFT || direction == POOP_DIRECTION_RIGHT;
-	int start = 0;
-	int end = 0;
-	if (sideways) {
-		start = largest(from->y, to->y);
-		end = smallest(from->y + from->height, to->y + to->height);
-	} else {
-		start = largest(from->x, to->x);
-		end = smallest(from->x + from->width, to->x + to->width);
-	}
-	return end > start ? end - start : 0;
-}
-
-static bool is_in_direction(enum poop_direction direction,
-	const struct poop_rect *from, const struct poop_rect *to) {
-	switch (direction) {
-	case POOP_DIRECTION_LEFT:
-		return to->x + to->width <= from->x &&
-			overlaps(
-				from->y, from->y + from->height, to->y, to->y + to->height);
-	case POOP_DIRECTION_RIGHT:
-		return to->x >= from->x + from->width &&
-			overlaps(
-				from->y, from->y + from->height, to->y, to->y + to->height);
-	case POOP_DIRECTION_UP:
-		return to->y + to->height <= from->y &&
-			overlaps(from->x, from->x + from->width, to->x, to->x + to->width);
-	case POOP_DIRECTION_DOWN:
-		return to->y >= from->y + from->height &&
-			overlaps(from->x, from->x + from->width, to->x, to->x + to->width);
-	}
-	return false;
-}
-
-static int distance(enum poop_direction direction, const struct poop_rect *from,
-	const struct poop_rect *to) {
-	switch (direction) {
-	case POOP_DIRECTION_LEFT:
-		return from->x - (to->x + to->width);
-	case POOP_DIRECTION_RIGHT:
-		return to->x - (from->x + from->width);
-	case POOP_DIRECTION_UP:
-		return from->y - (to->y + to->height);
-	case POOP_DIRECTION_DOWN:
-		return to->y - (from->y + from->height);
-	}
-	return 0;
-}
-
-static void find_in_direction(const struct poop_layout *layout,
-	struct poop_node *node, const struct poop_rect *from,
-	enum poop_direction direction, struct poop_node **best, int *best_distance,
-	int *best_overlap) {
-	if (node->window != 0) {
-		if (node == layout->focused)
-			return;
-		struct poop_rect to;
-		if (!node_rect(layout, node, &to) ||
-			!is_in_direction(direction, from, &to))
-			return;
-		int away = distance(direction, from, &to);
-		int along = overlap_length(direction, from, &to);
-		if (*best == NULL || away < *best_distance ||
-			(away == *best_distance && along > *best_overlap)) {
-			*best = node;
-			*best_distance = away;
-			*best_overlap = along;
-		}
-		return;
-	}
-	for (struct poop_node *child = node->first; child != NULL;
-		child = child->next)
-		find_in_direction(
-			layout, child, from, direction, best, best_distance, best_overlap);
-}
-
-static bool is_direction(enum poop_direction direction) {
-	return direction == POOP_DIRECTION_LEFT ||
-		direction == POOP_DIRECTION_RIGHT || direction == POOP_DIRECTION_UP ||
-		direction == POOP_DIRECTION_DOWN;
-}
-
-bool poop_layout_focus_direction(
-	struct poop_layout *layout, enum poop_direction direction) {
-	if (layout->focused == NULL || !is_direction(direction))
-		return false;
-	struct poop_rect from;
-	if (!node_rect(layout, layout->focused, &from))
-		return false;
-	struct poop_node *best = NULL;
-	int best_distance = 0;
-	int best_overlap = 0;
-	find_in_direction(layout, layout->root, &from, direction, &best,
-		&best_distance, &best_overlap);
-	if (best == NULL)
-		return false;
-	layout->focused = best;
-	return true;
+	return NULL;
 }
 
 bool poop_layout_resize(
 	struct poop_layout *layout, enum poop_direction direction, int pixels) {
-	if (pixels == 0 || !is_direction(direction) || layout->focused == NULL)
-		return false;
-	enum poop_split wanted =
-		direction == POOP_DIRECTION_LEFT || direction == POOP_DIRECTION_RIGHT
-		? POOP_SPLIT_HORIZONTAL
-		: POOP_SPLIT_VERTICAL;
+	bool sideways =
+		direction == POOP_DIRECTION_LEFT || direction == POOP_DIRECTION_RIGHT;
 	bool backwards =
 		direction == POOP_DIRECTION_LEFT || direction == POOP_DIRECTION_UP;
-	struct poop_node *child = layout->focused;
-	for (struct poop_node *parent = child->parent; parent != NULL;
-		parent = parent->parent) {
-		if (parent->split != wanted) {
-			child = parent;
-			continue;
-		}
-		struct poop_node *neighbor = backwards ? child->prev : child->next;
-		if (neighbor == NULL) {
-			child = parent;
-			continue;
-		}
-		struct poop_rect parent_rect;
-		if (!node_rect(layout, parent, &parent_rect))
-			return false;
-		int length = parent_rect.height;
-		if (wanted == POOP_SPLIT_HORIZONTAL)
-			length = parent_rect.width;
-		if (length <= 0)
-			return false;
-		float total = 0.0f;
-		for (struct poop_node *each = parent->first; each != NULL;
-			each = each->next)
-			total += each->weight;
-		if (total <= 0.0f)
-			return false;
-		float delta = (float)pixels * total / (float)length;
-		if (delta > 0.0f) {
-			float room = neighbor->weight - MIN_WEIGHT;
-			if (room <= 0.0f)
-				return false;
-			if (delta > room)
-				delta = room;
-			neighbor->weight -= delta;
-			child->weight += delta;
-		} else {
-			float room = child->weight - MIN_WEIGHT;
-			if (room <= 0.0f)
-				return false;
-			delta = -delta;
-			if (delta > room)
-				delta = room;
-			child->weight -= delta;
-			neighbor->weight += delta;
-		}
-		return true;
+	enum poop_split split =
+		sideways ? POOP_SPLIT_HORIZONTAL : POOP_SPLIT_VERTICAL;
+	struct poop_node *node = find_border(layout->focused, split, backwards);
+	if (node == NULL || pixels == 0)
+		return false;
+	struct poop_node *neighbor = backwards ? node->prev : node->next;
+	struct poop_node *parent = node->parent;
+	int length = length_along(split, &parent->rect);
+	int least = length > SMALLEST_PART ? length / SMALLEST_PART : 1;
+	const struct poop_node *smaller = pixels > 0 ? neighbor : node;
+	int room = length_along(split, &smaller->rect) - least;
+	if (room <= 0)
+		return false;
+	if (pixels > room)
+		pixels = room;
+	else if (pixels < -room)
+		pixels = -room;
+	// Only the border between the two moves, from one whole pixel to another.
+	struct poop_node *first = backwards ? neighbor : node;
+	struct poop_node *second = first->next;
+	int border = second->rect.y - parent->rect.y;
+	if (sideways)
+		border = second->rect.x - parent->rect.x;
+	border += backwards ? -pixels : pixels;
+	double before = 0;
+	for (const struct poop_node *child = parent->first; child != first;
+		child = child->next)
+		before += child->share;
+	double both = first->share + second->share;
+	first->share = (double)border / length - before;
+	second->share = both - first->share;
+	place(parent, parent->rect);
+	return true;
+}
+
+size_t poop_layout_arrange(struct poop_layout *layout, struct poop_rect root,
+	struct poop_window_rect *out, size_t capacity) {
+	place(&layout->root, root);
+	size_t count = 0;
+	for (const struct poop_node *leaf = first_leaf(&layout->root); leaf != NULL;
+		leaf = next_leaf(&layout->root, leaf)) {
+		if (count < capacity)
+			out[count] = (struct poop_window_rect){
+				.window = leaf->window, .rect = leaf->rect};
+		count++;
 	}
-	return false;
+	return count;
 }
