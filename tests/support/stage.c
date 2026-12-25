@@ -5,6 +5,7 @@
 
 #include "poopwm/core/error.h"
 #include "poopwm/core/shortcut.h"
+#include "poopwm/platform/capture.h"
 #include "poopwm/platform/decorations.h"
 #include "poopwm/platform/input.h"
 #include "poopwm/platform/surfaces.h"
@@ -57,6 +58,7 @@ void poop_stage_prepare(struct poop_stage *stage) {
 	assert_non_null(stage->scene_layout);
 	assert_true(poop_surfaces_offer(
 		stage->display, stage->backend, stage->renderer, stage->scene));
+	assert_true(poop_capture_offer(stage->display));
 	const struct poop_input_handler handler = {
 		.shortcut = handle_shortcut, .click = handle_click, .data = stage};
 	enum poop_error error = poop_input_create(&stage->input, stage->display,

@@ -3,6 +3,7 @@
 #include "poopwm/core/error.h"
 #include "poopwm/core/shortcut.h"
 #include "poopwm/core/sync.h"
+#include "poopwm/platform/capture.h"
 #include "poopwm/platform/decorations.h"
 #include "poopwm/platform/input.h"
 #include "poopwm/platform/launcher.h"
@@ -359,7 +360,8 @@ static enum poop_error init(struct poop_server *server) {
 	if (!poop_surfaces_offer(server->display, server->backend, server->renderer,
 			server->scene) ||
 		!poop_decorations_offer(server->display) ||
-		!poop_sandbox_offer(server->display))
+		!poop_sandbox_offer(server->display) ||
+		!poop_capture_offer(server->display))
 		return POOP_ERR_MEMORY;
 	error = poop_windows_create(&server->windows, server->display,
 		server->scene, server->layout, server->input);
