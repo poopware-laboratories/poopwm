@@ -186,6 +186,9 @@ and devices. All of it takes C and wlroots.
   [sandboxed apps](docs/architecture.md#sandboxed-apps)
 - [x] `ext-data-control-v1` and `wlr-data-control-unstable-v1`:
   [clipboard managers](docs/architecture.md#copy-and-paste). Hidden from sandboxed apps
+- [x] `ext-idle-notify-v1`: [when nobody is there](docs/architecture.md#nobody-there).
+  Hidden from sandboxed apps
+- [x] `idle-inhibit-unstable-v1`: a video keeps the screen on
 
 ### First: what a terminal needs
 
@@ -220,7 +223,6 @@ and devices. All of it takes C and wlroots.
 
 ### Monitors
 
-- [ ] `idle-inhibit-unstable-v1`: a video keeps the screen on
 - [ ] `color-management-v1`: HDR and color profiles
 - [ ] `drm-lease-v1`: VR headsets
 
@@ -232,7 +234,6 @@ in a sandbox, such as Flatpak. Those have to ask through a portal. A new protoco
 
 - [ ] `wlr-layer-shell-unstable-v1`: bars, launchers, notifications and wallpapers
 - [ ] `ext-session-lock-v1`: lock screens
-- [ ] `ext-idle-notify-v1`: when nobody is there
 - [ ] `ext-image-copy-capture-v1` and `ext-image-capture-source-v1`: screenshots and
   screen sharing
 - [ ] `wlr-screencopy-unstable-v1` and `wlr-export-dmabuf-unstable-v1`: the same for older

@@ -180,6 +180,19 @@ lid switches are ignored so far.
 When a device is unplugged, its keys and buttons are released. wlroots forgets modifiers
 there and does not end the frame of the buttons, so we do both.
 
+### Nobody there
+
+Programs such as `swayidle` lock the screen or switch it off when nobody has used the
+computer for a while. `src/platform/idle.c` tells them, and does nothing else by itself.
+
+- **Somebody is there** if a key, a button, the pointer or the wheel of any device moves.
+  Shortcuts count, too. Touchscreens and tablets don't yet, as we ignore them.
+- **A video keeps the screen on** if its app asks for that, but only while at least a part of
+  it can be seen. A covered or hidden one doesn't count, nor does any without a monitor. We
+  look again after each frame, and when monitors change.
+- **A video that starts when nobody is there** counts as if somebody came back, so the screen
+  goes on again. The protocol wants it to stay off. wlroots does it this way.
+
 ### Copy and paste
 
 Apps hand the data to each other. We only say who may offer it and who hears of it.
