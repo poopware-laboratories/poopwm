@@ -183,9 +183,9 @@ and devices. All of it takes C and wlroots.
 
 - [ ] `color-representation-v1`: how a video stores its colors
 - [ ] `xdg-foreign-unstable-v1` and `-v2`: a dialog that belongs to another app's window
-- [ ] Two mistakes of wlroots with transparency, which have to be fixed there. If an app fades
-  an area of one color, that gets brighter. If a window becomes see-through and keeps its
-  size, what is behind it stays black
+- [x] Two mistakes of wlroots with transparency, with [patches](docs/building.md#patches) of
+  our own. If an app faded an area of one color, that got brighter. If a window became
+  see-through and kept its size, what was behind it stayed black
 
 ### Windows
 
