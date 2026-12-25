@@ -18,6 +18,8 @@ struct poop_desktop {
 struct poop_desktop poop_desktop_start(void);
 void poop_desktop_stop(const struct poop_desktop *desktop);
 
+#define POOP_NEIGHBOR "wayland-7"
+
 // A compositor that runs next to the session, or at least a socket that
 // answers. Close the result to end it.
 int poop_neighbor_start(const struct sockaddr_un *address);

@@ -8,9 +8,12 @@
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <unistd.h>
 
 struct poop_desktop poop_desktop_start(void) {
 	poop_process_stop_all();
+	struct sockaddr_un neighbor = poop_socket_address(POOP_NEIGHBOR);
+	(void)unlink(neighbor.sun_path);
 	struct poop_desktop desktop = {.bus = poop_test_bus_start("bus")};
 	setenv("DBUS_SESSION_BUS_ADDRESS", desktop.bus.address, 1);
 	desktop.systemd = poop_services_start(POOP_SYSTEMD);

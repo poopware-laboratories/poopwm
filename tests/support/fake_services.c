@@ -6,8 +6,8 @@
 //   $SERVICES_TARGET   the state of graphical-session.target, or inactive
 //   $SERVICES_LEFT     set if poopwm-session.target is active
 //   $SERVICES_NO_UNIT  set if it knows no unit
-// The job of a unit is over a moment after its start. It notes that, too,
-// unless "JobRemoved" is silent, and tells those who have subscribed. With
+// The job of a unit is over a moment after its start or stop. It notes that,
+// too, unless "JobRemoved" is silent, and tells those who have subscribed. With
 // --activate as the first argument, it asks the bus to start the service in the
 // second one instead, and ends when that has ended.
 #include "poopwm/platform/sd_bus.h"
@@ -87,7 +87,7 @@ static int send_job_removed(sd_bus *bus, const char *unit) {
 		"/org/freedesktop/systemd1/job/1", unit, "done");
 }
 
-static int start_unit(sd_bus_message *message) {
+static int run_job(sd_bus_message *message) {
 	const char *unit = NULL;
 	if (sd_bus_message_rewind(message, 1) < 0 ||
 		sd_bus_message_read(message, "s", &unit) <= 0)
@@ -160,8 +160,8 @@ static int answer(
 			"org.freedesktop.DBus.Error.AccessDenied", "refused by the test");
 	if (strcmp(method, "Subscribe") == 0)
 		has_subscriber = true;
-	if (strcmp(method, "StartUnit") == 0)
-		return start_unit(message);
+	if (strcmp(method, "StartUnit") == 0 || strcmp(method, "StopUnit") == 0)
+		return run_job(message);
 	if (strcmp(method, "ListUnitsByNames") != 0)
 		return sd_bus_reply_method_return(message, NULL);
 	return list_units(message);

@@ -5,17 +5,22 @@
 #include "services.h"
 #include "session.h"
 
+#include <poll.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
+#include <sys/un.h>
+#include <unistd.h>
 
 #define ANNOUNCED "UnsetAndSetEnvironment "
 #define TAKEN_BACK "UnsetEnvironment "
 #define STARTED "StartUnit poopwm-session.target replace\n"
 #define STOPPED \
 	"StartUnit poopwm-session-shutdown.target replace-irreversibly\n"
+#define ONLY_OURS_STOPPED "StopUnit poopwm-session.target replace\n"
 #define ALL_STOPPED "JobRemoved poopwm-session-shutdown.target\n"
 #define NONE_START "autostart apps will not start in this session"
 
@@ -78,6 +83,57 @@ POOP_TEST(services, edge, start_again_after_a_crash) {
 	poop_desktop_stop(&desktop);
 }
 
+// systemd ignores a start of what still runs, and they need a moment to notice
+// that their display is gone.
+POOP_TEST(services, edge, have_time_to_end_after_a_crash) {
+	struct poop_desktop desktop = poop_desktop_start();
+	struct poop_process session = poop_start_alone("run");
+	assert_true(poop_services_wait_for(STARTED, 1));
+	assert_int_equal(kill(running_compositor(), SIGKILL), 0);
+	assert_true(poop_services_wait_for("ready ", 2));
+	int64_t ready = poop_test_now_ms();
+	assert_true(poop_services_wait_for(STARTED, 2));
+	assert_true(poop_test_now_ms() - ready >= 1900);
+	poop_log_out(&session, "");
+	poop_desktop_stop(&desktop);
+}
+
+// One of them may be what crashes the compositor.
+POOP_TEST(services, edge, stay_away_from_safe_mode) {
+	struct poop_desktop desktop = poop_desktop_start();
+	struct poop_process session = poop_start_alone("run");
+	assert_true(poop_services_wait_for(STARTED, 1));
+	for (int crashes = 1; crashes <= 3; crashes++) {
+		assert_int_equal(kill(running_compositor(), SIGKILL), 0);
+		assert_true(poop_services_wait_for("ready ", crashes + 1));
+	}
+	assert_int_equal(poop_read_starts().safe, 1);
+	poll(NULL, 0, 2500);
+	assert_int_equal(poop_services_count(STARTED), 1);
+	poop_log_out(&session, "");
+	assert_int_equal(poop_services_count(STOPPED), 1);
+	poop_desktop_stop(&desktop);
+}
+
+// By now, systemd starts programs on the display of the other one. And stopping
+// graphical-session.target would end its services, too.
+POOP_TEST(services, edge, leave_a_later_session_alone) {
+	struct poop_desktop desktop = poop_desktop_start();
+	struct poop_process session = poop_start_alone("run");
+	assert_true(poop_services_wait_for(STARTED, 1));
+	struct sockaddr_un neighbor = poop_socket_address(POOP_NEIGHBOR);
+	int listener = poop_neighbor_start(&neighbor);
+	assert_int_equal(kill(running_compositor(), SIGKILL), 0);
+	poop_expect_message(&session, "there is another session by now");
+	poop_log_out(&session, "");
+	close(listener);
+	(void)unlink(neighbor.sun_path);
+	assert_int_equal(poop_services_count(STARTED), 1);
+	assert_int_equal(poop_services_count(STOPPED), 0);
+	assert_int_equal(poop_services_count(ONLY_OURS_STOPPED), 1);
+	poop_desktop_stop(&desktop);
+}
+
 POOP_TEST(services, edge, stop_if_the_compositor_leaves) {
 	struct poop_desktop desktop = poop_desktop_start();
 	struct poop_process session = poop_start_alone("leave");
@@ -135,6 +191,23 @@ POOP_TEST(services, failure, a_silent_systemd_is_still_told_to_stop) {
 	poop_desktop_stop(&desktop);
 }
 
+// Those from the first start may still run.
+POOP_TEST(services, failure, a_refused_restart_does_not_keep_them) {
+	struct poop_desktop desktop = poop_desktop_start();
+	struct poop_process session = poop_start_alone("run");
+	assert_true(poop_services_wait_for(STARTED, 1));
+	pid_t compositor = running_compositor();
+	poop_services_stop(&desktop.systemd);
+	setenv("SERVICES_REFUSE", "StartUnit", 1);
+	desktop.systemd = poop_services_start(POOP_SYSTEMD);
+	unsetenv("SERVICES_REFUSE");
+	assert_int_equal(kill(compositor, SIGKILL), 0);
+	poop_expect_message(&session, "refused by the test");
+	poop_log_out(&session, "");
+	assert_int_equal(poop_services_count(STOPPED), 1);
+	poop_desktop_stop(&desktop);
+}
+
 POOP_TEST(services, failure, logout_does_not_wait_forever) {
 	struct poop_desktop desktop =
 		start_desktop_with("SERVICES_SILENT", "JobRemoved");
@@ -155,11 +228,15 @@ int main(void) {
 		POOP_CASE(services, normal, start_after_the_announcement),
 		POOP_CASE(services, normal, stop_before_the_compositor),
 		POOP_CASE(services, edge, start_again_after_a_crash),
+		POOP_CASE(services, edge, have_time_to_end_after_a_crash),
+		POOP_CASE(services, edge, stay_away_from_safe_mode),
+		POOP_CASE(services, edge, leave_a_later_session_alone),
 		POOP_CASE(services, edge, stop_if_the_compositor_leaves),
 		POOP_CASE(services, edge, another_session_keeps_its_own),
 		POOP_CASE(services, edge, take_over_from_a_killed_session),
 		POOP_CASE(services, failure, missing_units_name_the_way_out),
 		POOP_CASE(services, failure, a_silent_systemd_is_still_told_to_stop),
+		POOP_CASE(services, failure, a_refused_restart_does_not_keep_them),
 		POOP_CASE(services, failure, logout_does_not_wait_forever),
 	};
 	int failed = POOP_RUN(cases);

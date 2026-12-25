@@ -51,7 +51,7 @@ POOP_TEST(announcing, edge, leaves_a_later_neighbor_what_it_needs) {
 	struct poop_desktop desktop = poop_desktop_start();
 	struct poop_process session = poop_start_alone("run");
 	assert_true(poop_services_wait_for(ANNOUNCED, 1));
-	struct sockaddr_un neighbor = poop_socket_address("wayland-7");
+	struct sockaddr_un neighbor = poop_socket_address(POOP_NEIGHBOR);
 	int listener = poop_neighbor_start(&neighbor);
 	poop_log_out(&session, "");
 	close(listener);
@@ -167,7 +167,7 @@ POOP_TEST(announcing, edge, tells_its_own_bus_despite_a_neighbor) {
 	assert_int_equal(mkdir(outer.sun_path, 0700), 0);
 	assert_int_equal(mkdir(folder.sun_path, 0700), 0);
 	const struct probe probe = add_probe("dbus-1/services");
-	struct sockaddr_un neighbor = poop_socket_address("wayland-7");
+	struct sockaddr_un neighbor = poop_socket_address(POOP_NEIGHBOR);
 	int listener = poop_neighbor_start(&neighbor);
 
 	struct poop_process session = poop_start_without_bus("run");
@@ -209,7 +209,7 @@ POOP_TEST(announcing, edge, leaves_the_outer_session_alone) {
 
 POOP_TEST(announcing, edge, leaves_a_neighbor_alone) {
 	struct poop_desktop desktop = poop_desktop_start();
-	struct sockaddr_un neighbor = poop_socket_address("wayland-7");
+	struct sockaddr_un neighbor = poop_socket_address(POOP_NEIGHBOR);
 	int listener = poop_neighbor_start(&neighbor);
 	struct poop_process session = poop_start_alone("run");
 	expect_nothing_announced(&session);
