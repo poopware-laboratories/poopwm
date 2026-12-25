@@ -57,7 +57,7 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 ### Windows
 
-- [ ] **Layout tree:** split, nest, resize and move focus, as in i3. Pure logic without
+- [x] **Layout tree:** split, nest, resize and move focus, as in i3. Pure logic without
   wlroots, so it can start now\
   C · [design](docs/decisions/0004-core-platform-split.md)
 - [x] **Monitors:** draw on each one, at its own scale\
