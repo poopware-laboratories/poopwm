@@ -44,7 +44,7 @@ struct poop_app {
 	struct zxdg_decoration_manager_v1 *decorations;
 	struct wl_proxy *older_decorations; // the same from KDE
 	struct wl_pointer *pointer; // NULL without a mouse
-	struct wl_keyboard *keyboard;
+	struct wl_keyboard *keyboard; // NULL without one
 	struct wl_surface *pointed; // has the pointer, or NULL
 	int x; // of the pointer in it
 	int y;
@@ -52,6 +52,12 @@ struct poop_app {
 	int entries; // how often it got the keyboard
 	uint32_t serial; // of the last input
 	char keys[128]; // such as "+30 -30 "
+	char typed[32]; // the text that these keys make
+	char *layout; // of the keyboard, or NULL if it has none
+	uint32_t depressed; // modifiers, as the compositor reports them
+	uint32_t latched;
+	uint32_t locked;
+	uint32_t group;
 	int repetitions; // of a held key, per second
 	char clicks[128]; // such as "+272 -272 "
 	int frames; // how often the pointer has done something

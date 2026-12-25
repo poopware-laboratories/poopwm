@@ -24,8 +24,13 @@
 #include <xdg-decoration-unstable-v1-client-protocol.h>
 #include <xdg-dialog-v1-client-protocol.h>
 #include <xdg-shell-client-protocol.h>
+#include <xkbcommon/xkbcommon.h>
 
-enum { PATIENCE = 1000, BYTES_PER_PIXEL = 4 };
+enum {
+	PATIENCE = 1000,
+	BYTES_PER_PIXEL = 4,
+	XKB_OFFSET = 8, // from the numbers of Linux to those of X11
+};
 
 static void append(char *text, size_t size, char sign, uint32_t number) {
 	size_t length = strlen(text);
@@ -99,10 +104,15 @@ static const struct wl_pointer_listener pointer_listener = {
 
 static void handle_keymap(void *data, struct wl_keyboard *keyboard,
 	uint32_t format, int32_t fd, uint32_t size) {
-	(void)data;
 	(void)keyboard;
-	(void)format;
-	(void)size;
+	struct poop_app *app = data;
+	free(app->layout);
+	app->layout = NULL;
+	if (format == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1) {
+		app->layout = malloc(size);
+		assert_non_null(app->layout);
+		assert_int_equal(pread(fd, app->layout, size, 0), size);
+	}
 	close(fd);
 }
 
@@ -123,9 +133,32 @@ static void handle_focus_lost(void *data, struct wl_keyboard *keyboard,
 	(void)keyboard;
 	(void)serial;
 	struct poop_app *app = data;
-	if (surface != NULL)
+	// If the last keyboard goes, wlroots says so once for each app.
+	if (surface != NULL && app->focused != NULL)
 		assert_ptr_equal(surface, app->focused);
 	app->focused = NULL;
+}
+
+// Adds what the key means to the text.
+static void type(struct poop_app *app, uint32_t key) {
+	if (app->layout == NULL)
+		return;
+	struct xkb_context *context =
+		xkb_context_new(XKB_CONTEXT_NO_DEFAULT_INCLUDES);
+	assert_non_null(context);
+	struct xkb_keymap *keymap = xkb_keymap_new_from_string(context, app->layout,
+		XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
+	assert_non_null(keymap);
+	struct xkb_state *state = xkb_state_new(keymap);
+	assert_non_null(state);
+	(void)xkb_state_update_mask(
+		state, app->depressed, app->latched, app->locked, 0, 0, app->group);
+	size_t length = strlen(app->typed);
+	(void)xkb_state_key_get_utf8(state, key + XKB_OFFSET, app->typed + length,
+		sizeof(app->typed) - length);
+	xkb_state_unref(state);
+	xkb_keymap_unref(keymap);
+	xkb_context_unref(context);
 }
 
 static void handle_key(void *data, struct wl_keyboard *keyboard,
@@ -134,20 +167,22 @@ static void handle_key(void *data, struct wl_keyboard *keyboard,
 	(void)time;
 	struct poop_app *app = data;
 	app->serial = serial;
-	append(app->keys, sizeof(app->keys),
-		state == WL_KEYBOARD_KEY_STATE_PRESSED ? '+' : '-', key);
+	bool is_press = state == WL_KEYBOARD_KEY_STATE_PRESSED;
+	append(app->keys, sizeof(app->keys), is_press ? '+' : '-', key);
+	if (is_press)
+		type(app, key);
 }
 
-static void ignore_modifiers(void *data, struct wl_keyboard *keyboard,
+static void handle_modifiers(void *data, struct wl_keyboard *keyboard,
 	uint32_t serial, uint32_t depressed, uint32_t latched, uint32_t locked,
 	uint32_t group) {
-	(void)data;
 	(void)keyboard;
 	(void)serial;
-	(void)depressed;
-	(void)latched;
-	(void)locked;
-	(void)group;
+	struct poop_app *app = data;
+	app->depressed = depressed;
+	app->latched = latched;
+	app->locked = locked;
+	app->group = group;
 }
 
 static void handle_repetition(
@@ -163,7 +198,7 @@ static const struct wl_keyboard_listener keyboard_listener = {
 	.enter = handle_focus,
 	.leave = handle_focus_lost,
 	.key = handle_key,
-	.modifiers = ignore_modifiers,
+	.modifiers = handle_modifiers,
 	.repeat_info = handle_repetition,
 };
 
@@ -187,6 +222,10 @@ static void handle_capabilities(
 		app->keyboard = wl_seat_get_keyboard(seat);
 		assert_non_null(app->keyboard);
 		(void)wl_keyboard_add_listener(app->keyboard, &keyboard_listener, app);
+	} else if (!has_keyboard && app->keyboard != NULL) {
+		wl_keyboard_destroy(app->keyboard);
+		app->keyboard = NULL;
+		app->focused = NULL;
 	}
 }
 
@@ -401,6 +440,7 @@ void poop_app_stop(struct poop_app *app) {
 		wl_pointer_destroy(app->pointer);
 	if (app->keyboard != NULL)
 		wl_keyboard_destroy(app->keyboard);
+	free(app->layout);
 	if (app->decorations != NULL)
 		zxdg_decoration_manager_v1_destroy(app->decorations);
 	if (app->shell != NULL)
