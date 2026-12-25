@@ -1,5 +1,6 @@
 #include "app.h"
 
+#include "exchange.h"
 #include "poop_test.h"
 
 #include <wayland-client-core.h>
@@ -108,6 +109,7 @@ static void handle_focus(void *data, struct wl_keyboard *keyboard,
 	struct poop_app *app = data;
 	app->serial = serial;
 	app->focused = surface;
+	app->entries++;
 	const uint32_t *held = keys->data;
 	for (size_t i = 0; i < keys->size / sizeof(*held); i++)
 		append(app->keys, sizeof(app->keys), '=', held[i]);
@@ -250,6 +252,7 @@ static void handle_global(void *data, struct wl_registry *registry,
 		(void)wl_proxy_add_listener(
 			app->older_decorations, (void (**)(void))&older_listener, app);
 	}
+	poop_exchange_bind(&app->exchange, registry, name, interface);
 }
 
 static void ignore_removal(
@@ -311,7 +314,7 @@ void poop_app_sync(struct poop_app *app) {
 }
 
 void poop_app_start(struct poop_app *app, struct wl_display *server) {
-	*app = (struct poop_app){.server = server};
+	*app = (struct poop_app){.server = server, .exchange.app = app};
 	int sockets[2] = {-1, -1};
 	assert_int_equal(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets), 0);
 	app->client = wl_client_create(server, sockets[0]);
@@ -340,6 +343,7 @@ void poop_app_crash(struct poop_app *app) {
 void poop_app_stop(struct poop_app *app) {
 	while (app->windows != NULL)
 		poop_app_close(app->windows);
+	poop_exchange_finish(&app->exchange);
 	if (app->cursor != NULL)
 		wl_surface_destroy(app->cursor);
 	if (app->cursor_buffer != NULL)
@@ -600,6 +604,11 @@ void poop_app_draw_with_shadow(
 
 void poop_app_draw(struct poop_app_window *window, int width, int height) {
 	poop_app_draw_with_shadow(window, width, height, 0);
+}
+
+struct wl_buffer *poop_app_paint(
+	struct poop_app *app, int width, int height, uint32_t color) {
+	return create_buffer(app->shm, width, height, color, 0);
 }
 
 void poop_app_set_cursor(struct poop_app *app, int size) {

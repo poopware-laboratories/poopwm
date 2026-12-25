@@ -4,6 +4,8 @@
 #ifndef POOP_APP_H
 #define POOP_APP_H
 
+#include "exchange.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -43,6 +45,7 @@ struct poop_app {
 	int x; // of the pointer in it
 	int y;
 	struct wl_surface *focused; // has the keyboard, or NULL
+	int entries; // how often it got the keyboard
 	uint32_t serial; // of the last input
 	char keys[128]; // such as "+30 -30 "
 	int repetitions; // of a held key, per second
@@ -51,6 +54,7 @@ struct poop_app {
 	struct wl_surface *cursor; // its picture of the cursor, or NULL
 	struct wl_buffer *cursor_buffer;
 	uint32_t older_mode; // what KDE's protocol says about title bars
+	struct poop_exchange exchange;
 	struct poop_app_window *windows; // all that are open, newest first
 };
 
@@ -87,6 +91,10 @@ void poop_app_stop(struct poop_app *app);
 
 // Until both have read all that the other one has said.
 void poop_app_sync(struct poop_app *app);
+
+// A picture of one color. The caller destroys it.
+struct wl_buffer *poop_app_paint(
+	struct poop_app *app, int width, int height, uint32_t color);
 
 // Uses a square of this size as the cursor.
 void poop_app_set_cursor(struct poop_app *app, int size);

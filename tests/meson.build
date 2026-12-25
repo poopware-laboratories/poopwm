@@ -120,6 +120,7 @@ scanner = find_program(
 )
 app_headers = []
 foreach name, folder : {
+	'primary-selection-unstable-v1': 'unstable/primary-selection',
 	'xdg-decoration-unstable-v1': 'unstable/xdg-decoration',
 	'xdg-shell': 'stable/xdg-shell',
 }
@@ -165,6 +166,7 @@ test(
 		'headless/server_test.c',
 		'support/app.c',
 		'support/devices.c',
+		'support/exchange.c',
 		c_args: test_c_args,
 		include_directories: test_support_inc,
 		dependencies: [platform_dep, mimalloc_dep, cmocka_dep, test_client_dep, app_dep],
@@ -189,7 +191,7 @@ test(
 	protocol: 'tap',
 )
 
-foreach name : ['app_input', 'windows']
+foreach name : ['app_input', 'exchange', 'windows']
 	test(
 		name,
 		executable(
@@ -197,6 +199,7 @@ foreach name : ['app_input', 'windows']
 			'headless/' + name + '_test.c',
 			'support/app.c',
 			'support/devices.c',
+			'support/exchange.c',
 			'support/stage.c',
 			c_args: test_c_args,
 			include_directories: test_support_inc,

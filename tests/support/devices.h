@@ -26,6 +26,7 @@ enum {
 	KEY_CAPSLOCK = 58,
 	KEY_LEFTMETA = 125,
 	BUTTON_LEFT = 0x110,
+	BUTTON_RIGHT = 0x111,
 };
 
 void poop_plug_keyboard(struct wlr_backend *backend, int which);
@@ -55,6 +56,8 @@ void poop_move_mouse_home(int which);
 
 void poop_press_button(int which);
 void poop_release_button(int which);
+void poop_press_right_button(int which);
+void poop_release_right_button(int which);
 
 // What the mouse did so far belongs together.
 void poop_end_frame(int which);
