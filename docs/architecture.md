@@ -55,12 +55,17 @@ seconds, and the session goes on without one.
 
 Programs that the bus or systemd start don't inherit our environment. So once `poopwm`
 is ready, the session tells both about `WAYLAND_DISPLAY` and the `XDG_` variables. At
-logout, systemd forgets them again. **A bus has no way to do that,** so one that outlives
-the session keeps them until the next session replaces them.
+logout, systemd forgets them again, each only if it still has our value. **A bus has no
+way to do that,** so one that outlives the session keeps them until the next session
+replaces them.
 
-All sessions of a user share the bus and systemd. If there is another one, we leave both
-alone, and programs they start keep opening there. Signs of one are an inherited
-display, another Wayland socket that answers, and an active `graphical-session.target`.
+The sessions of a user usually share the bus and systemd. If there is another one, we
+leave both alone, and programs they start keep opening there. Signs of one are an
+inherited display, another Wayland socket that answers, and an active
+`graphical-session.target`. Only a bus that we started ourselves always learns about us.
+
+**Known gap:** an X11 session that shows none of these signs, such as i3, goes unnoticed.
+Its apps that the bus or systemd start would then open in PoopWM.
 
 ### Priority
 
