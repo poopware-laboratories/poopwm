@@ -5,17 +5,19 @@
 #include <stddef.h>
 #include <sys/types.h>
 
+struct poop_announcement;
+
 // Starts a program as our child, with default signal handling. Of our files, it
 // gets the standard streams and the count descriptors in keep. A name without a
 // slash is searched in PATH. Returns 0 or an errno value.
 int poop_spawn_program(const char *program, char *const argv[], const int *keep,
 	size_t count, pid_t *pid);
 
-// Starts an app of the session with this environment, no input, and only the
-// standard streams. If directory is NULL or can't be used, it runs in ours.
-// Returns 0 or an errno value.
+// Starts an app of the session with these changes to our environment, no input,
+// and only the standard streams. If directory is NULL or can't be used, it runs
+// in ours. Returns 0 or an errno value.
 int poop_spawn_app(char *const argv[], const char *directory,
-	char *const environment[], pid_t *pid);
+	const struct poop_announcement *changes, pid_t *pid);
 
 // Whether an errno value means a shortage. Others will not pass.
 bool poop_spawn_may_work_later(int error);
@@ -34,6 +36,7 @@ struct poop_spawn {
 	const char *path; // to the compositor
 	int socket_fd;
 	int parent_fd; // read end of a pipe that ends with us
+	int launch_fd; // where it asks us for apps
 	bool safe;
 };
 

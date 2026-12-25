@@ -1,13 +1,20 @@
 #include "poopwm/platform/services.h"
 
+#include "poopwm/core/unit_name.h"
 #include "poopwm/platform/bus.h"
+#include "poopwm/platform/program_path.h"
+#include "poopwm/platform/spawn.h"
 #include "poopwm/platform/supervisor.h"
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/types.h>
+#include <unistd.h>
+
+enum { PATH_SIZE = 4096 };
 
 // Both are in data/systemd. The second one conflicts with the first, so its
 // start is over once everything in the first has stopped.
@@ -67,6 +74,37 @@ void poop_services_start(
 		poop_supervisor_start(&services->supervisor, host->changes);
 }
 
+static void complain(const char *program, const char *problem) {
+	(void)fprintf(
+		stderr, "poopwm-session: could not start %s: %s\n", program, problem);
+}
+
+void poop_services_launch(struct poop_services *services,
+	const struct poop_services_host *host, char *const argv[]) {
+	if (host->systemd == NULL) {
+		services->has_launched = true;
+		pid_t ignored = 0; // we wait for all our children
+		int error = poop_spawn_app(argv, NULL, host->changes, &ignored);
+		if (error != 0)
+			complain(argv[0], strerror(error));
+		return;
+	}
+	char path[PATH_SIZE];
+	if (!poop_program_find(argv[0], path, sizeof(path))) {
+		complain(argv[0], "there is no such program");
+		return;
+	}
+	char unit[POOP_UNIT_NAME_SIZE];
+	poop_unit_name(argv[0], (long)getpid(), ++services->launches, unit);
+	const struct poop_bus_app app = {
+		.unit = unit,
+		.path = path,
+		.argv = argv,
+		.changes = host->changes,
+	};
+	poop_bus_start_app(host->systemd, &app, complain);
+}
+
 void poop_services_pause(struct poop_services *services) {
 	poop_supervisor_pause(&services->supervisor);
 }
@@ -111,7 +149,7 @@ bool poop_services_are_stopping(const struct poop_services *services) {
 
 bool poop_services_end_children(struct poop_services *services,
 	const pid_t *keep, size_t count, bool by_force) {
-	return !services->has_asked_systemd &&
+	return (!services->has_asked_systemd || services->has_launched) &&
 		poop_supervisor_end_children(
 			&services->supervisor, keep, count, by_force);
 }

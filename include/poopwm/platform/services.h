@@ -19,6 +19,8 @@ struct poop_services {
 	bool may_run; // under systemd
 	bool is_stopping; // under systemd
 	bool has_explained; // that nothing starts them
+	bool has_launched; // apps as our children
+	unsigned launches; // through systemd
 	struct poop_supervisor supervisor;
 };
 
@@ -37,6 +39,11 @@ struct poop_services_host {
 void poop_services_start(
 	struct poop_services *services, const struct poop_services_host *host);
 
+// Starts an app that the user asked for. argv ends with NULL. A failure costs
+// one line.
+void poop_services_launch(struct poop_services *services,
+	const struct poop_services_host *host, char *const argv[]);
+
 // The display is gone, so nothing starts until the next call of the above.
 void poop_services_pause(struct poop_services *services);
 
@@ -54,8 +61,8 @@ void poop_services_stop(
 	struct poop_services *services, struct poop_bus *systemd, bool others);
 bool poop_services_are_stopping(const struct poop_services *services);
 
-// Without systemd: ends all our children except those in keep, as in
-// poop_supervisor_end_children(). Returns whether any is left.
+// Ends all our children except those in keep, unless systemd runs everything.
+// See poop_supervisor_end_children(). Returns whether any is left.
 bool poop_services_end_children(struct poop_services *services,
 	const pid_t *keep, size_t count, bool by_force);
 

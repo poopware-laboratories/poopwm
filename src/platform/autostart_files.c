@@ -4,6 +4,7 @@
 #include "poopwm/core/desktop_entry.h"
 #include "poopwm/core/error.h"
 #include "poopwm/core/exec_line.h"
+#include "poopwm/platform/program_path.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -90,14 +91,6 @@ static const char *variable_or(const char *name, const char *usual) {
 	return value != NULL && value[0] != '\0' ? value : usual;
 }
 
-// Where the first part of a list such as PATH ends.
-static const char *end_of_part(const char *list) {
-	const char *end = list;
-	while (*end != '\0' && *end != ':')
-		end++;
-	return end;
-}
-
 static bool search_everywhere(struct search *search) {
 	const char *own = variable_or("XDG_CONFIG_HOME", NULL);
 	const char *home = variable_or("HOME", "");
@@ -106,7 +99,7 @@ static bool search_everywhere(struct search *search) {
 		: search_in(search, home, strlen(home), "/.config");
 	const char *at = variable_or("XDG_CONFIG_DIRS", "/etc/xdg");
 	while (has_memory && *at != '\0') {
-		const char *end = end_of_part(at);
+		const char *end = poop_path_list_end(at);
 		has_memory = search_in(search, at, (size_t)(end - at), "");
 		at = *end == ':' ? end + 1 : end;
 	}
@@ -117,29 +110,6 @@ static int compare(const void *left, const void *right) {
 	const struct found *a = left;
 	const struct found *b = right;
 	return strcmp(a->file, b->file);
-}
-
-static bool is_program(const char *path) {
-	struct stat status;
-	return stat(path, &status) == 0 && S_ISREG(status.st_mode) &&
-		access(path, X_OK) == 0;
-}
-
-static bool program_exists(const char *name) {
-	if (strchr(name, '/') != NULL)
-		return is_program(name);
-	const char *at = variable_or("PATH", "/usr/local/bin:/usr/bin:/bin");
-	while (*at != '\0') {
-		const char *end = end_of_part(at);
-		char path[PATH_SIZE];
-		int written =
-			snprintf(path, sizeof(path), "%.*s/%s", (int)(end - at), at, name);
-		if (end != at && written > 0 && (size_t)written < sizeof(path) &&
-			is_program(path))
-			return true;
-		at = *end == ':' ? end + 1 : end;
-	}
-	return false;
 }
 
 static void complain(const char *file, const char *problem) {
@@ -211,8 +181,9 @@ static enum poop_error read_app(
 	enum poop_error error =
 		poop_desktop_entry_parse(text, (size_t)length, &entry);
 	if (error == POOP_OK) {
-		bool has_program =
-			entry->try_exec == NULL || program_exists(entry->try_exec);
+		char path[PATH_SIZE];
+		bool has_program = entry->try_exec == NULL ||
+			poop_program_find(entry->try_exec, path, sizeof(path));
 		enum poop_autostart decision = poop_autostart_decide(
 			entry, getenv("XDG_CURRENT_DESKTOP"), has_program);
 		if (decision == POOP_AUTOSTART_RUN)

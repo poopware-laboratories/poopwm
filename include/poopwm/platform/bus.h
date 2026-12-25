@@ -85,6 +85,19 @@ void poop_bus_run_unit(
 void poop_bus_stop_unit(
 	struct poop_bus *bus, const char *unit, poop_bus_done done, void *data);
 
+struct poop_bus_app {
+	const char *unit; // the name for its new unit
+	const char *path; // to the program
+	char *const *argv;
+	const struct poop_announcement *changes; // to its environment
+};
+
+// Asks systemd to run an app in a unit of its own, which ends with the session.
+// Calls refused with the name of the program and the problem if it doesn't.
+typedef void (*poop_bus_app_refused)(const char *program, const char *problem);
+void poop_bus_start_app(struct poop_bus *bus, const struct poop_bus_app *app,
+	poop_bus_app_refused refused);
+
 // Asks rtkit, on the system bus, for a higher priority for the main thread of
 // the process pid. It must belong to our user.
 void poop_bus_request_priority(

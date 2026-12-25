@@ -9,6 +9,7 @@
 #include "poopwm/core/shared.h"
 #include "poopwm/platform/bus.h"
 #include "poopwm/platform/clock.h"
+#include "poopwm/platform/launcher.h"
 #include "poopwm/platform/listen_socket.h"
 #include "poopwm/platform/priority.h"
 #include "poopwm/platform/probe.h"
@@ -62,6 +63,7 @@ struct session {
 	bool inside_another; // session
 	int wake_fd; // readable after a signal
 	int parent_fd; // for the compositor to notice that we are gone
+	int launch_ends[2]; // for it to ask for apps, see launcher.h
 	struct poop_session_bus bus;
 	struct poop_priority priority; // of the compositor
 	struct poop_services services;
@@ -177,6 +179,7 @@ static void start_compositor(struct session *session) {
 		.path = path,
 		.socket_fd = session->listener->fd,
 		.parent_fd = session->parent_fd,
+		.launch_fd = session->launch_ends[1],
 		.safe = session->safe,
 	};
 	struct poop_spawned spawned;
@@ -250,20 +253,53 @@ static int64_t services_deadline(const struct session *session) {
 	return have_display ? session->services_due : POOP_NEVER;
 }
 
+static struct poop_services_host describe_host(
+	const struct session *session, const struct poop_announcement *changes) {
+	return (struct poop_services_host){
+		.systemd = poop_session_bus_systemd(&session->bus),
+		.others_have_them = session->inside_another || session->bus.is_shared,
+		.others_by_now = has_neighbor(session),
+		.changes = changes,
+	};
+}
+
+static struct poop_announcement describe_changes(
+	const struct session *session) {
+	const struct poop_session_env env = read_environment();
+	return poop_announce_plan(&env, session->listener->name);
+}
+
 static void start_services(struct session *session) {
 	if (poop_now_ms() < services_deadline(session))
 		return;
 	session->services_due = POOP_NEVER;
-	const struct poop_session_env env = read_environment();
-	const struct poop_announcement changes =
-		poop_announce_plan(&env, session->listener->name);
-	const struct poop_services_host host = {
-		.systemd = poop_session_bus_systemd(&session->bus),
-		.others_have_them = session->inside_another || session->bus.is_shared,
-		.others_by_now = has_neighbor(session),
-		.changes = &changes,
-	};
+	const struct poop_announcement changes = describe_changes(session);
+	const struct poop_services_host host = describe_host(session, &changes);
 	poop_services_start(&session->services, &host);
+}
+
+// Before that, a request waits until we know whether systemd can do it.
+static bool takes_requests(const struct session *session) {
+	return session->was_ready && session->phase < PHASE_STOPPING_SERVICES &&
+		poop_session_bus_has_announced(&session->bus);
+}
+
+static void take_request(struct session *session) {
+	if (!takes_requests(session))
+		return;
+	struct poop_launcher_request request;
+	enum poop_launcher_answer answer =
+		poop_launcher_receive(session->launch_ends[0], &request);
+	if (answer == POOP_LAUNCHER_NONSENSE)
+		(void)fputs(
+			"poopwm-session: poopwm sent a request that makes no "
+			"sense\n",
+			stderr);
+	if (answer != POOP_LAUNCHER_REQUEST)
+		return;
+	const struct poop_announcement changes = describe_changes(session);
+	const struct poop_services_host host = describe_host(session, &changes);
+	poop_services_launch(&session->services, &host, request.argv);
 }
 
 // Those that systemd doesn't run. The compositor and the bus end later.
@@ -409,6 +445,8 @@ static void wait_for_event(const struct session *session) {
 	struct pollfd sources[] = {
 		{.fd = session->wake_fd, .events = POLLIN},
 		{.fd = session->ready_fd, .events = POLLIN}, // -1 is skipped
+		{.fd = takes_requests(session) ? session->launch_ends[0] : -1,
+			.events = POLLIN},
 		{.fd = poop_session_bus_fd(&session->bus),
 			.events = poop_session_bus_events(&session->bus)},
 		{.fd = poop_bus_fd(session->priority.system),
@@ -431,6 +469,8 @@ static enum poop_error run(const struct poop_session_config *config,
 		.ready_fd = -1,
 		.services_due = POOP_NEVER,
 	};
+	if (!poop_launcher_open(session.launch_ends))
+		return POOP_ERR_SIGNAL;
 	(void)poop_reaper_enter(); // without it, detached programs can stay
 	poop_spawn_hide_inherited();
 	poop_session_bus_begin(&session.bus);
@@ -444,6 +484,7 @@ static enum poop_error run(const struct poop_session_config *config,
 		poop_priority_process(&session.priority);
 		read_ready_message(&session);
 		start_services(&session);
+		take_request(&session);
 		poop_services_process(&session.services);
 		if (logout_requested != 0 && session.phase < PHASE_STOPPING_SERVICES)
 			end(&session, POOP_OK);

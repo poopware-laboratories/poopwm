@@ -35,6 +35,7 @@ platform_dep = declare_dependency(
 		'platform/listen_socket.c',
 		'platform/priority.c',
 		'platform/probe.c',
+		'platform/program_path.c',
 		'platform/ready.c',
 		'platform/server.c',
 		'platform/services.c',

@@ -1,5 +1,8 @@
 #include "poopwm/platform/spawn.h"
 
+#include "poopwm/core/environment.h"
+#include "poopwm/core/error.h"
+
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -77,7 +80,7 @@ int poop_spawn_program(const char *program, char *const argv[], const int *keep,
 	return error;
 }
 
-int poop_spawn_app(char *const argv[], const char *directory,
+static int spawn_app_with(char *const argv[], const char *directory,
 	char *const environment[], pid_t *pid) {
 	posix_spawn_file_actions_t actions;
 	int error = posix_spawn_file_actions_init(&actions);
@@ -100,6 +103,17 @@ int poop_spawn_app(char *const argv[], const char *directory,
 		close(ours);
 	}
 	posix_spawn_file_actions_destroy(&actions);
+	return error;
+}
+
+int poop_spawn_app(char *const argv[], const char *directory,
+	const struct poop_announcement *changes, pid_t *pid) {
+	extern char **environ;
+	char **environment = NULL;
+	if (poop_environment_create(environ, changes, &environment) != POOP_OK)
+		return ENOMEM;
+	int error = spawn_app_with(argv, directory, environment, pid);
+	free((void *)environment);
 	return error;
 }
 
@@ -128,7 +142,8 @@ void poop_spawn_hide_inherited(void) {
 }
 
 static int start(const struct poop_spawn *spawn, int ready_fd, pid_t *pid) {
-	const int fds[] = {spawn->socket_fd, ready_fd, spawn->parent_fd};
+	const int fds[] = {
+		spawn->socket_fd, ready_fd, spawn->parent_fd, spawn->launch_fd};
 	enum { COUNT = sizeof(fds) / sizeof(fds[0]) };
 	char numbers[COUNT][NUMBER_SIZE];
 	for (size_t i = 0; i < COUNT; i++)
@@ -136,6 +151,7 @@ static int start(const struct poop_spawn *spawn, int ready_fd, pid_t *pid) {
 	// Tools such as fastfetch show the first one as the window manager.
 	char *argv[] = {(char *)"poopwm", (char *)"--socket-fd", numbers[0],
 		(char *)"--ready-fd", numbers[1], (char *)"--parent-fd", numbers[2],
+		(char *)"--launch-fd", numbers[3],
 		spawn->safe ? (char *)"--safe" : NULL, NULL};
 	return poop_spawn_program(spawn->path, argv, fds, COUNT, pid);
 }

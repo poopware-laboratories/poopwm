@@ -70,7 +70,7 @@ int main(int argc, char *argv[]) {
 		return EXIT_SUCCESS;
 	}
 	if (!claim(options.socket_fd) || !claim(options.ready_fd) ||
-		!claim(options.parent_fd))
+		!claim(options.parent_fd) || !claim(options.launch_fd))
 		return POOP_EXIT_BAD_ARGUMENTS;
 
 	const struct poop_host_env env = {

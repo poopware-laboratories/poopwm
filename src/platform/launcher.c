@@ -1,23 +1,38 @@
 #include "poopwm/platform/launcher.h"
 
+#include "poopwm/core/launch.h"
+
+#include <fcntl.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <sys/socket.h>
+#include <sys/types.h>
 
 bool poop_launcher_open(int ends[2]) {
-	ends[0] = -1;
-	ends[1] = -1;
-	return false;
+	// It keeps one request apart from the next.
+	if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, ends) != 0)
+		return false;
+	for (int i = 0; i < 2; i++)
+		if (fcntl(ends[i], F_SETFD, FD_CLOEXEC) != 0 ||
+			fcntl(ends[i], F_SETFL, O_NONBLOCK) != 0)
+			return false;
+	return true;
 }
 
 bool poop_launcher_send(int fd, const char *const argv[]) {
-	(void)fd;
-	(void)argv;
-	return false;
+	char data[POOP_LAUNCH_SIZE];
+	size_t length = poop_launch_encode(argv, data, sizeof(data));
+	return length > 0 &&
+		send(fd, data, length, MSG_NOSIGNAL) == (ssize_t)length;
 }
 
 enum poop_launcher_answer poop_launcher_receive(
 	int fd, struct poop_launcher_request *request) {
-	(void)fd;
-	request->argv[0] = NULL;
-	return POOP_LAUNCHER_NOTHING;
+	ssize_t length = recv(fd, request->data, sizeof(request->data), 0);
+	if (length < 0)
+		return POOP_LAUNCHER_NOTHING;
+	bool is_whole = length <= POOP_LAUNCH_SIZE;
+	bool makes_sense = is_whole &&
+		poop_launch_decode(request->data, (size_t)length, request->argv);
+	return makes_sense ? POOP_LAUNCHER_REQUEST : POOP_LAUNCHER_NONSENSE;
 }
