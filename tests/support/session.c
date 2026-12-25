@@ -18,6 +18,7 @@
 
 static char runtime_dir[128];
 static char fake_log[256];
+static char state[256]; // where records of crashes go
 
 bool poop_session_tests_begin(void) {
 	if (!poop_enter_own_runtime_dir(runtime_dir, sizeof(runtime_dir))) {
@@ -25,8 +26,10 @@ bool poop_session_tests_begin(void) {
 		return false;
 	}
 	(void)snprintf(fake_log, sizeof(fake_log), "%s/fake.log", runtime_dir);
+	(void)snprintf(state, sizeof(state), "%s/state", runtime_dir);
 	// Never the real ones, or the sessions would start the user's own programs.
 	return setenv("FAKE_LOG", fake_log, 1) == 0 &&
+		setenv("XDG_STATE_HOME", state, 1) == 0 &&
 		setenv("XDG_CONFIG_HOME", "/nonexistent/user", 1) == 0 &&
 		setenv("XDG_CONFIG_DIRS", "/nonexistent/system", 1) == 0;
 }

@@ -60,8 +60,8 @@ static void announce(int argc, char *argv[], bool wants_priority) {
 	note_ready();
 	int fd = descriptor(argc, argv, "--ready-fd");
 	if (fd >= 0)
-		(void)dprintf(
-			fd, "X=1\n%s\n", wants_priority ? "PRIORITY=normal\n" : "");
+		(void)dprintf(fd, "X=1\nVERSION=1.2.3-fake\n%s\n",
+			wants_priority ? "PRIORITY=normal\n" : "");
 }
 
 // Asks for the app in $FAKE_LAUNCH, with a "|" after each argument but the
@@ -78,6 +78,18 @@ static void ask_for_app(int argc, char *argv[]) {
 		if (data[i] == '|')
 			data[i] = '\0';
 	(void)!send(fd, data, length, 0);
+}
+
+// More than any buffer in between can hold.
+static void flood(void) {
+	for (int i = 0; i < 30000; i++)
+		(void)fprintf(stderr, "fake: %05d is one of many lines like this\n", i);
+	(void)fputs("fake: after the flood\n", stderr);
+}
+
+static void crash_on_signal(int number) {
+	(void)number;
+	(void)raise(SIGKILL);
 }
 
 static const char *services_log; // or NULL
@@ -118,6 +130,9 @@ int main(int argc, char *argv[]) {
 		return EXIT_FAILURE;
 	if (strcmp(action, "refuse") == 0 || !environment_is_normal())
 		return EXIT_NO_HOST;
+	const char *message = getenv("FAKE_SAYS");
+	if (message != NULL)
+		(void)fprintf(stderr, "%s\n", message);
 	bool is_picky = strcmp(action, "launch in safe mode") == 0;
 	if (strcmp(action, "crash") == 0 || (is_picky && !is_safe(argc, argv)))
 		(void)raise(SIGKILL); // unlike SIGSEGV, leaves no core dump
@@ -132,6 +147,15 @@ int main(int argc, char *argv[]) {
 	if (strcmp(action, "late crash") == 0) {
 		poll(NULL, 0, 200);
 		(void)raise(SIGKILL);
+	}
+	if (strcmp(action, "flood") == 0) {
+		flood();
+		(void)raise(SIGKILL);
+	}
+	if (strcmp(action, "crash at logout") == 0) {
+		(void)signal(SIGTERM, crash_on_signal);
+		(void)fputs("fake: ready to crash\n", stderr);
+		stay(argc, argv);
 	}
 	if (strcmp(action, "stubborn") == 0) {
 		(void)signal(SIGTERM, SIG_IGN);

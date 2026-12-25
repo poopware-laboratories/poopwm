@@ -9,7 +9,8 @@
 struct poop_ready_message {
 	bool complete; // the empty line was there
 	bool wants_priority; // PRIORITY=normal: realtime is not allowed
-	char line[32]; // the current one, cut off if it is longer
+	char version[64]; // VERSION=, or empty
+	char line[72]; // the current one, cut off if it is longer
 	size_t length; // of the whole line
 };
 

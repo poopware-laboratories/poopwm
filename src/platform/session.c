@@ -1,6 +1,7 @@
 #include "poopwm/platform/session.h"
 
 #include "poopwm/core/announce.h"
+#include "poopwm/core/crash_record.h"
 #include "poopwm/core/error.h"
 #include "poopwm/core/exit_status.h"
 #include "poopwm/core/ready_message.h"
@@ -9,6 +10,8 @@
 #include "poopwm/core/shared.h"
 #include "poopwm/platform/bus.h"
 #include "poopwm/platform/clock.h"
+#include "poopwm/platform/compositor_log.h"
+#include "poopwm/platform/crash_report.h"
 #include "poopwm/platform/launcher.h"
 #include "poopwm/platform/listen_socket.h"
 #include "poopwm/platform/priority.h"
@@ -81,6 +84,8 @@ struct session {
 	pid_t compositor; // 0 if there is none
 	int ready_fd; // or -1
 	struct poop_ready_message message; // from ready_fd
+	struct poop_compositor_log log;
+	const char *hang; // why we had to kill it, or NULL
 	enum poop_error result;
 };
 
@@ -202,6 +207,8 @@ static void start_compositor(struct session *session) {
 		session->compositor = spawned.pid;
 		session->ready_fd = spawned.ready_fd;
 		session->message = (struct poop_ready_message){.complete = false};
+		poop_compositor_log_begin(&session->log, spawned.log_fd);
+		session->hang = NULL;
 		enter(session, PHASE_STARTING, session->config->ready_timeout_ms);
 		return;
 	}
@@ -364,17 +371,36 @@ static bool is_final(int exit_status) {
 		exit_status == EXIT_NOT_EXECUTABLE || exit_status == EXIT_NOT_FOUND;
 }
 
+// During a logout, when the compositor would have been asked to end anyway.
+static void handle_late_end(
+	struct session *session, struct poop_crash *crash, int status) {
+	if (!poop_spawn_is_clean_end(status)) {
+		(void)fprintf(stderr, "poopwm-session: poopwm %s during the logout\n",
+			crash->reason);
+		poop_crash_report(crash, &session->log.tail);
+	}
+	if (session->phase == PHASE_STOPPING)
+		take_back(session);
+}
+
 static void handle_compositor_end(struct session *session, int status) {
+	char what[64];
+	poop_spawn_describe_end(status, what, sizeof(what));
+	struct poop_crash crash = {
+		.reason = session->hang != NULL ? session->hang : what,
+		.version = session->message.version,
+		.session_version = session->config->version,
+		.ran_ms = poop_now_ms() - session->started,
+		.pid = (long)session->compositor,
+		.safe = session->safe,
+		.has_dumped = poop_spawn_has_dumped(status),
+	};
 	session->compositor = 0;
 	close_ready_fd(session);
+	poop_compositor_log_end(&session->log);
 
-	if (session->phase == PHASE_LOOKING ||
-		session->phase == PHASE_STOPPING_SERVICES)
-		return; // it would have been next
-
-	char what[64];
-	if (session->phase == PHASE_STOPPING) {
-		take_back(session);
+	if (session->phase >= PHASE_LOOKING) {
+		handle_late_end(session, &crash, status);
 	} else if (WIFEXITED(status) && WEXITSTATUS(status) == EXIT_SUCCESS) {
 		end(session, POOP_OK);
 	} else if (WIFEXITED(status) && is_final(WEXITSTATUS(status))) {
@@ -383,8 +409,8 @@ static void handle_compositor_end(struct session *session, int status) {
 			WEXITSTATUS(status));
 		end(session, POOP_ERR_SESSION);
 	} else {
-		poop_spawn_describe_end(status, what, sizeof(what));
 		handle_failure(session, what);
+		poop_crash_report(&crash, &session->log.tail);
 	}
 }
 
@@ -441,8 +467,10 @@ static void handle_deadline(struct session *session) {
 		(void)end_children(session, true); // each end wakes us for the next
 		return;
 	}
-	(void)fprintf(stderr, "poopwm-session: poopwm did not %s in time\n",
-		session->phase == PHASE_STOPPING ? "stop" : "answer");
+	session->hang = "did not answer in time";
+	if (session->phase == PHASE_STOPPING)
+		session->hang = "did not stop in time";
+	(void)fprintf(stderr, "poopwm-session: poopwm %s\n", session->hang);
 	(void)kill(session->compositor, SIGKILL);
 	session->deadline = POOP_NEVER; // the end of the process comes next
 }
@@ -462,6 +490,7 @@ static void wait_for_event(const struct session *session) {
 	struct pollfd sources[] = {
 		{.fd = session->wake_fd, .events = POLLIN},
 		{.fd = session->ready_fd, .events = POLLIN}, // -1 is skipped
+		{.fd = session->log.fd, .events = POLLIN},
 		{.fd = takes_requests(session) ? session->launch_ends[0] : -1,
 			.events = POLLIN},
 		{.fd = poop_session_bus_fd(&session->bus),
@@ -487,6 +516,7 @@ static enum poop_error run(const struct poop_session_config *config,
 		.wake_fd = wake_ends[0],
 		.parent_fd = life_ends[0],
 		.ready_fd = -1,
+		.log = {.fd = -1},
 		.services_due = POOP_NEVER,
 	};
 	if (!poop_launcher_open(session.launch_ends))
@@ -500,6 +530,7 @@ static enum poop_error run(const struct poop_session_config *config,
 			poop_session_bus_is_settled(&session.bus))
 			enter(&session, PHASE_WAITING, 0);
 		wait_for_event(&session);
+		poop_compositor_log_read(&session.log);
 		poop_session_bus_process(&session.bus);
 		poop_priority_process(&session.priority);
 		poop_x11_search_process(&session.x11_search);

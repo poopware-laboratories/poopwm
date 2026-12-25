@@ -62,12 +62,14 @@ foreach name : [
 	'autostart',
 	'bus_choice',
 	'check',
+	'crash_record',
 	'desktop_entry',
 	'environment',
 	'error',
 	'exec_line',
 	'host',
 	'launch',
+	'log_tail',
 	'options',
 	'ready_message',
 	'restart',
@@ -182,6 +184,22 @@ test(
 	protocol: 'tap',
 )
 
+foreach name : ['core_dump', 'crash_files']
+	test(
+		name,
+		executable(
+			name + '_test',
+			'headless/' + name + '_test.c',
+			'support/process.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [platform_dep, mimalloc_dep, cmocka_dep, test_client_dep],
+		),
+		env: test_env,
+		protocol: 'tap',
+	)
+endforeach
+
 if sd_bus_dep.found()
 	fake_services = executable(
 		'fake-services',
@@ -274,6 +292,23 @@ foreach part : range(8)
 		protocol: 'tap',
 	)
 endforeach
+
+test(
+	'session crash',
+	executable(
+		'session_crash_test',
+		'headless/session_crash_test.c',
+		'support/process.c',
+		'support/session.c',
+		c_args: test_c_args,
+		include_directories: test_support_inc,
+		dependencies: [cmocka_dep, test_client_dep],
+	),
+	env: session_env,
+	depends: [session_exe, fake_compositor],
+	protocol: 'tap',
+	timeout: 60,
+)
 
 fake_service = executable('fake-service', 'support/fake_service.c', c_args: test_c_args)
 supervisor_env = session_env
