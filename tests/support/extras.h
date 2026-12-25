@@ -18,6 +18,7 @@ struct wp_alpha_modifier_v1;
 struct wp_presentation;
 struct wp_single_pixel_buffer_manager_v1;
 struct xdg_activation_v1;
+struct xdg_wm_dialog_v1;
 struct zxdg_exported_v1;
 struct zxdg_exported_v2;
 struct zxdg_exporter_v1;
@@ -55,6 +56,7 @@ struct poop_extras {
 	struct wl_fixes *fixes;
 	struct xdg_activation_v1 *activation;
 	struct poop_foreign foreign;
+	struct xdg_wm_dialog_v1 *dialogs;
 	struct wl_output *monitors[4]; // in the order in which they came
 	int monitor_count;
 };
@@ -113,5 +115,11 @@ void poop_app_share(struct poop_app_window *window, int version);
 // Lets a window belong to the shared one with this handle.
 void poop_app_belong_to(
 	struct poop_app_window *window, const char *handle, int version);
+
+// Lets this dialog block the window that it belongs to.
+void poop_app_block_owner(struct poop_app_window *dialog);
+
+// Lets it no longer do that.
+void poop_app_unblock_owner(struct poop_app_window *dialog);
 
 #endif

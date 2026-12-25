@@ -14,6 +14,7 @@
 #include <string.h>
 #include <viewporter-client-protocol.h>
 #include <xdg-activation-v1-client-protocol.h>
+#include <xdg-dialog-v1-client-protocol.h>
 #include <xdg-foreign-unstable-v1-client-protocol.h>
 #include <xdg-foreign-unstable-v2-client-protocol.h>
 #include <xdg-output-unstable-v1-client-protocol.h>
@@ -88,6 +89,9 @@ void poop_extras_bind(struct poop_extras *extras, struct wl_registry *registry,
 	if (strcmp(interface, "xdg_activation_v1") == 0)
 		extras->activation =
 			wl_registry_bind(registry, name, &xdg_activation_v1_interface, 1);
+	if (strcmp(interface, "xdg_wm_dialog_v1") == 0)
+		extras->dialogs =
+			wl_registry_bind(registry, name, &xdg_wm_dialog_v1_interface, 1);
 	if (strcmp(interface, "wl_output") == 0 && extras->monitor_count < 4)
 		extras->monitors[extras->monitor_count++] =
 			wl_registry_bind(registry, name, &wl_output_interface, 4);
@@ -97,6 +101,8 @@ void poop_extras_finish(struct poop_extras *extras) {
 	finish_foreign(&extras->foreign);
 	for (int i = 0; i < extras->monitor_count; i++)
 		wl_output_release(extras->monitors[i]);
+	if (extras->dialogs != NULL)
+		xdg_wm_dialog_v1_destroy(extras->dialogs);
 	if (extras->activation != NULL)
 		xdg_activation_v1_destroy(extras->activation);
 	if (extras->fixes != NULL)
@@ -367,4 +373,18 @@ void poop_app_belong_to(
 	(void)zxdg_imported_v2_add_listener(
 		foreign->imported, &imported_listener, foreign);
 	zxdg_imported_v2_set_parent_of(foreign->imported, window->surface);
+}
+
+void poop_app_block_owner(struct poop_app_window *dialog) {
+	assert_non_null(dialog->app->extras.dialogs);
+	if (dialog->dialog == NULL)
+		dialog->dialog = xdg_wm_dialog_v1_get_xdg_dialog(
+			dialog->app->extras.dialogs, dialog->toplevel);
+	xdg_dialog_v1_set_modal(dialog->dialog);
+	poop_app_sync(dialog->app);
+}
+
+void poop_app_unblock_owner(struct poop_app_window *dialog) {
+	xdg_dialog_v1_unset_modal(dialog->dialog);
+	poop_app_sync(dialog->app);
 }

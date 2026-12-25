@@ -14,6 +14,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <xdg-dialog-v1-client-protocol.h>
+#include <xdg-shell-client-protocol.h>
 
 enum {
 	RED = 0xcc2222,
@@ -371,6 +373,139 @@ POOP_TEST(foreign_dialog, failure, a_wrong_handle_gives_a_tile) {
 	log_out();
 }
 
+// Opens a dialog that blocks the window, and then gives the focus to that
+// window.
+static void open_question(struct poop_app_window *question) {
+	poop_app_open_dialog(&app, &window, question, GREEN, 100, 60);
+	poop_app_block_owner(question);
+	use_shortcut(0, KEY_SPACE);
+	assert_ptr_equal(app.focused, window.surface);
+}
+
+POOP_TEST(modal_dialog, normal, a_click_on_its_window_goes_to_it) {
+	log_in();
+	struct poop_app_window question;
+	open_question(&question);
+	struct poop_app_window other;
+	poop_app_open_dialog(&app, &window, &other, BLUE, 60, 100);
+	assert_int_equal(color_at(200, 150), BLUE);
+	click(10, 10);
+	assert_ptr_equal(app.focused, question.surface);
+	expect_at(GREEN, 150, 120, 100, 60);
+	assert_string_equal(app.clicks, "+272 -272 "); // the app gets it, too
+	poop_app_close(&question);
+	click(10, 10);
+	assert_ptr_equal(app.focused, window.surface);
+	log_out();
+}
+
+// Such as a question about the file that a dialog has asked for.
+POOP_TEST(modal_dialog, edge, may_be_blocked_itself) {
+	log_in();
+	struct poop_app_window dialog;
+	poop_app_open_dialog(&app, &window, &dialog, GREEN, 200, 160);
+	poop_app_block_owner(&dialog);
+	struct poop_app_window question;
+	poop_app_open_dialog(&app, &dialog, &question, BLUE, 100, 60);
+	poop_app_block_owner(&question);
+	use_shortcut(0, KEY_SPACE);
+	click(10, 10);
+	assert_ptr_equal(app.focused, question.surface);
+	use_shortcut(0, KEY_SPACE);
+	click(110, 80); // on the first dialog
+	assert_ptr_equal(app.focused, question.surface);
+	log_out();
+}
+
+POOP_TEST(modal_dialog, edge, the_newest_one_comes_first) {
+	log_in();
+	struct poop_app_window older;
+	open_question(&older);
+	struct poop_app_window newer;
+	poop_app_open_dialog(&app, &window, &newer, BLUE, 60, 100);
+	poop_app_block_owner(&newer);
+	click(155, 150); // on the older one, which nothing blocks
+	assert_ptr_equal(app.focused, older.surface);
+	click(10, 10);
+	assert_ptr_equal(app.focused, newer.surface);
+	poop_app_close(&newer);
+	use_shortcut(0, KEY_SPACE);
+	click(10, 10);
+	assert_ptr_equal(app.focused, older.surface);
+	log_out();
+}
+
+POOP_TEST(modal_dialog, edge, blocks_only_while_the_app_says_so) {
+	log_in();
+	struct poop_app_window question;
+	open_question(&question);
+	click(10, 10);
+	assert_ptr_equal(app.focused, question.surface);
+	poop_app_unblock_owner(&question);
+	click(10, 10);
+	assert_ptr_equal(app.focused, window.surface);
+	poop_app_block_owner(&question);
+	click(10, 10);
+	assert_ptr_equal(app.focused, question.surface);
+	log_out();
+}
+
+// The user could not answer it.
+POOP_TEST(modal_dialog, edge, blocks_nothing_before_it_is_visible) {
+	log_in();
+	struct poop_app_window question;
+	poop_app_prepare(&app, &question);
+	xdg_toplevel_set_parent(question.toplevel, window.toplevel);
+	poop_app_block_owner(&question);
+	click(10, 10);
+	assert_ptr_equal(app.focused, window.surface);
+	poop_app_draw(&question, 100, 60);
+	use_shortcut(0, KEY_SPACE);
+	click(10, 10);
+	assert_ptr_equal(app.focused, question.surface);
+	log_out();
+}
+
+// Such as the file chooser of a sandboxed app.
+POOP_TEST(modal_dialog, edge, blocks_the_window_of_another_app) {
+	log_in();
+	poop_app_start(&helper, stage.display);
+	poop_app_share(&window, 2);
+	struct poop_app_window chooser;
+	poop_app_open_foreign_dialog(
+		&helper, app.extras.foreign.handle, 2, &chooser, GREEN, 100, 60);
+	poop_app_block_owner(&chooser);
+	use_shortcut(0, KEY_SPACE);
+	assert_ptr_equal(app.focused, window.surface);
+	click(10, 10);
+	assert_null(app.focused);
+	poop_app_sync(&helper);
+	assert_ptr_equal(helper.focused, chooser.surface);
+	poop_app_crash(&helper);
+	poop_app_stop(&helper);
+	click(10, 10);
+	assert_ptr_equal(app.focused, window.surface);
+	log_out();
+}
+
+POOP_TEST(modal_dialog, failure, an_app_that_describes_it_twice_has_to_go) {
+	log_in();
+	poop_app_start(&helper, stage.display);
+	struct poop_app_window question;
+	poop_app_open_dialog(&helper, NULL, &question, GREEN, 100, 60);
+	poop_app_block_owner(&question);
+	assert_false(helper.is_broken);
+	struct xdg_dialog_v1 *first = question.dialog;
+	question.dialog = NULL;
+	poop_app_block_owner(&question);
+	assert_true(helper.is_broken);
+	xdg_dialog_v1_destroy(first);
+	poop_app_stop(&helper);
+	click(10, 10);
+	assert_ptr_equal(app.focused, window.surface);
+	log_out();
+}
+
 POOP_TEST(floating_size, normal, the_app_can_change_it) {
 	log_in();
 	struct poop_app_window dialog;
@@ -530,6 +665,14 @@ int main(void) {
 		POOP_CASE(foreign_dialog, edge, both_versions_understand_each_other),
 		POOP_CASE(foreign_dialog, edge, outlives_the_other_app),
 		POOP_CASE(foreign_dialog, failure, a_wrong_handle_gives_a_tile),
+		POOP_CASE(modal_dialog, normal, a_click_on_its_window_goes_to_it),
+		POOP_CASE(modal_dialog, edge, may_be_blocked_itself),
+		POOP_CASE(modal_dialog, edge, the_newest_one_comes_first),
+		POOP_CASE(modal_dialog, edge, blocks_only_while_the_app_says_so),
+		POOP_CASE(modal_dialog, edge, blocks_nothing_before_it_is_visible),
+		POOP_CASE(modal_dialog, edge, blocks_the_window_of_another_app),
+		POOP_CASE(
+			modal_dialog, failure, an_app_that_describes_it_twice_has_to_go),
 		POOP_CASE(floating_size, normal, the_app_can_change_it),
 		POOP_CASE(floating_size, normal, keys_move_and_resize_it),
 		POOP_CASE(floating_size, edge, an_old_picture_does_not_undo_it),

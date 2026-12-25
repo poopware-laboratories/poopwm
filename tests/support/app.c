@@ -22,6 +22,7 @@
 #include <sys/types.h>
 #include <unistd.h>
 #include <xdg-decoration-unstable-v1-client-protocol.h>
+#include <xdg-dialog-v1-client-protocol.h>
 #include <xdg-shell-client-protocol.h>
 
 enum { PATIENCE = 1000, BYTES_PER_PIXEL = 4 };
@@ -730,6 +731,8 @@ void poop_app_close(struct poop_app_window *window) {
 	*place = window->next;
 	if (window->decoration != NULL)
 		zxdg_toplevel_decoration_v1_destroy(window->decoration);
+	if (window->dialog != NULL)
+		xdg_dialog_v1_destroy(window->dialog);
 	if (window->toplevel != NULL)
 		xdg_toplevel_destroy(window->toplevel);
 	if (window->popup != NULL)

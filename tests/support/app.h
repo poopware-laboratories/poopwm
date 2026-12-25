@@ -22,6 +22,7 @@ struct wl_registry;
 struct wl_seat;
 struct wl_shm;
 struct wl_surface;
+struct xdg_dialog_v1;
 struct xdg_popup;
 struct xdg_surface;
 struct xdg_toplevel;
@@ -71,6 +72,7 @@ struct poop_app_window {
 	struct xdg_toplevel *toplevel; // NULL for a menu
 	struct xdg_popup *popup; // NULL for a window
 	struct zxdg_toplevel_decoration_v1 *decoration; // or NULL
+	struct xdg_dialog_v1 *dialog; // or NULL, see poop_app_block_owner()
 	struct wl_buffer *buffer;
 	uint32_t color; // what it draws: 0xRRGGBB
 	int x; // of a menu, where the compositor wants it

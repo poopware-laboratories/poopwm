@@ -123,6 +123,7 @@ foreach name, folder : {
 	'single-pixel-buffer-v1': 'staging/single-pixel-buffer',
 	'viewporter': 'stable/viewporter',
 	'xdg-activation-v1': 'staging/xdg-activation',
+	'xdg-dialog-v1': 'staging/xdg-dialog',
 	'xdg-foreign-unstable-v1': 'unstable/xdg-foreign',
 	'xdg-foreign-unstable-v2': 'unstable/xdg-foreign',
 	'xdg-decoration-unstable-v1': 'unstable/xdg-decoration',
