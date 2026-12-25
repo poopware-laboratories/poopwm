@@ -53,6 +53,25 @@ systemd doesn't look for units below such a prefix. Show it where they are, once
 systemctl --user link /opt/poopwm/lib/systemd/user/poopwm-session*.target
 ```
 
+## If it crashes
+
+Each crash of `poopwm` leaves a text file in `~/.local/state/poopwm/crashes`, or below
+`$XDG_STATE_HOME`: its version, the reason, and its last 200 messages. The newest ten stay.
+Only you can read them, and PoopWM never sends them anywhere. If you attach one to a bug
+report, look through it first: it names your monitors and input devices, for example.
+
+**Core dumps** show where in the code it crashed. On most systems with systemd, the system
+stores them, and only you and root can read them. The record has the command that opens
+the right one. If a dump is made, it holds a copy of the memory of `poopwm`:
+
+- The pictures of the screen and of your windows are left out, because `poopwm` tells Linux
+  to skip memory that it shares with others. If that fails, it turns dumps off.
+- Other things can be in it, such as titles of windows, the last keys that you typed, and
+  environment variables. So don't give a dump to others. A backtrace is enough:
+  `coredumpctl info`, with the number from the record.
+- To have none at all, run `ulimit -c 0` before `poopwm-session` starts, for example in
+  `~/.profile` if your login manager reads it.
+
 ## Update and remove
 
 - **Update:** `git pull`, then `make install` again. Do it outside a PoopWM session, or log

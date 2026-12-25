@@ -45,6 +45,10 @@ fails:
   any more, and the next session would take its socket name.
 - `poopwm` prints its `WAYLAND_DISPLAY=` line after each start. The session prints
   only errors.
+- The session reads what `poopwm` writes to stderr, passes it on, and keeps the last
+  32 KiB in memory. After a crash, they go into a
+  [record](installing.md#if-it-crashes) with the reason. The session does that because it
+  is still there, whatever happened to `poopwm`. A crash during a logout counts too.
 
 ### The message bus
 

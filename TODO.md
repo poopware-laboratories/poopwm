@@ -42,8 +42,8 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
   [design](docs/architecture.md#services)
 - [x] **`poopwm-session check`:** says what was found, what is missing and what that means\
   [design](docs/installing.md#check-your-system)
-- [ ] **Crash records:** the reason and the last messages, kept on your computer only\
-  C
+- [x] **Crash records:** the reason and the last messages, kept on your computer only\
+  [design](docs/installing.md#if-it-crashes)
 
 ### Input
 
