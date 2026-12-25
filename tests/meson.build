@@ -293,6 +293,23 @@ foreach part : range(8)
 	)
 endforeach
 
+test(
+	'session crash',
+	executable(
+		'session_crash_test',
+		'headless/session_crash_test.c',
+		'support/process.c',
+		'support/session.c',
+		c_args: test_c_args,
+		include_directories: test_support_inc,
+		dependencies: [cmocka_dep, test_client_dep],
+	),
+	env: session_env,
+	depends: [session_exe, fake_compositor],
+	protocol: 'tap',
+	timeout: 60,
+)
+
 fake_service = executable('fake-service', 'support/fake_service.c', c_args: test_c_args)
 supervisor_env = session_env
 supervisor_env.set('FAKE_SERVICE', fake_service.full_path())

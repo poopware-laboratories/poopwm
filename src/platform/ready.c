@@ -3,7 +3,9 @@
 #include <stdio.h>
 #include <unistd.h>
 
-bool poop_ready_announce(int fd, const char *socket, bool wants_priority) {
+bool poop_ready_announce(
+	int fd, const char *socket, const char *version, bool wants_priority) {
+	(void)version;
 	// dprintf writes in one go, and reports a reader that is gone.
 	const char *priority = wants_priority ? "PRIORITY=normal\n" : "";
 	bool written =

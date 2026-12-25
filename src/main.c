@@ -42,8 +42,8 @@ static enum poop_error serve(
 	printf("WAYLAND_DISPLAY=%s\n", poop_server_socket(*server));
 	(void)fflush(stdout);
 	if (options->ready_fd >= 0 &&
-		!poop_ready_announce(
-			options->ready_fd, poop_server_socket(*server), wants_priority))
+		!poop_ready_announce(options->ready_fd, poop_server_socket(*server),
+			POOP_VERSION_FULL, wants_priority))
 		(void)fprintf(stderr, "poopwm: nobody waited for --ready-fd\n");
 
 	return poop_server_run(*server) != 0 ? POOP_OK : POOP_ERR_BACKEND_LOST;

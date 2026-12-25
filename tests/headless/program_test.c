@@ -109,8 +109,8 @@ POOP_TEST(program, normal, is_realtime_if_allowed_but_not_in_safe_mode) {
 		policy_with(none), poop_realtime_allowed() ? SCHED_RR : SCHED_OTHER);
 }
 
-// Whether poopwm asks its session for priority, with this argument or NULL.
-static bool asks_for_priority(const char *argument) {
+// What poopwm tells its session, with this argument or NULL.
+static void read_ready_message(const char *argument, char *text, size_t size) {
 	int ready[2];
 	assert_int_equal(pipe(ready), 0);
 	char number[16];
@@ -118,13 +118,49 @@ static bool asks_for_priority(const char *argument) {
 	const char *const arguments[] = {"--ready-fd", number, argument, NULL};
 	struct poop_process program = spawn_with(arguments, none);
 	close(ready[1]);
-	char text[256];
-	poop_read_text(ready[0], text, sizeof(text), false);
+	poop_read_text(ready[0], text, size, false);
 	close(ready[0]);
 	assert_int_equal(kill(program.pid, SIGTERM), 0);
 	assert_int_equal(poop_process_finish(&program), 0);
 	assert_int_equal(strncmp(text, "WAYLAND_DISPLAY=", 16), 0);
+}
+
+static bool asks_for_priority(const char *argument) {
+	char text[256];
+	read_ready_message(argument, text, sizeof(text));
 	return strstr(text, "\nPRIORITY=normal\n") != NULL;
+}
+
+// The session can be older, if poopwm was updated while it ran.
+POOP_TEST(program, normal, tells_the_session_its_version) {
+	static const char *const arguments[] = {"--version", NULL};
+	struct poop_process program = spawn_with(arguments, none);
+	char answer[128];
+	poop_read_text(program.out, answer, sizeof(answer), false);
+	assert_int_equal(poop_process_finish(&program), 0);
+	assert_int_equal(strncmp(answer, "poopwm ", 7), 0);
+	char expected[256];
+	(void)snprintf(expected, sizeof(expected), "\nVERSION=%s", answer + 7);
+	char text[256];
+	read_ready_message(NULL, text, sizeof(text));
+	assert_non_null(strstr(text, expected));
+}
+
+// Clients share the contents of their windows with it.
+POOP_TEST(core_dump, normal, holds_no_shared_memory_of_poopwm) {
+	struct poop_process program = spawn_program(none);
+	char text[64];
+	poop_wait_until_ready(&program, text, sizeof(text));
+	char path[64];
+	(void)snprintf(
+		path, sizeof(path), "/proc/%ld/coredump_filter", (long)program.pid);
+	int filter = open(path, O_RDONLY);
+	assert_true(filter >= 0);
+	poop_read_text(filter, text, sizeof(text), true);
+	close(filter);
+	assert_int_equal(kill(program.pid, SIGTERM), 0);
+	assert_int_equal(poop_process_finish(&program), 0);
+	assert_int_equal(strtoul(text, NULL, 16) & 0x14aU, 0);
 }
 
 POOP_TEST(program, edge, asks_for_priority_if_realtime_is_forbidden) {
@@ -335,6 +371,8 @@ int main(void) {
 		POOP_CASE(program, failure, refuses_and_says_why),
 		POOP_CASE(program, failure, refusing_a_bare_tty_has_its_own_status),
 		POOP_CASE(program, normal, is_realtime_if_allowed_but_not_in_safe_mode),
+		POOP_CASE(program, normal, tells_the_session_its_version),
+		POOP_CASE(core_dump, normal, holds_no_shared_memory_of_poopwm),
 		POOP_CASE(program, edge, asks_for_priority_if_realtime_is_forbidden),
 		POOP_CASE(program_options, normal, prints_its_version),
 		POOP_CASE(program_options, normal, version_is_semantic),
