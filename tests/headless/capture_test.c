@@ -467,10 +467,14 @@ static void check_size(const struct view *view, int width, int height) {
 
 // Whether the picture shows the monitor as it is now, looking at some pixels.
 static void compare(const struct view *view, struct wlr_output *with) {
+	assert_int_in_range(view->width, 1, with->width);
+	assert_int_in_range(view->height, 1, with->height);
+	uint32_t *pixels = poop_stage_look(&stage, with);
 	for (int y = 0; y < view->height; y += 7)
 		for (int x = 0; x < view->width; x += 7)
 			assert_int_equal(
-				color(view, x, y), poop_stage_color(&stage, with, x, y));
+				color(view, x, y), pixels[y * with->width + x] & 0xffffffU);
+	free(pixels);
 }
 
 POOP_TEST(screenshot, normal, it_shows_one_monitor) {

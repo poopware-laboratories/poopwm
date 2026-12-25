@@ -26,6 +26,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
 
 static void handle_shortcut(void *data, enum poop_shortcut shortcut) {
 	struct poop_stage *stage = data;
@@ -138,10 +140,8 @@ void poop_stage_draw(struct poop_stage *stage) {
 	poop_input_look_again(stage->input);
 }
 
-uint32_t poop_stage_color(
-	struct poop_stage *stage, struct wlr_output *monitor, int x, int y) {
-	assert_int_in_range(x, 0, monitor->width - 1);
-	assert_int_in_range(y, 0, monitor->height - 1);
+uint32_t *poop_stage_look(
+	struct poop_stage *stage, struct wlr_output *monitor) {
 	struct wlr_scene_output *output =
 		wlr_scene_get_scene_output(stage->scene, monitor);
 	assert_non_null(output);
@@ -157,9 +157,25 @@ uint32_t poop_stage_color(
 	assert_true(wlr_buffer_begin_data_ptr_access(state.buffer,
 		WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format, &stride));
 	const uint32_t *pixels = data;
-	uint32_t color = pixels[(size_t)y * (stride / sizeof(*pixels)) + (size_t)x];
+	size_t width = (size_t)monitor->width;
+	size_t height = (size_t)monitor->height;
+	uint32_t *copy = calloc(width * height, sizeof(*copy));
+	assert_non_null(copy);
+	for (size_t y = 0; y < height; y++)
+		memcpy(copy + y * width, pixels + y * (stride / sizeof(*pixels)),
+			width * sizeof(*copy));
 	wlr_buffer_end_data_ptr_access(state.buffer);
 	wlr_output_state_finish(&state);
+	return copy;
+}
+
+uint32_t poop_stage_color(
+	struct poop_stage *stage, struct wlr_output *monitor, int x, int y) {
+	assert_int_in_range(x, 0, monitor->width - 1);
+	assert_int_in_range(y, 0, monitor->height - 1);
+	uint32_t *pixels = poop_stage_look(stage, monitor);
+	uint32_t color = pixels[(size_t)y * (size_t)monitor->width + (size_t)x];
+	free(pixels);
 	return color & 0xffffffU;
 }
 
