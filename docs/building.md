@@ -78,6 +78,17 @@ on Alpine Linux edge (musl). On ARM64 the tests run on Fedora Rawhide (glibc) an
 Alpine Linux edge (musl). The container images are not pinned, so that we notice
 early when a new library or compiler breaks something.
 
+The ARM64 jobs keep their image with all packages in GitHub's cache, because Fedora's
+mirrors can take from 14 seconds to 20 minutes. They install the packages again when the
+list, `subprojects/*.wrap` or the workflow changes, or after a week without a run. Until
+then, only the x86-64 jobs notice new versions. To get them earlier, delete the caches that
+start with `image-arm64`:
+
+```sh
+gh cache list --key image-arm64
+gh cache delete <id>
+```
+
 `tools/{arch,fedora,alpine}-packages.txt` list what each of them needs.
 
 Actions are pinned in `.github/workflows/actions.lock`. After changing a `uses:`
