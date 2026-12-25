@@ -197,6 +197,21 @@ An app can also drag something that is only for itself, such as a tab. No other 
 of it. Of its own windows, wlroots tells it how the cursor moves there, but not which one
 that is.
 
+### Sandboxed apps
+
+Some protocols let an app watch or control others, for example to take screenshots. Every
+program may use those, except in a sandbox: there, an app has to ask through a portal.
+
+- **Who is in a sandbox,** we learn from the program that makes it, such as Flatpak. It gives
+  us a socket through `security-context-v1`, `src/platform/sandbox.c`, and all that connect
+  there count as sandboxed. Other sandboxes look to us like any other program.
+- **What they may use** is a list in `src/core/protocol.c`. All else is hidden from them, and
+  an app that takes it anyway is disconnected. So a new protocol stays hidden until somebody
+  has decided, and `tests/headless/sandbox_test.c` fails until then.
+- **They can't make a sandbox** in turn, or they could call themselves something else.
+- **After a crash of `poopwm`,** nobody listens on these sockets any more. A sandboxed app has
+  to be started again, even if its toolkit could connect again.
+
 ### Windows
 
 Three parts work together:
