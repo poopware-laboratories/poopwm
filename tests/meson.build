@@ -25,6 +25,8 @@ endif
 test_env = environment(
 	{
 		'WLR_BACKENDS': 'headless',
+		# Every test that needs a monitor adds one itself.
+		'WLR_HEADLESS_OUTPUTS': '0',
 		'WLR_RENDERER': 'pixman',
 	},
 )
@@ -86,6 +88,9 @@ server_faults = [
 	'wlr_renderer_autocreate',
 	'wlr_allocator_autocreate',
 	'wlr_scene_create',
+	'wlr_output_layout_create',
+	'wlr_output_init_render',
+	'wlr_scene_output_commit',
 	'wlr_backend_start',
 	'poop_sync_supported',
 	'wlr_linux_drm_syncobj_manager_v1_create',

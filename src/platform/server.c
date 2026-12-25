@@ -10,6 +10,8 @@
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_linux_drm_syncobj_v1.h>
+#include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
@@ -22,6 +24,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 
 enum {
@@ -41,9 +44,24 @@ struct poop_server {
 	struct wlr_renderer *renderer;
 	struct wlr_allocator *allocator;
 	struct wlr_scene *scene;
+	struct wlr_output_layout *layout;
+	struct wlr_scene_output_layout *scene_layout;
+	struct wl_listener new_output;
+	bool watching_outputs;
+	struct wl_list outputs; // poop_output.link
 	const char *socket; // owned by the display, or given.sun_path
 	struct sockaddr_un given; // address of a socket passed to us
 	int received_signal; // 0 until one arrives
+};
+
+// One monitor of the backend, and what we watch of it.
+struct poop_output {
+	struct wl_list link;
+	struct wlr_output *output;
+	struct wlr_scene_output *scene_output;
+	struct wl_listener frame;
+	struct wl_listener request_state;
+	struct wl_listener destroy;
 };
 
 // One of the backends inside server->backend, such as a parent session.
@@ -67,12 +85,17 @@ static void forget_part(struct backend_part *part) {
 }
 
 // wlroots destroys the backend by itself when a parent session it detected
-// ends.
+// ends. It asserts that nobody listens to it any more, so forget both
+// listeners here, not only in poop_server_destroy.
 static void handle_backend_destroy(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct poop_server *server =
 		wl_container_of(listener, server, backend_destroy);
 	wl_list_remove(&server->backend_destroy.link);
+	if (server->watching_outputs) {
+		wl_list_remove(&server->new_output.link);
+		server->watching_outputs = false;
+	}
 	server->backend = NULL;
 	wl_display_terminate(server->display);
 }
@@ -132,9 +155,108 @@ static void offer_explicit_sync(const struct poop_server *server) {
 	wlr_log(WLR_INFO, "Explicit sync: %s", offered ? "on" : "not available");
 }
 
+static void handle_output_frame(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct poop_output *output = wl_container_of(listener, output, frame);
+	// The scene draws only what changed, so a frame may have nothing to do.
+	(void)wlr_scene_output_commit(output->scene_output, NULL);
+	struct timespec now;
+	if (clock_gettime(CLOCK_MONOTONIC, &now) == 0)
+		wlr_scene_output_send_frame_done(output->scene_output, &now);
+}
+
+static void handle_output_request_state(
+	struct wl_listener *listener, void *data) {
+	struct poop_output *output =
+		wl_container_of(listener, output, request_state);
+	const struct wlr_output_event_request_state *event = data;
+	if (!wlr_output_commit_state(output->output, event->state))
+		wlr_log(WLR_ERROR, "Output %s: could not apply a requested state",
+			output->output->name);
+}
+
+static void forget_output(struct poop_output *output) {
+	wl_list_remove(&output->frame.link);
+	wl_list_remove(&output->request_state.link);
+	wl_list_remove(&output->destroy.link);
+	wl_list_remove(&output->link);
+	free(output);
+}
+
+// The backend destroys its outputs with itself, or earlier if a monitor goes.
+static void handle_output_destroy(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct poop_output *output = wl_container_of(listener, output, destroy);
+	forget_output(output);
+}
+
+// Switches a monitor on and gives it a place on the scene. A monitor that
+// cannot be set up costs one line, and the others still work.
+static void handle_new_output(struct wl_listener *listener, void *data) {
+	struct poop_server *server = wl_container_of(listener, server, new_output);
+	struct wlr_output *wlr_output = data;
+	struct poop_output *output = calloc(1, sizeof(*output));
+	if (output == NULL) {
+		wlr_log(WLR_ERROR, "Output %s: out of memory", wlr_output->name);
+		return;
+	}
+	output->output = wlr_output;
+
+	if (!wlr_output_init_render(
+			wlr_output, server->allocator, server->renderer)) {
+		wlr_log(
+			WLR_ERROR, "Output %s: cannot be rendered on", wlr_output->name);
+		free(output);
+		return;
+	}
+
+	struct wlr_output_state state;
+	wlr_output_state_init(&state);
+	wlr_output_state_set_enabled(&state, true);
+	struct wlr_output_mode *mode = wlr_output_preferred_mode(wlr_output);
+	if (mode != NULL)
+		wlr_output_state_set_mode(&state, mode);
+	bool committed = wlr_output_commit_state(wlr_output, &state);
+	wlr_output_state_finish(&state);
+	if (!committed) {
+		wlr_log(
+			WLR_ERROR, "Output %s: cannot be switched on", wlr_output->name);
+		free(output);
+		return;
+	}
+
+	// Left to right, in the order they arrive. The scene takes the scale of
+	// each output from the output itself.
+	struct wlr_output_layout_output *layout_output =
+		wlr_output_layout_add_auto(server->layout, wlr_output);
+	if (layout_output == NULL) {
+		wlr_log(WLR_ERROR, "Output %s: out of memory", wlr_output->name);
+		free(output);
+		return;
+	}
+	output->scene_output = wlr_scene_output_create(server->scene, wlr_output);
+	if (output->scene_output == NULL) {
+		wlr_log(WLR_ERROR, "Output %s: out of memory", wlr_output->name);
+		wlr_output_layout_remove(server->layout, wlr_output);
+		free(output);
+		return;
+	}
+	wlr_scene_output_layout_add_output(
+		server->scene_layout, layout_output, output->scene_output);
+
+	output->frame.notify = handle_output_frame;
+	wl_signal_add(&wlr_output->events.frame, &output->frame);
+	output->request_state.notify = handle_output_request_state;
+	wl_signal_add(&wlr_output->events.request_state, &output->request_state);
+	output->destroy.notify = handle_output_destroy;
+	wl_signal_add(&wlr_output->events.destroy, &output->destroy);
+	wl_list_insert(&server->outputs, &output->link);
+}
+
 // Fills in an empty server. On error, the caller releases what exists so far.
 static enum poop_error init(struct poop_server *server) {
 	wl_list_init(&server->parts);
+	wl_list_init(&server->outputs);
 	server->display = wl_display_create();
 	if (server->display == NULL)
 		return POOP_ERR_DISPLAY;
@@ -166,6 +288,17 @@ static enum poop_error init(struct poop_server *server) {
 	server->scene = wlr_scene_create();
 	if (server->scene == NULL)
 		return POOP_ERR_SCENE;
+	server->layout = wlr_output_layout_create(server->display);
+	if (server->layout == NULL)
+		return POOP_ERR_MEMORY;
+	server->scene_layout =
+		wlr_scene_attach_output_layout(server->scene, server->layout);
+	if (server->scene_layout == NULL)
+		return POOP_ERR_MEMORY;
+	// Before the backend starts, which is when it reports its outputs.
+	server->new_output.notify = handle_new_output;
+	wl_signal_add(&server->backend->events.new_output, &server->new_output);
+	server->watching_outputs = true;
 	return POOP_OK;
 }
 
@@ -247,8 +380,12 @@ void poop_server_destroy(struct poop_server *server) {
 	// create.
 	if (server->display != NULL)
 		wl_display_destroy_clients(server->display);
+	if (server->watching_outputs)
+		wl_list_remove(&server->new_output.link);
 	if (server->scene != NULL)
 		wlr_scene_node_destroy(&server->scene->tree.node);
+	if (server->layout != NULL)
+		wlr_output_layout_destroy(server->layout);
 	if (server->allocator != NULL)
 		wlr_allocator_destroy(server->allocator);
 	if (server->renderer != NULL)

@@ -130,6 +130,17 @@ adds `PRIORITY=normal` to its message on `--ready-fd`. The session then asks rtk
 the system bus, for a nice level of -10. **`poopwm` doesn't ask itself,** because its main
 loop must never wait for an answer. With `--safe`, it wants neither.
 
+## The compositor
+
+### Monitors
+
+Every output of the backend is switched on with its preferred mode and placed left
+to right in an output layout, in the order it arrives. `wlr_scene` draws each one
+at its own scale. On every frame the scene is committed, and clients are told that
+their frame is done. A monitor that cannot be set up costs one line, and the
+others still work. A monitor that arrives later is added, and one that goes away
+is forgotten.
+
 ## Core
 
 Plain C11 that takes values and returns values. It doesn't read the environment,

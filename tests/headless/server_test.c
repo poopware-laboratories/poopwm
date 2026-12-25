@@ -7,12 +7,16 @@
 #include "poopwm/core/sync.h"
 
 #include <wayland-server-core.h>
+#include <wayland-util.h>
 #include <wlr/backend.h>
+#include <wlr/backend/headless.h>
 #include <wlr/backend/multi.h>
 #include <wlr/backend/session.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_linux_drm_syncobj_v1.h>
+#include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
 
 #include <errno.h>
@@ -30,6 +34,15 @@
 
 // The step that fails next, or POOP_OK. The linker routes the calls here.
 static enum poop_error fault = POOP_OK;
+
+// What the server under test uses, for tests that act on it from the inside.
+static struct wl_display *last_display;
+static struct wl_event_loop *last_loop;
+static struct wlr_backend *last_backend;
+static struct wlr_scene *last_scene;
+static struct wlr_output_layout *last_layout;
+static int output_commits;
+static bool fail_render_init;
 
 // NOLINTBEGIN(bugprone-reserved-identifier): ld --wrap dictates these names
 #define FAULT(error, type, function, parameters, arguments, failed) \
@@ -50,14 +63,46 @@ FAULT(POOP_ERR_RENDERER, struct wlr_renderer *, wlr_renderer_autocreate,
 FAULT(POOP_ERR_ALLOCATOR, struct wlr_allocator *, wlr_allocator_autocreate,
 	(struct wlr_backend * backend, struct wlr_renderer *renderer),
 	(backend, renderer), NULL)
-FAULT(POOP_ERR_SCENE, struct wlr_scene *, wlr_scene_create, (void), (), NULL)
 FAULT(POOP_ERR_START, bool, wlr_backend_start, (struct wlr_backend * backend),
 	(backend), false)
 
-// What the server under test uses, for tests that act on it from the inside.
-static struct wl_display *last_display;
-static struct wl_event_loop *last_loop;
-static struct wlr_backend *last_backend;
+struct wlr_scene *__real_wlr_scene_create(void);
+struct wlr_scene *__wrap_wlr_scene_create(void);
+struct wlr_scene *__wrap_wlr_scene_create(void) {
+	last_scene = fault == POOP_ERR_SCENE ? NULL : __real_wlr_scene_create();
+	return last_scene;
+}
+
+struct wlr_output_layout *__real_wlr_output_layout_create(
+	struct wl_display *display);
+struct wlr_output_layout *__wrap_wlr_output_layout_create(
+	struct wl_display *display);
+struct wlr_output_layout *__wrap_wlr_output_layout_create(
+	struct wl_display *display) {
+	last_layout = __real_wlr_output_layout_create(display);
+	return last_layout;
+}
+
+bool __real_wlr_scene_output_commit(struct wlr_scene_output *scene_output,
+	const struct wlr_scene_output_state_options *options);
+bool __wrap_wlr_scene_output_commit(struct wlr_scene_output *scene_output,
+	const struct wlr_scene_output_state_options *options);
+bool __wrap_wlr_scene_output_commit(struct wlr_scene_output *scene_output,
+	const struct wlr_scene_output_state_options *options) {
+	output_commits++;
+	return __real_wlr_scene_output_commit(scene_output, options);
+}
+
+bool __real_wlr_output_init_render(struct wlr_output *output,
+	struct wlr_allocator *allocator, struct wlr_renderer *renderer);
+bool __wrap_wlr_output_init_render(struct wlr_output *output,
+	struct wlr_allocator *allocator, struct wlr_renderer *renderer);
+bool __wrap_wlr_output_init_render(struct wlr_output *output,
+	struct wlr_allocator *allocator, struct wlr_renderer *renderer) {
+	if (fail_render_init)
+		return false;
+	return __real_wlr_output_init_render(output, allocator, renderer);
+}
 
 struct wl_display *__real_wl_display_create(void);
 struct wl_display *__wrap_wl_display_create(void);
@@ -236,6 +281,123 @@ POOP_TEST(server_sync, failure, server_works_without_the_global) {
 	assert_int_equal(count_sync_offers(true, true), 1);
 }
 
+static void remember_backend(struct wlr_backend *backend, void *data) {
+	struct wlr_backend **found = (struct wlr_backend **)data;
+	*found = backend;
+}
+
+// The one backend inside the multi backend that WLR_BACKENDS asked for.
+static struct wlr_backend *only_backend(void) {
+	struct wlr_backend *found = NULL;
+	wlr_multi_for_each_backend(last_backend, remember_backend, (void *)&found);
+	assert_non_null(found);
+	return found;
+}
+
+static struct wlr_output *add_output(unsigned int width, unsigned int height) {
+	struct wlr_output *output =
+		wlr_headless_add_output(only_backend(), width, height);
+	assert_non_null(output);
+	return output;
+}
+
+static struct poop_server *start_with_monitors(void) {
+	last_scene = NULL;
+	last_layout = NULL;
+	output_commits = 0;
+	fail_render_init = false;
+	return start_server();
+}
+
+POOP_TEST(server_outputs, normal, a_new_output_is_switched_on_and_drawn) {
+	struct poop_server *server = start_with_monitors();
+	assert_non_null(last_scene);
+	assert_non_null(last_layout);
+	struct wlr_output *output = add_output(1920, 1080);
+	assert_true(output->enabled);
+	assert_int_equal(output->width, 1920);
+	assert_int_equal(output->height, 1080);
+	assert_ptr_equal(wlr_output_layout_output_at(last_layout, 0, 0), output);
+	assert_non_null(wlr_scene_get_scene_output(last_scene, output));
+	output_commits = 0;
+	wl_signal_emit_mutable(&output->events.frame, output);
+	assert_int_equal(output_commits, 1);
+	poop_server_destroy(server);
+}
+
+POOP_TEST(server_outputs, edge, each_output_gets_its_own_place) {
+	struct poop_server *server = start_with_monitors();
+	assert_non_null(last_layout);
+	struct wlr_output *first = add_output(800, 600);
+	struct wlr_output *second = add_output(640, 480);
+	assert_non_null(wlr_scene_get_scene_output(last_scene, first));
+	assert_non_null(wlr_scene_get_scene_output(last_scene, second));
+	struct wlr_output_layout_output *first_place =
+		wlr_output_layout_get(last_layout, first);
+	struct wlr_output_layout_output *second_place =
+		wlr_output_layout_get(last_layout, second);
+	assert_non_null(first_place);
+	assert_non_null(second_place);
+	assert_true(second_place->x >= first_place->x + 800);
+	assert_int_equal(second_place->y, first_place->y);
+	poop_server_destroy(server);
+}
+
+POOP_TEST(server_outputs, edge, a_requested_state_is_applied) {
+	struct poop_server *server = start_with_monitors();
+	struct wlr_output *output = add_output(800, 600);
+	struct wlr_output_state state;
+	wlr_output_state_init(&state);
+	wlr_output_state_set_custom_mode(&state, 1024, 768, 0);
+	wlr_output_state_set_scale(&state, 2);
+	struct wlr_output_event_request_state event = {
+		.output = output,
+		.state = &state,
+	};
+	wl_signal_emit_mutable(&output->events.request_state, &event);
+	wlr_output_state_finish(&state);
+	assert_int_equal(output->width, 1024);
+	assert_int_equal(output->height, 768);
+	assert_true(output->scale == 2);
+	int width = 0;
+	int height = 0;
+	wlr_output_effective_resolution(output, &width, &height);
+	assert_int_equal(width, 512);
+	assert_int_equal(height, 384);
+	poop_server_destroy(server);
+}
+
+POOP_TEST(server_outputs, edge, a_removed_output_is_forgotten) {
+	struct poop_server *server = start_with_monitors();
+	assert_non_null(last_layout);
+	struct wlr_output *first = add_output(800, 600);
+	struct wlr_output *second = add_output(640, 480);
+	wlr_output_destroy(second);
+	int outputs = 0;
+	struct wlr_output_layout_output *place = NULL;
+	wl_list_for_each(place, &last_layout->outputs, link) outputs++;
+	assert_int_equal(outputs, 1);
+	assert_ptr_equal(wlr_output_layout_output_at(last_layout, 0, 0), first);
+	output_commits = 0;
+	wl_signal_emit_mutable(&first->events.frame, first);
+	assert_int_equal(output_commits, 1);
+	poop_server_destroy(server);
+}
+
+POOP_TEST(server_outputs, failure, an_output_that_cannot_be_set_up_is_skipped) {
+	struct poop_server *server = start_with_monitors();
+	assert_non_null(last_layout);
+	fail_render_init = true;
+	struct wlr_output *bad = add_output(800, 600);
+	fail_render_init = false;
+	assert_null(wlr_scene_get_scene_output(last_scene, bad));
+	assert_null(wlr_output_layout_output_at(last_layout, 0, 0));
+	struct wlr_output *good = add_output(640, 480);
+	assert_non_null(wlr_scene_get_scene_output(last_scene, good));
+	assert_ptr_equal(wlr_output_layout_output_at(last_layout, 0, 0), good);
+	poop_server_destroy(server);
+}
+
 // A socket as poopwm-session would pass it on.
 struct given_socket {
 	int fd;
@@ -334,11 +496,6 @@ static int run_with_watchdog(struct poop_server *server) {
 
 static void destroy_backend(void *data) { wlr_backend_destroy(data); }
 
-static void remember_backend(struct wlr_backend *backend, void *data) {
-	struct wlr_backend **found = (struct wlr_backend **)data;
-	*found = backend;
-}
-
 POOP_TEST(server_run, normal, stops_on_sigterm) {
 	struct poop_server *server = start_server();
 	assert_int_equal(raise(SIGTERM), 0);
@@ -405,6 +562,13 @@ int main(void) {
 		POOP_CASE(server_sync, normal, offered_once_when_supported),
 		POOP_CASE(server_sync, edge, offered_only_with_a_gpu),
 		POOP_CASE(server_sync, failure, server_works_without_the_global),
+		POOP_CASE(
+			server_outputs, normal, a_new_output_is_switched_on_and_drawn),
+		POOP_CASE(server_outputs, edge, each_output_gets_its_own_place),
+		POOP_CASE(server_outputs, edge, a_requested_state_is_applied),
+		POOP_CASE(server_outputs, edge, a_removed_output_is_forgotten),
+		POOP_CASE(server_outputs, failure,
+			an_output_that_cannot_be_set_up_is_skipped),
 		POOP_CASE(server_socket_fd, normal, serves_clients_on_the_given_socket),
 		POOP_CASE(server_socket_fd, edge, keeps_the_path_for_a_restart),
 		POOP_CASE(
