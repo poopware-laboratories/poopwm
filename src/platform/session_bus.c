@@ -7,6 +7,7 @@
 #include "poopwm/platform/bus.h"
 #include "poopwm/platform/clock.h"
 #include "poopwm/platform/probe.h"
+#include "poopwm/platform/program_path.h"
 #include "poopwm/platform/spawn.h"
 
 #include <errno.h>
@@ -27,6 +28,8 @@ enum { ANSWER_TIMEOUT_MS = 2000 };
 
 #define VARIABLE "DBUS_SESSION_BUS_ADDRESS"
 #define DAEMON "dbus-daemon"
+
+enum { PATH_SIZE = 4096 };
 
 static void go_on_without(const char *reason) {
 	(void)fprintf(stderr, "poopwm-session: %s; going on without it\n", reason);
@@ -83,6 +86,11 @@ enum poop_bus_choice poop_session_bus_choose(char *address, size_t size) {
 		address[0] = '\0';
 	return poop_bus_choose(
 		getenv(VARIABLE), fits && poop_socket_answers(usual.sun_path));
+}
+
+bool poop_session_bus_can_start(void) {
+	char path[PATH_SIZE];
+	return poop_program_find(DAEMON, path, sizeof(path));
 }
 
 void poop_session_bus_begin(struct poop_session_bus *bus) {

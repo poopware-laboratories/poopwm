@@ -42,6 +42,9 @@ struct poop_session_bus {
 // empty text if there is no place for it.
 enum poop_bus_choice poop_session_bus_choose(char *address, size_t size);
 
+// Whether it could start one of its own.
+bool poop_session_bus_can_start(void);
+
 // Finds a bus or starts one. Sets DBUS_SESSION_BUS_ADDRESS once it is known.
 void poop_session_bus_begin(struct poop_session_bus *bus);
 

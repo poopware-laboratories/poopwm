@@ -101,9 +101,21 @@ void poop_bus_request_priority(
 }
 
 void poop_bus_find_x11_session(struct poop_bus *system, uid_t user,
-	const char *own_id, poop_bus_found_x11 found, void *data) {
+	const char *own_id, poop_bus_found found, void *data) {
 	(void)system;
 	(void)user;
 	(void)own_id;
 	found(data, false);
+}
+
+void poop_bus_find_unit(
+	struct poop_bus *bus, const char *unit, poop_bus_found found, void *data) {
+	(void)bus;
+	(void)unit;
+	found(data, false);
+}
+
+void poop_bus_find_service(
+	struct poop_bus *bus, const char *name, poop_bus_found found, void *data) {
+	poop_bus_find_unit(bus, name, found, data);
 }
