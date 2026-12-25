@@ -164,9 +164,10 @@ lid switches are ignored so far.
   Apps see neither the press nor the release of the key. Until there is a config file, a test
   makes sure that a 60 % keyboard has the keys for all of them.
 - **Pointers** move one cursor across all monitors. It is hidden while there is none. The
-  app below it gets what they do, and decides how it looks there. While a button is held,
-  it keeps getting that, wherever the cursor goes. After each frame we look again what is
-  below the cursor, because windows also move without it.
+  app below it gets what they do, and decides how it looks there: with a picture, or with
+  the name of a cursor from our theme. While a button is held, it keeps getting that,
+  wherever the cursor goes. After each frame we look again what is below the cursor,
+  because windows also move without it.
 - **The focus** gets the keys. Only a click or a shortcut moves it, never the cursor alone.
   The app that was clicked learns about the click afterwards.
 
@@ -207,6 +208,8 @@ Three parts work together:
   such as those made with GTK.
 - **An app that wants to be maximized or to cover the monitor** gets an answer, as it has
   to, but stays in its tile until there are fullscreen windows.
+- **Scale:** each window and menu learns the scale of its monitor before it draws the first
+  time, so that it is sharp from the start. Later, `wlr_scene` tells it when that changes.
 - **Menus** are above all tiles, and may cover a neighbor. They move or flip to stay on the
   monitor. A click elsewhere closes them, and so does a new focus.
 - **When a monitor goes,** its windows move to the closest one. Without any, they wait.
