@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -82,8 +83,8 @@ class HistoryTest(unittest.TestCase):
     def green(self, subject="feat: add b", **extra):
         return self.commit(subject, {"src/b.c": "real", "results": "", **extra})
 
-    def check(self, base="main"):
-        return tdd.check_history(self.repo, base, fake_run)
+    def check(self, base="main", run=fake_run):
+        return tdd.check_history(self.repo, base, run, workers=3)
 
     def printed(self):
         output = io.StringIO()
@@ -333,6 +334,43 @@ class HistoryTest(unittest.TestCase):
         self.commit("docs: here", {"notes": "x"})
         self.git("merge", "-q", "--no-edit", "side")
         self.assert_problem("merge")
+
+    def test_commits_run_at_the_same_time_in_trees_of_their_own(self):
+        self.red()
+        self.green()
+        self.commit("docs: explain b", {"docs/b.md": "b"})
+        everyone = threading.Barrier(3, timeout=20)
+        seen = set()
+
+        def run(tree):
+            everyone.wait()  # raises if the others don't come
+            seen.add(tree)
+            return fake_run(tree)
+
+        self.assertEqual(self.check(run=run), [])
+        self.assertEqual(len(seen), 3)
+
+    def test_every_commit_runs_once_even_with_few_workers(self):
+        self.red()
+        self.green()
+        for number in range(5):
+            self.commit(f"docs: explain b, part {number}", {"docs/b.md": str(number)})
+        heads = []
+
+        def run(tree):
+            heads.append((tree / ".git").exists() and tdd._lines(tree, "rev-parse", "HEAD")[0])
+            return fake_run(tree)
+
+        self.assertEqual(self.check(run=run), [])
+        self.assertEqual(sorted(heads), sorted(self.git("rev-list", "main..HEAD").splitlines()))
+
+    def test_a_problem_belongs_to_its_commit(self):
+        self.red()
+        self.green()
+        self.commit("docs: explain b", {"docs/b.md": "b"})
+        sha = self.commit("refactor: break b", {"src/b.c": "wrong", "broken": "yes"})
+        self.commit("refactor: repair b", {"src/b.c": "real", "broken": None})
+        self.assert_problem(sha, "does not build")
 
     def test_worktree_is_removed_even_when_the_run_raises(self):
         self.red()

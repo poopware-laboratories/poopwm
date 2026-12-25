@@ -73,6 +73,17 @@ in it, cmocka itself may trigger a report while it prints the failure, because c
 is not instrumented: look at the failure first. PoopWM is single-threaded so far, so `thread` mostly guards
 against future mistakes. Sanitizer builds are not optimized and don't use mimalloc.
 
+## Speed
+
+Everything uses all cores that it may use, and `tools/dev check` runs its steps at the same
+time. Compilers and linters run at low priority, so that they never make a test late.
+
+Tests of a session mostly wait, for example until a program that ignores SIGTERM gets
+killed. Their programs run in parts next to each other: Meson starts them with `POOP_PART`,
+such as `2/8` for the third of eight parts. So **every test has to work on its own and next
+to all others**, with a runtime directory of its own. If you add a long one to a program,
+raise the number of its parts in `tests/meson.build`.
+
 ## What the checks can't do
 
 `tools/dev tdd` proves that the tests of a `feat:` or `fix:` commit failed before its
