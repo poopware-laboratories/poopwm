@@ -104,8 +104,8 @@ void poop_bus_start_app(struct poop_bus *bus, const struct poop_bus_app *app,
 	poop_bus_app_refused refused);
 
 // Asks logind, on the system bus, whether user has an X11 session besides the
-// one called own_id, which may be NULL. If nobody answers, there is none. Those
-// that are about to end don't count.
+// one called own_id, which may be NULL and has to stay valid until then. If
+// nobody answers, there is none. Those that are about to end don't count.
 typedef void (*poop_bus_found_x11)(void *data, bool present);
 void poop_bus_find_x11_session(struct poop_bus *system, uid_t user,
 	const char *own_id, poop_bus_found_x11 found, void *data);
