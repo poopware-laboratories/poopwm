@@ -141,6 +141,18 @@ their frame is done. A monitor that cannot be set up costs one line, and the
 others still work. A monitor that arrives later is added, and one that goes away
 is forgotten.
 
+### Layout
+
+The windows of a monitor form a tree in `src/core/layout.c`. Leaves hold windows,
+and containers split their space horizontally or vertically. A new window takes
+half of the focused window's space. `split` wraps the focused window in a new
+container, so the next window joins it there and can nest. Weights decide the
+shares, and the last child takes the rounding remainder, so the rectangles have
+no gaps. Focus moves in tree order or to the nearest window in a direction, by
+the rectangles of the last arrangement. Resizing moves a boundary by a number of
+pixels. The compositor maps window ids to its own objects and places scene nodes
+at the rectangles.
+
 ## Core
 
 Plain C11 that takes values and returns values. It doesn't read the environment,
