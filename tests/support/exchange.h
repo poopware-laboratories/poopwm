@@ -70,6 +70,11 @@ const char *poop_app_paste(struct poop_app *app, struct poop_app *from);
 const char *poop_app_paste_selected(
 	struct poop_app *app, struct poop_app *from);
 
+// For other ways to paste, after app has asked for the text through the second
+// end of a pipe. Closes both ends.
+const char *poop_app_receive(
+	struct poop_app *app, struct poop_app *from, const int ends[2]);
+
 // Starts to drag a text out of a window, because of the click with serial. NULL
 // is something that only the app itself understands. The picture is a square of
 // this size and color, or nothing if size is 0.

@@ -118,6 +118,7 @@ app_headers = []
 foreach name, folder : {
 	'alpha-modifier-v1': 'staging/alpha-modifier',
 	'cursor-shape-v1': 'staging/cursor-shape',
+	'ext-data-control-v1': 'staging/ext-data-control',
 	'fractional-scale-v1': 'staging/fractional-scale',
 	'presentation-time': 'stable/presentation-time',
 	'primary-selection-unstable-v1': 'unstable/primary-selection',
@@ -221,6 +222,7 @@ test(
 
 foreach name : [
 	'app_input',
+	'clipboard_manager',
 	'dialogs',
 	'exchange',
 	'scaling',

@@ -25,7 +25,7 @@
 
 enum { MOST_OFFERS = 100, NAME_SIZE = 64 };
 
-static const char powerful[] = "wp_security_context_manager_v1";
+static const char maker_protocol[] = "wp_security_context_manager_v1";
 
 static struct poop_server *server;
 static struct wl_display *display; // of the server
@@ -117,7 +117,7 @@ static struct sandbox sandbox;
 static void make_sandbox(void) {
 	struct offers offers;
 	look(&outside, &offers);
-	uint32_t id = find(&offers, powerful);
+	uint32_t id = find(&offers, maker_protocol);
 	assert_int_not_equal(id, 0);
 	struct wp_security_context_manager_v1 *manager = wl_registry_bind(
 		offers.registry, id, &wp_security_context_manager_v1_interface, 1);
@@ -183,25 +183,37 @@ static void log_out(void) {
 	poop_server_destroy(server);
 }
 
-static void append(char *text, size_t size, const char *name) {
-	size_t length = strlen(text);
-	(void)snprintf(text + length, size - length, "%s ", name);
+// They can watch or control other apps, so they have to be hidden.
+static const char *const powerful[] = {
+	"ext_data_control_manager_v1",
+	"wp_security_context_manager_v1",
+	"zwlr_data_control_manager_v1",
+};
+
+static bool is_powerful(const char *name) {
+	for (size_t i = 0; i < sizeof(powerful) / sizeof(powerful[0]); i++)
+		if (strcmp(powerful[i], name) == 0)
+			return true;
+	return false;
 }
 
 // If this fails after you have added a protocol, decide: if apps in a sandbox
-// may use it, add it to src/core/protocol.c, or else to what is hidden here.
+// may use it, add it to src/core/protocol.c, or else to the list above.
 POOP_TEST(sandbox, normal, only_powerful_protocols_are_hidden) {
 	log_in();
 	struct offers all;
 	struct offers some;
 	look(&outside, &all);
 	look(&inside, &some);
-	char hidden[1024] = "";
-	for (int i = 0; i < all.count; i++)
-		if (find(&some, all.names[i]) == 0)
-			append(hidden, sizeof(hidden), all.names[i]);
-	assert_string_equal(hidden, "wp_security_context_manager_v1 ");
-	assert_int_equal(some.count, all.count - 1);
+	assert_int_not_equal(find(&all, maker_protocol), 0);
+	int hidden = 0;
+	for (int i = 0; i < all.count; i++) {
+		bool is_hidden = find(&some, all.names[i]) == 0;
+		if (is_hidden != is_powerful(all.names[i]))
+			fail_msg("%s is %s", all.names[i], is_hidden ? "hidden" : "shown");
+		hidden += is_hidden ? 1 : 0;
+	}
+	assert_int_equal(some.count, all.count - hidden);
 	wl_registry_destroy(all.registry);
 	wl_registry_destroy(some.registry);
 	log_out();
@@ -228,8 +240,8 @@ POOP_TEST(sandbox, edge, it_outlives_its_maker) {
 	struct offers some;
 	look(&outside, &all);
 	look(&late, &some);
-	assert_int_not_equal(find(&all, powerful), 0);
-	assert_int_equal(find(&some, powerful), 0);
+	assert_int_not_equal(find(&all, maker_protocol), 0);
+	assert_int_equal(find(&some, maker_protocol), 0);
 	assert_int_not_equal(find(&some, "wl_compositor"), 0);
 	wl_registry_destroy(all.registry);
 	wl_registry_destroy(some.registry);
@@ -268,7 +280,7 @@ POOP_TEST(sandbox, failure, taking_a_hidden_one_ends_only_that_app) {
 	log_in();
 	struct offers offers;
 	look(&outside, &offers);
-	uint32_t id = find(&offers, powerful);
+	uint32_t id = find(&offers, maker_protocol);
 	assert_int_not_equal(id, 0);
 	struct wp_security_context_manager_v1 *guessed = wl_registry_bind(
 		inside.registry, id, &wp_security_context_manager_v1_interface, 1);

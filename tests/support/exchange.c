@@ -298,7 +298,7 @@ void poop_app_select(struct poop_app *app, const char *text, uint32_t serial) {
 }
 
 // Closes the end that the other app writes to, and reads what it wrote.
-static const char *receive(
+const char *poop_app_receive(
 	struct poop_app *app, struct poop_app *from, const int ends[2]) {
 	static char text[64];
 	poop_app_sync(app);
@@ -319,7 +319,7 @@ const char *poop_app_paste(struct poop_app *app, struct poop_app *from) {
 	int ends[2] = {-1, -1};
 	assert_int_equal(pipe(ends), 0);
 	wl_data_offer_receive(app->exchange.clipboard, TEXT, ends[1]);
-	return receive(app, from, ends);
+	return poop_app_receive(app, from, ends);
 }
 
 const char *poop_app_paste_selected(
@@ -330,7 +330,7 @@ const char *poop_app_paste_selected(
 	assert_int_equal(pipe(ends), 0);
 	zwp_primary_selection_offer_v1_receive(
 		app->exchange.primary, TEXT, ends[1]);
-	return receive(app, from, ends);
+	return poop_app_receive(app, from, ends);
 }
 
 void poop_app_drag(struct poop_app_window *window, const char *text,
@@ -367,7 +367,7 @@ const char *poop_app_take(struct poop_app *app, struct poop_app *from) {
 	int ends[2] = {-1, -1};
 	assert_int_equal(pipe(ends), 0);
 	wl_data_offer_receive(exchange->incoming, TEXT, ends[1]);
-	const char *text = receive(app, from, ends);
+	const char *text = poop_app_receive(app, from, ends);
 	wl_data_offer_finish(exchange->incoming);
 	drop_offer(&exchange->incoming);
 	poop_app_sync(app);

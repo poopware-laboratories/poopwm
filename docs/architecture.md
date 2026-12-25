@@ -185,8 +185,12 @@ there and does not end the frame of the buttons, so we do both.
 Apps hand the data to each other. We only say who may offer it and who hears of it.
 
 - **Copied and selected things** are separate, `src/platform/selection.c`. The middle button
-  pastes the latter. Only the app with the focus learns what there is: it could be a
-  password. Both go when the app that offers them does.
+  pastes the latter. Of the apps, only the one with the focus learns what there is: it could
+  be a password. Both go when the app that offers them does.
+- **Clipboard managers,** such as `cliphist` or `wl-paste`, may read and replace both at any
+  time, without a window. So one can keep what an app leaves behind. Every program outside a
+  [sandbox](#sandboxed-apps) can do that, through `ext-data-control-v1` or its older version
+  `wlr-data-control-unstable-v1`.
 - **Dragging,** `src/platform/drag.c`, takes a held button on the app that asks for it.
   Meanwhile, no app gets keys or the pointer, and a new focus has to wait. Shortcuts still
   work. Dropping something on a window doesn't focus it, because that is not a click.

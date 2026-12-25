@@ -184,6 +184,8 @@ and devices. All of it takes C and wlroots.
 - [x] `xdg-dialog-v1`: dialogs that block their window. A click on it goes to the dialog
 - [x] `security-context-v1`: marks the connections of
   [sandboxed apps](docs/architecture.md#sandboxed-apps)
+- [x] `ext-data-control-v1` and `wlr-data-control-unstable-v1`:
+  [clipboard managers](docs/architecture.md#copy-and-paste). Hidden from sandboxed apps
 
 ### First: what a terminal needs
 
@@ -235,7 +237,6 @@ in a sandbox, such as Flatpak. Those have to ask through a portal. A new protoco
   screen sharing
 - [ ] `wlr-screencopy-unstable-v1` and `wlr-export-dmabuf-unstable-v1`: the same for older
   programs
-- [ ] `ext-data-control-v1` and `wlr-data-control-unstable-v1`: clipboard managers
 - [ ] `ext-foreign-toplevel-list-v1` and `wlr-foreign-toplevel-management-unstable-v1`:
   taskbars
 - [ ] `ext-workspace-v1`: workspaces in a bar
