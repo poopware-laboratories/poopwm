@@ -24,6 +24,7 @@ static const char *const harmless[] = {
 	"xdg_activation_v1",
 	"xdg_wm_base",
 	"xdg_wm_dialog_v1",
+	"zwp_idle_inhibit_manager_v1",
 	"zwp_linux_dmabuf_v1",
 	"zwp_primary_selection_device_manager_v1",
 	"zxdg_decoration_manager_v1",

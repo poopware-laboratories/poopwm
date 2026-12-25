@@ -45,7 +45,7 @@ const struct poop_press *poop_input_press(const struct poop_input *input);
 void poop_input_focus(struct poop_input *input, struct wlr_surface *surface);
 
 // Call this when something else may be below the cursor now, although nobody
-// has moved it.
+// has moved it, or when a video may have been covered.
 void poop_input_look_again(struct poop_input *input);
 
 // Call this before the layout is destroyed. The backend may be gone already.
