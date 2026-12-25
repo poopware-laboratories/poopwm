@@ -193,6 +193,28 @@ computer for a while. `src/platform/idle.c` tells them, and does nothing else by
 - **A video that starts when nobody is there** counts as if somebody came back, so the screen
   goes on again. The protocol wants it to stay off. wlroots does it this way.
 
+### Screenshots and screen sharing
+
+`src/platform/capture.c` lets programs such as `grim` and OBS take pictures of a monitor,
+through `ext-image-copy-capture-v1`, or the older `wlr-screencopy-unstable-v1` and
+`wlr-export-dmabuf-unstable-v1`. Every program outside a [sandbox](#sandboxed-apps) can do
+that. PoopWM doesn't ask, and doesn't show it.
+
+- **A program gets the finished picture,** as the monitor does, in all its pixels. Windows
+  that nobody can see are not in it.
+- **To share the screen,** it asks for one picture after the other. The next one comes with
+  the next change, so a screen where nothing moves costs nothing.
+- **Meanwhile, the monitor shows less by itself.** The picture of a game that covers it takes
+  the longer way through our drawing, and so does the cursor, if the program wants that. A
+  crash of the program ends this, too.
+- **The cursor can be on a picture that is meant to be without it:** while another program
+  takes pictures with the cursor, and after that until the cursor changes its look. wlroots
+  does it this way.
+- **Single windows** can't be captured yet. That needs the list of windows for taskbars.
+
+Apps in a sandbox, and browsers, ask through a portal. That one has to ask the user which
+monitor to share, and it can't yet, see [Share the screen](installing.md#share-the-screen).
+
 ### Copy and paste
 
 Apps hand the data to each other. We only say who may offer it and who hears of it.

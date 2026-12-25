@@ -53,6 +53,25 @@ systemd doesn't look for units below such a prefix. Show it where they are, once
 systemctl --user link /opt/poopwm/lib/systemd/user/poopwm-session*.target
 ```
 
+## Share the screen
+
+Programs that take pictures of the screen themselves, such as `grim`, `wf-recorder` or OBS,
+work right away. Browsers and apps in a sandbox ask through a portal. That needs PipeWire
+and `xdg-desktop-portal-wlr`, and one step more for now: all the menus with which it could
+ask you for the monitor need a protocol that PoopWM doesn't have yet. So sharing fails,
+unless you choose a monitor before, in `~/.config/xdg-desktop-portal-wlr/config`:
+
+```ini
+[screencast]
+chooser_type=none
+output_name=DP-1
+```
+
+`wayland-info` shows the names of your monitors. The file counts from the next login.
+
+**With it, every app that asks gets this monitor without a question,** also one in a sandbox.
+Delete the file when you don't need it any more.
+
 ## If it crashes
 
 Each crash of `poopwm` leaves a text file in `~/.local/state/poopwm/crashes`, or below

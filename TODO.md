@@ -86,7 +86,10 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
 - [x] **Copy and paste,** also by drag and drop\
   [design](docs/architecture.md#copy-and-paste)
 - [ ] **Screenshots and screen sharing**\
-  C, wlroots, portals · needs monitors · [design](docs/decisions/0007-simd.md)
+  C, wlroots, portals · needs `wlr-layer-shell-unstable-v1` ·
+  [design](docs/decisions/0007-simd.md)\
+  [Programs can do it](docs/architecture.md#screenshots-and-screen-sharing). Missing: a
+  portal that asks which monitor to share, and a shortcut for a screenshot
 - [ ] **Lock screen** that stays locked if it crashes\
   C, wlroots · needs the keyboard and monitors ·
   [design](docs/decisions/0006-processes-and-threads.md)
@@ -189,6 +192,10 @@ and devices. All of it takes C and wlroots.
 - [x] `ext-idle-notify-v1`: [when nobody is there](docs/architecture.md#nobody-there).
   Hidden from sandboxed apps
 - [x] `idle-inhibit-unstable-v1`: a video keeps the screen on
+- [x] `ext-image-copy-capture-v1`, `ext-image-capture-source-v1` and
+  `wlr-screencopy-unstable-v1`:
+  [screenshots and screen sharing](docs/architecture.md#screenshots-and-screen-sharing) of a
+  monitor. Hidden from sandboxed apps
 
 ### First: what a terminal needs
 
@@ -234,12 +241,10 @@ in a sandbox, such as Flatpak. Those have to ask through a portal. A new protoco
 
 - [ ] `wlr-layer-shell-unstable-v1`: bars, launchers, notifications and wallpapers
 - [ ] `ext-session-lock-v1`: lock screens
-- [ ] `ext-image-copy-capture-v1` and `ext-image-capture-source-v1`: screenshots and
-  screen sharing
-- [ ] `wlr-screencopy-unstable-v1` and `wlr-export-dmabuf-unstable-v1`: the same for older
-  programs
+- [ ] `wlr-export-dmabuf-unstable-v1`: screenshots that stay on the GPU. Offered, but the tests
+  have no GPU to take one
 - [ ] `ext-foreign-toplevel-list-v1` and `wlr-foreign-toplevel-management-unstable-v1`:
-  taskbars
+  taskbars, and with `ext-image-capture-source-v1` also screenshots of a single window
 - [ ] `ext-workspace-v1`: workspaces in a bar
 - [ ] `wlr-output-management-unstable-v1`: arrange monitors
 - [ ] `wlr-output-power-management-unstable-v1`: switch monitors off
