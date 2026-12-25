@@ -12,6 +12,7 @@
 #include "poopwm/platform/listen_socket.h"
 #include "poopwm/platform/priority.h"
 #include "poopwm/platform/probe.h"
+#include "poopwm/platform/reaper.h"
 #include "poopwm/platform/services.h"
 #include "poopwm/platform/session_bus.h"
 #include "poopwm/platform/spawn.h"
@@ -34,6 +35,7 @@
 
 enum {
 	STOP_TIMEOUT_MS = 5000,
+	KILL_TIMEOUT_MS = 1000, // for what can't even be killed
 	// systemd ignores a start of apps that have not noticed the crash yet.
 	SETTLE_AFTER_CRASH_MS = 2000,
 	// How shells report a program that they could not run.
@@ -49,7 +51,8 @@ enum phase {
 	PHASE_STOPPING_SERVICES, // the session ends
 	PHASE_STOPPING, // the compositor
 	PHASE_TAKING_BACK, // what we told others about the session
-	PHASE_STOPPING_BUS, // our own one, as the last program
+	PHASE_STOPPING_BUS, // our own one
+	PHASE_CLEANING_UP, // what the bus or a killed program left
 	PHASE_ENDED,
 };
 
@@ -63,6 +66,7 @@ struct session {
 	struct poop_priority priority; // of the compositor
 	struct poop_services services;
 	int64_t services_due; // when to start them, or POOP_NEVER
+	bool uses_force; // to clean up
 	bool was_ready; // the compositor, at least once
 	enum phase phase;
 	int64_t started; // when the compositor was
@@ -134,6 +138,7 @@ static bool has_neighbor(const struct session *session) {
 // While the compositor still runs, if it does.
 static void end(struct session *session, enum poop_error result) {
 	session->result = result;
+	poop_services_pause(&session->services);
 	poop_services_stop(&session->services,
 		poop_session_bus_systemd(&session->bus), has_neighbor(session));
 	enter(session, PHASE_STOPPING_SERVICES, STOP_TIMEOUT_MS);
@@ -146,6 +151,7 @@ static void take_back(struct session *session) {
 }
 
 static void handle_failure(struct session *session, const char *what) {
+	poop_services_pause(&session->services);
 	int64_t now = poop_now_ms();
 	if (session->phase == PHASE_STARTING)
 		session->starting_ms = now - session->started;
@@ -184,9 +190,7 @@ static void start_compositor(struct session *session) {
 		enter(session, PHASE_STARTING, session->config->ready_timeout_ms);
 		return;
 	}
-	// Only a shortage can pass.
-	if (error == EAGAIN || error == ENOMEM || error == EMFILE ||
-		error == ENFILE) {
+	if (poop_spawn_may_work_later(error)) {
 		char what[128];
 		(void)snprintf(
 			what, sizeof(what), "could not be started (%s)", strerror(error));
@@ -250,8 +254,23 @@ static void start_services(struct session *session) {
 	if (poop_now_ms() < services_deadline(session))
 		return;
 	session->services_due = POOP_NEVER;
-	poop_services_start(&session->services,
-		poop_session_bus_systemd(&session->bus), has_neighbor(session));
+	const struct poop_session_env env = read_environment();
+	const struct poop_announcement changes =
+		poop_announce_plan(&env, session->listener->name);
+	const struct poop_services_host host = {
+		.systemd = poop_session_bus_systemd(&session->bus),
+		.others_have_them = session->inside_another || session->bus.is_shared,
+		.others_by_now = has_neighbor(session),
+		.changes = &changes,
+	};
+	poop_services_start(&session->services, &host);
+}
+
+// Those that systemd doesn't run. The compositor and the bus end later.
+static bool end_children(struct session *session, bool by_force) {
+	const pid_t keep[] = {session->compositor, session->bus.daemon};
+	return poop_services_end_children(
+		&session->services, keep, sizeof(keep) / sizeof(keep[0]), by_force);
 }
 
 // The message ends with an empty line. The end of the file without one means
@@ -287,11 +306,7 @@ static bool is_final(int exit_status) {
 		exit_status == EXIT_NOT_EXECUTABLE || exit_status == EXIT_NOT_FOUND;
 }
 
-static void reap_compositor(struct session *session) {
-	int status = 0;
-	if (session->compositor == 0 ||
-		waitpid(session->compositor, &status, WNOHANG) != session->compositor)
-		return;
+static void handle_compositor_end(struct session *session, int status) {
 	session->compositor = 0;
 	close_ready_fd(session);
 
@@ -309,10 +324,25 @@ static void reap_compositor(struct session *session) {
 			WEXITSTATUS(status));
 		end(session, POOP_ERR_SESSION);
 	} else {
-		(void)snprintf(what, sizeof(what), "%s %d",
-			WIFEXITED(status) ? "failed with status" : "was ended by signal",
-			WIFEXITED(status) ? WEXITSTATUS(status) : WTERMSIG(status));
+		poop_spawn_describe_end(status, what, sizeof(what));
 		handle_failure(session, what);
+	}
+}
+
+// Orphans of any program in the session become our children, so there can be
+// some that we have not started.
+static void reap(struct session *session) {
+	int status = 0;
+	// The compositor first, because its end explains those of others.
+	if (session->compositor != 0 &&
+		waitpid(session->compositor, &status, WNOHANG) == session->compositor)
+		handle_compositor_end(session, status);
+	pid_t child = 0;
+	while ((child = waitpid(-1, &status, WNOHANG)) > 0) {
+		if (child == session->compositor)
+			handle_compositor_end(session, status);
+		poop_session_bus_note_end(&session->bus, child);
+		poop_services_note_end(&session->services, child, status);
 	}
 }
 
@@ -329,6 +359,7 @@ static void handle_deadline(struct session *session) {
 	if (session->phase == PHASE_STOPPING_SERVICES) {
 		(void)fputs(
 			"poopwm-session: the services did not stop in time\n", stderr);
+		(void)end_children(session, true);
 		stop_compositor(session);
 		return;
 	}
@@ -339,6 +370,12 @@ static void handle_deadline(struct session *session) {
 	if (session->phase == PHASE_STOPPING_BUS) {
 		poop_session_bus_kill(&session->bus);
 		session->deadline = POOP_NEVER;
+		return;
+	}
+	if (session->phase == PHASE_CLEANING_UP) {
+		enter(session, session->uses_force ? PHASE_ENDED : PHASE_CLEANING_UP,
+			KILL_TIMEOUT_MS);
+		session->uses_force = true;
 		return;
 	}
 	(void)fprintf(stderr, "poopwm-session: poopwm did not %s in time\n",
@@ -352,6 +389,7 @@ static void wait_for_event(const struct session *session) {
 	int64_t deadline = session->deadline;
 	const int64_t others[] = {
 		services_deadline(session),
+		poop_services_deadline_ms(&session->services),
 		poop_session_bus_deadline_ms(&session->bus),
 		poop_bus_deadline_ms(session->priority.system),
 	};
@@ -389,6 +427,8 @@ static enum poop_error run(const struct poop_session_config *config,
 		.ready_fd = -1,
 		.services_due = POOP_NEVER,
 	};
+	(void)poop_reaper_enter(); // without it, detached programs can stay
+	poop_spawn_hide_inherited();
 	poop_session_bus_begin(&session.bus);
 	enter(&session, PHASE_BUS, -1);
 	while (session.phase != PHASE_ENDED) {
@@ -400,21 +440,26 @@ static enum poop_error run(const struct poop_session_config *config,
 		poop_priority_process(&session.priority);
 		read_ready_message(&session);
 		start_services(&session);
+		poop_services_process(&session.services);
 		if (logout_requested != 0 && session.phase < PHASE_STOPPING_SERVICES)
 			end(&session, POOP_OK);
-		reap_compositor(&session);
+		reap(&session);
 		if (session.phase == PHASE_STOPPING_SERVICES &&
+			!end_children(&session, false) &&
 			!poop_services_are_stopping(&session.services))
 			stop_compositor(&session);
 		if (session.phase == PHASE_TAKING_BACK &&
 			!poop_session_bus_is_taking_back(&session.bus))
 			stop_bus(&session);
-		if (poop_session_bus_reap(&session.bus) &&
-			session.phase == PHASE_STOPPING_BUS)
+		if (session.phase == PHASE_STOPPING_BUS && session.bus.daemon == 0)
+			enter(&session, PHASE_CLEANING_UP, STOP_TIMEOUT_MS);
+		if (session.phase == PHASE_CLEANING_UP &&
+			!end_children(&session, session.uses_force))
 			enter(&session, PHASE_ENDED, -1);
 		if (poop_now_ms() >= session.deadline)
 			handle_deadline(&session);
 	}
+	poop_services_destroy(&session.services);
 	return session.result;
 }
 

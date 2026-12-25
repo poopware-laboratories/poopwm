@@ -4,12 +4,17 @@
 #include <fcntl.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/types.h>
 #include <unistd.h>
 
-enum { NUMBER_SIZE = 12 };
+enum {
+	NUMBER_SIZE = 12,
+	INHERITED_MAX = 1024, // the usual limit for open files
+};
 
 // An ignored signal would stay ignored in the child, and a blocked one blocked.
 static int reset_signals(posix_spawnattr_t *attributes) {
@@ -40,6 +45,21 @@ static int keep_open(
 	return error;
 }
 
+static int spawn_with(const posix_spawn_file_actions_t *actions,
+	const char *program, char *const argv[], char *const environment[],
+	pid_t *pid) {
+	posix_spawnattr_t attributes;
+	int error = posix_spawnattr_init(&attributes);
+	if (error != 0)
+		return error;
+	error = reset_signals(&attributes);
+	if (error == 0)
+		error =
+			posix_spawnp(pid, program, actions, &attributes, argv, environment);
+	posix_spawnattr_destroy(&attributes);
+	return error;
+}
+
 int poop_spawn_program(const char *program, char *const argv[], const int *keep,
 	size_t count, pid_t *pid) {
 	extern char **environ;
@@ -47,19 +67,59 @@ int poop_spawn_program(const char *program, char *const argv[], const int *keep,
 	int error = posix_spawn_file_actions_init(&actions);
 	if (error != 0)
 		return error;
-	posix_spawnattr_t attributes;
-	error = posix_spawnattr_init(&attributes);
-	if (error == 0) {
-		error = keep_open(&actions, keep, count);
-		if (error == 0)
-			error = reset_signals(&attributes);
-		if (error == 0)
-			error = posix_spawnp(
-				pid, program, &actions, &attributes, argv, environ);
-		posix_spawnattr_destroy(&attributes);
+	error = keep_open(&actions, keep, count);
+	if (error == 0)
+		error = spawn_with(&actions, program, argv, environ, pid);
+	posix_spawn_file_actions_destroy(&actions);
+	return error;
+}
+
+int poop_spawn_app(char *const argv[], const char *directory,
+	char *const environment[], pid_t *pid) {
+	posix_spawn_file_actions_t actions;
+	int error = posix_spawn_file_actions_init(&actions);
+	if (error != 0)
+		return error;
+	error = posix_spawn_file_actions_addopen(
+		&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+	// POSIX 2008 can't change the folder of the child, so we go there and back.
+	int ours = -1;
+	if (directory != NULL)
+		ours = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (ours >= 0)
+		(void)!chdir(directory);
+	if (error == 0)
+		error = spawn_with(&actions, argv[0], argv, environment, pid);
+	if (ours >= 0) {
+		(void)!fchdir(ours);
+		close(ours);
 	}
 	posix_spawn_file_actions_destroy(&actions);
 	return error;
+}
+
+bool poop_spawn_may_work_later(int error) {
+	return error == EAGAIN || error == ENOMEM || error == EMFILE ||
+		error == ENFILE;
+}
+
+bool poop_spawn_is_clean_end(int status) {
+	if (WIFEXITED(status))
+		return WEXITSTATUS(status) == EXIT_SUCCESS;
+	int number = WTERMSIG(status);
+	return number == SIGHUP || number == SIGINT || number == SIGTERM ||
+		number == SIGPIPE;
+}
+
+void poop_spawn_describe_end(int status, char *text, size_t size) {
+	(void)snprintf(text, size, "%s %d",
+		WIFEXITED(status) ? "failed with status" : "was ended by signal",
+		WIFEXITED(status) ? WEXITSTATUS(status) : WTERMSIG(status));
+}
+
+void poop_spawn_hide_inherited(void) {
+	for (int fd = STDERR_FILENO + 1; fd < INHERITED_MAX; fd++)
+		(void)fcntl(fd, F_SETFD, FD_CLOEXEC); // most of them are not open
 }
 
 static int start(const struct poop_spawn *spawn, int ready_fd, pid_t *pid) {
