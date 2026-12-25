@@ -3,6 +3,7 @@
 #include "poopwm/platform/power.h"
 
 #include <wayland-server-core.h>
+#include <wayland-server-protocol.h>
 #include <wayland-util.h>
 #include <wlr/types/wlr_idle_inhibit_v1.h>
 #include <wlr/types/wlr_idle_notify_v1.h>
@@ -51,12 +52,33 @@ struct request {
 	struct wl_listener destroy;
 };
 
-static void handle_activity(struct wl_listener *listener, void *data) {
-	(void)data;
+static struct poop_idle *notice(struct wl_listener *listener) {
 	const struct activity *activity =
 		wl_container_of(listener, activity, happened);
-	wlr_idle_notifier_v1_notify_activity(
-		activity->idle->notifier, activity->idle->seat);
+	struct poop_idle *idle = activity->idle;
+	wlr_idle_notifier_v1_notify_activity(idle->notifier, idle->seat);
+	return idle;
+}
+
+static void handle_activity(struct wl_listener *listener, void *data) {
+	(void)data;
+	(void)notice(listener);
+}
+
+// Letting go doesn't switch monitors on. It would undo a shortcut that has just
+// switched them off.
+static void handle_key(struct wl_listener *listener, void *data) {
+	const struct poop_idle *idle = notice(listener);
+	const struct wlr_keyboard_key_event *event = data;
+	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED)
+		poop_power_wake(idle->power);
+}
+
+static void handle_button(struct wl_listener *listener, void *data) {
+	const struct poop_idle *idle = notice(listener);
+	const struct wlr_pointer_button_event *event = data;
+	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED)
+		poop_power_wake(idle->power);
 }
 
 static void forget_device(struct device *device) {
@@ -73,26 +95,33 @@ static void handle_device_destroy(struct wl_listener *listener, void *data) {
 	forget_device(device);
 }
 
+struct source {
+	struct wl_signal *signal;
+	wl_notify_func_t handle;
+};
+
 // Returns how many there are.
-static size_t find_signals(
-	struct wlr_input_device *base, struct wl_signal *signals[MOST_SIGNALS]) {
+static size_t find_sources(
+	struct wlr_input_device *base, struct source sources[MOST_SIGNALS]) {
 	if (base->type == WLR_INPUT_DEVICE_KEYBOARD) {
-		signals[0] = &wlr_keyboard_from_input_device(base)->events.key;
+		struct wlr_keyboard *keyboard = wlr_keyboard_from_input_device(base);
+		sources[0] = (struct source){&keyboard->events.key, handle_key};
 		return 1;
 	}
 	if (base->type != WLR_INPUT_DEVICE_POINTER)
 		return 0;
 	struct wlr_pointer *pointer = wlr_pointer_from_input_device(base);
-	signals[0] = &pointer->events.motion;
-	signals[1] = &pointer->events.motion_absolute;
-	signals[2] = &pointer->events.button;
-	signals[3] = &pointer->events.axis;
+	sources[0] = (struct source){&pointer->events.motion, handle_activity};
+	sources[1] =
+		(struct source){&pointer->events.motion_absolute, handle_activity};
+	sources[2] = (struct source){&pointer->events.button, handle_button};
+	sources[3] = (struct source){&pointer->events.axis, handle_activity};
 	return 4;
 }
 
 void poop_idle_watch(struct poop_idle *idle, struct wlr_input_device *base) {
-	struct wl_signal *signals[MOST_SIGNALS] = {NULL};
-	size_t count = find_signals(base, signals);
+	struct source sources[MOST_SIGNALS];
+	size_t count = find_sources(base, sources);
 	if (count == 0)
 		return;
 	struct device *device = calloc(1, sizeof(*device));
@@ -107,8 +136,8 @@ void poop_idle_watch(struct poop_idle *idle, struct wlr_input_device *base) {
 	for (size_t i = 0; i < count; i++) {
 		struct activity *activity = &device->activities[i];
 		activity->idle = idle;
-		activity->happened.notify = handle_activity;
-		wl_signal_add(signals[i], &activity->happened);
+		activity->happened.notify = sources[i].handle;
+		wl_signal_add(sources[i].signal, &activity->happened);
 	}
 	device->destroy.notify = handle_device_destroy;
 	wl_signal_add(&base->events.destroy, &device->destroy);
