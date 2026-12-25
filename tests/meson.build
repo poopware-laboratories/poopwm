@@ -55,6 +55,7 @@ foreach name : [
 	'options',
 	'ready_message',
 	'restart',
+	'service_restart',
 	'session_env',
 	'shared',
 	'sync',

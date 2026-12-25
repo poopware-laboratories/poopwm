@@ -12,6 +12,7 @@ core_dep = declare_dependency(
 		'core/options.c',
 		'core/ready_message.c',
 		'core/restart.c',
+		'core/service_restart.c',
 		'core/session_env.c',
 		'core/shared.c',
 		'core/sync.c',
