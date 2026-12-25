@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 enum { EXIT_NO_HOST = 3 };
@@ -56,6 +57,22 @@ static void announce(int argc, char *argv[], bool wants_priority) {
 			fd, "X=1\n%s\n", wants_priority ? "PRIORITY=normal\n" : "");
 }
 
+// Asks for the app in $FAKE_LAUNCH, with a "|" after each argument but the
+// last.
+static void ask_for_app(int argc, char *argv[]) {
+	const char *request = getenv("FAKE_LAUNCH");
+	int fd = descriptor(argc, argv, "--launch-fd");
+	char data[1024];
+	if (request == NULL || fd < 0 || strlen(request) >= sizeof(data))
+		return;
+	size_t length = strlen(request) + 1;
+	memcpy(data, request, length);
+	for (size_t i = 0; i < length; i++)
+		if (data[i] == '|')
+			data[i] = '\0';
+	(void)!send(fd, data, length, 0);
+}
+
 static const char *services_log; // or NULL
 
 static void end_on_signal(int number) {
@@ -102,6 +119,8 @@ int main(int argc, char *argv[]) {
 		poll(NULL, 0, 300);
 	bool wants_priority = strcmp(action, "ask for priority") == 0;
 	announce(argc, argv, wants_priority);
+	if (strcmp(action, "launch") == 0)
+		ask_for_app(argc, argv);
 	if (strcmp(action, "late crash") == 0) {
 		poll(NULL, 0, 200);
 		(void)raise(SIGKILL);
@@ -117,7 +136,7 @@ int main(int argc, char *argv[]) {
 	services_log = getenv("SERVICES_LOG");
 	(void)signal(SIGTERM, end_on_signal);
 	if (strcmp(action, "run") == 0 || strcmp(action, "slow") == 0 ||
-		wants_priority)
+		strcmp(action, "launch") == 0 || wants_priority)
 		stay(argc, argv);
 	return EXIT_SUCCESS; // logout
 }

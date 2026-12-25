@@ -15,15 +15,6 @@
 #include <sys/types.h>
 #include <unistd.h>
 
-// The process that wrote the last line which starts with this.
-static pid_t read_pid(const char *start) {
-	char line[512];
-	poop_services_read_last(start, line, sizeof(line));
-	long pid = strtol(line + strlen(start), NULL, 10);
-	assert_true(pid > 1);
-	return (pid_t)pid;
-}
-
 static void expect_gone(pid_t pid) {
 	assert_int_equal(kill(pid, 0), -1);
 	assert_int_equal(errno, ESRCH);
@@ -44,8 +35,8 @@ POOP_TEST(supervisor, normal, starts_programs_as_after_a_login) {
 	poop_services_read("one start ", line, sizeof(line));
 	(void)snprintf(expected, sizeof(expected),
 		"one start %ld display=wayland-0 x11=(unset) files=3 signals=normal "
-		"input=empty in=/\n",
-		(long)read_pid("one start "));
+		"input=empty in=/ parent=%ld\n",
+		(long)poop_services_read_pid("one start "), (long)session.pid);
 	assert_string_equal(line, expected);
 	poop_log_out(&session, "");
 	assert_int_in_range(
@@ -61,7 +52,8 @@ POOP_TEST(supervisor, normal, starts_again_only_after_a_crash) {
 	struct poop_process session = poop_start_alone("run");
 	assert_true(poop_services_wait_for("leaving start ", 1));
 	assert_true(poop_services_wait_for("unwanted start ", 1));
-	assert_int_equal(kill(read_pid("unwanted start "), SIGHUP), 0);
+	assert_int_equal(
+		kill(poop_services_read_pid("unwanted start "), SIGHUP), 0);
 	assert_true(poop_services_wait_for("crashing start ", 2));
 	poll(NULL, 0, 1200);
 	assert_int_equal(poop_services_count("crashing start "), 2);
@@ -102,8 +94,8 @@ POOP_TEST(supervisor, edge, waits_for_the_compositor) {
 	struct poop_process session = poop_start_alone("run");
 	assert_true(poop_services_wait_for("ending start ", 1));
 	assert_true(poop_services_wait_for("staying start ", 1));
-	pid_t program = read_pid("ending start ");
-	assert_int_equal(kill(read_pid("ready "), SIGKILL), 0);
+	pid_t program = poop_services_read_pid("ending start ");
+	assert_int_equal(kill(poop_services_read_pid("ready "), SIGKILL), 0);
 	assert_int_equal(kill(program, SIGKILL), 0);
 	poll(NULL, 0, 1500);
 	assert_int_equal(poop_services_count("ending start "), 1);
@@ -119,7 +111,7 @@ POOP_TEST(supervisor, edge, starts_nothing_in_safe_mode) {
 	struct poop_process session = poop_start_alone("run");
 	assert_true(poop_services_wait_for("one start ", 1));
 	for (int crashes = 1; crashes <= 3; crashes++) {
-		assert_int_equal(kill(read_pid("ready "), SIGKILL), 0);
+		assert_int_equal(kill(poop_services_read_pid("ready "), SIGKILL), 0);
 		assert_true(poop_services_wait_for("ready ", crashes + 1));
 	}
 	assert_int_equal(poop_read_starts().safe, 1);
@@ -170,9 +162,9 @@ POOP_TEST(supervisor, failure, leaves_nothing_behind) {
 	struct poop_process session = poop_start_without_bus("run");
 	assert_true(poop_services_wait_for("stubborn helper ", 1));
 	assert_true(poop_services_wait_for("detaching detached ", 1));
-	pid_t stubborn = read_pid("stubborn start ");
-	pid_t helper = read_pid("stubborn helper ");
-	pid_t detached = read_pid("detaching detached ");
+	pid_t stubborn = poop_services_read_pid("stubborn start ");
+	pid_t helper = poop_services_read_pid("stubborn helper ");
+	pid_t detached = poop_services_read_pid("detaching detached ");
 	poop_log_out(&session, "the services did not stop in time");
 	expect_gone(stubborn);
 	expect_gone(helper);
@@ -186,9 +178,9 @@ POOP_TEST(supervisor, failure, leaves_no_family_behind) {
 	poop_autostart_add_service("wild", "family", "");
 	struct poop_process session = poop_start_alone("run");
 	assert_true(poop_services_wait_for("wild grandchild ", 1));
-	pid_t first = read_pid("wild start ");
-	pid_t child = read_pid("wild child ");
-	pid_t grandchild = read_pid("wild grandchild ");
+	pid_t first = poop_services_read_pid("wild start ");
+	pid_t child = poop_services_read_pid("wild child ");
+	pid_t grandchild = poop_services_read_pid("wild grandchild ");
 	poop_log_out(&session, "the services did not stop in time");
 	expect_gone(first);
 	expect_gone(child);
@@ -203,7 +195,7 @@ POOP_TEST(supervisor, edge, wakes_a_stopped_app_to_end_it) {
 	struct poop_process session = poop_start_alone("run");
 	assert_true(poop_services_wait_for("one start ", 1));
 	poll(NULL, 0, 50); // until it listens to SIGTERM
-	assert_int_equal(kill(read_pid("one start "), SIGSTOP), 0);
+	assert_int_equal(kill(poop_services_read_pid("one start "), SIGSTOP), 0);
 	poop_log_out(&session, "");
 	assert_int_equal(poop_services_count("one end\n"), 1);
 	poop_autostart_end();
@@ -218,8 +210,8 @@ POOP_TEST(supervisor, edge, gives_each_app_a_group_of_its_own) {
 	struct poop_process session = poop_start_alone("run");
 	assert_true(poop_services_wait_for("one start ", 1));
 	assert_true(poop_services_wait_for("two start ", 1));
-	pid_t one = read_pid("one start ");
-	pid_t two = read_pid("two start ");
+	pid_t one = poop_services_read_pid("one start ");
+	pid_t two = poop_services_read_pid("two start ");
 	assert_int_equal(getpgid(one), one);
 	assert_int_equal(getpgid(two), two);
 	poop_log_out(&session, "");

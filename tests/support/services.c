@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -56,6 +57,14 @@ int poop_services_count(const char *start) {
 		count += strncmp(line, start, strlen(start)) == 0;
 	(void)fclose(log);
 	return count;
+}
+
+pid_t poop_services_read_pid(const char *start) {
+	char line[512];
+	poop_services_read_last(start, line, sizeof(line));
+	long pid = strtol(line + strlen(start), NULL, 10);
+	assert_true(pid > 1);
+	return (pid_t)pid;
 }
 
 int poop_services_line(const char *start) {

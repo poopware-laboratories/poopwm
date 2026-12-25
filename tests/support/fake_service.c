@@ -132,10 +132,11 @@ int main(int argc, char *argv[]) {
 	(void)!getcwd(folder, sizeof(folder));
 	char line[512];
 	(void)snprintf(line, sizeof(line),
-		"%s start %ld display=%s x11=%s files=%d signals=%s input=%s in=%s\n",
+		"%s start %ld display=%s x11=%s files=%d signals=%s input=%s in=%s "
+		"parent=%ld\n",
 		name, (long)getpid(), variable("WAYLAND_DISPLAY"), variable("DISPLAY"),
 		files, signals_are_normal() ? "normal" : "changed",
-		input_is_empty() ? "empty" : "open", folder);
+		input_is_empty() ? "empty" : "open", folder, (long)getppid());
 	note(line);
 	if (strcmp(action, "leave") == 0)
 		return EXIT_SUCCESS;

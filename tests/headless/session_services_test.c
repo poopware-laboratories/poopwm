@@ -11,6 +11,7 @@
 #include <signal.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
@@ -24,6 +25,7 @@
 	"StartUnit poopwm-session-shutdown.target replace-irreversibly\n"
 #define ONLY_OURS_STOPPED "StopUnit poopwm-session.target replace\n"
 #define ALL_STOPPED "JobRemoved poopwm-session-shutdown.target\n"
+#define APP_STARTED "StartTransientUnit "
 #define NONE_START "autostart apps will not start in this session"
 
 // Starts a stand-in for systemd with this in its environment.
@@ -66,11 +68,7 @@ POOP_TEST(services, normal, stop_before_the_compositor) {
 }
 
 static pid_t running_compositor(void) {
-	char line[64];
-	poop_services_read_last("ready ", line, sizeof(line));
-	long pid = strtol(line + strlen("ready "), NULL, 10);
-	assert_true(pid > 1);
-	return (pid_t)pid;
+	return poop_services_read_pid("ready ");
 }
 
 // They lost their display with it.
@@ -226,6 +224,78 @@ POOP_TEST(services, failure, a_lost_bus_starts_nothing_twice) {
 	poop_autostart_end();
 }
 
+// Asks for an app as soon as the compositor is ready.
+static struct poop_process start_with_app(const char *program) {
+	char request[512];
+	(void)snprintf(request, sizeof(request), "%s|app|run", program);
+	setenv("FAKE_LAUNCH", request, 1);
+	struct poop_process session = poop_start_alone("launch");
+	unsetenv("FAKE_LAUNCH");
+	return session;
+}
+
+// So that each has a log, a cgroup and limits of its own.
+POOP_TEST(services, normal, systemd_starts_apps_for_the_compositor) {
+	struct poop_desktop desktop = poop_desktop_start();
+	const char *program = poop_require_env("FAKE_SERVICE");
+	struct poop_process session = start_with_app(program);
+	assert_true(poop_services_wait_for(APP_STARTED, 1));
+	assert_true(
+		poop_services_line(ANNOUNCED) < poop_services_line(APP_STARTED));
+	char line[1024];
+	char name[128];
+	char command[512];
+	poop_services_read(APP_STARTED, line, sizeof(line));
+	(void)snprintf(name, sizeof(name),
+		APP_STARTED "app-poopwm-fake\\x2dservice@%ldx1.service fail ",
+		(long)session.pid);
+	(void)snprintf(
+		command, sizeof(command), " %s %s app run", program, program);
+	const char *const parts[] = {name, command,
+		" PartOf graphical-session.target", " After graphical-session.target",
+		" WAYLAND_DISPLAY=wayland-0", " CollectMode inactive-or-failed"};
+	for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]); i++)
+		if (strstr(line, parts[i]) == NULL)
+			fail_msg("\"%s\" is missing in: %s", parts[i], line);
+	poop_log_out(&session, "");
+	assert_int_equal(poop_services_count("app start "), 0);
+	poop_desktop_stop(&desktop);
+}
+
+POOP_TEST(services, edge, a_lost_bus_still_starts_apps) {
+	struct poop_desktop desktop = poop_desktop_start();
+	struct poop_process session =
+		start_with_app(poop_require_env("FAKE_SERVICE"));
+	assert_true(poop_services_wait_for(APP_STARTED, 1));
+	pid_t compositor = running_compositor();
+	poop_test_bus_stop(&desktop.bus);
+	poop_expect_message(&session, "lost the message bus");
+	assert_int_equal(kill(compositor, SIGKILL), 0);
+	assert_true(poop_services_wait_for("app start ", 1));
+	poop_log_out(&session, "");
+	assert_int_equal(poop_services_count("app end\n"), 1);
+}
+
+POOP_TEST(services, failure, a_refused_app_is_named) {
+	struct poop_desktop desktop =
+		start_desktop_with("SERVICES_REFUSE", "StartTransientUnit");
+	struct poop_process session = start_with_app("/bin/sh");
+	poop_expect_message(
+		&session, "could not start /bin/sh: refused by the test");
+	poop_log_out(&session, "");
+	poop_desktop_stop(&desktop);
+}
+
+// systemd would only say so in its log.
+POOP_TEST(services, failure, a_missing_app_is_named) {
+	struct poop_desktop desktop = poop_desktop_start();
+	struct poop_process session = start_with_app("no-such-program");
+	poop_expect_message(&session, "could not start no-such-program: ");
+	poop_log_out(&session, "");
+	assert_int_equal(poop_services_count(APP_STARTED), 0);
+	poop_desktop_stop(&desktop);
+}
+
 POOP_TEST(services, failure, logout_does_not_wait_forever) {
 	struct poop_desktop desktop =
 		start_desktop_with("SERVICES_SILENT", "JobRemoved");
@@ -256,6 +326,10 @@ int main(void) {
 		POOP_CASE(services, failure, a_silent_systemd_is_still_told_to_stop),
 		POOP_CASE(services, failure, a_refused_restart_does_not_keep_them),
 		POOP_CASE(services, failure, a_lost_bus_starts_nothing_twice),
+		POOP_CASE(services, normal, systemd_starts_apps_for_the_compositor),
+		POOP_CASE(services, edge, a_lost_bus_still_starts_apps),
+		POOP_CASE(services, failure, a_refused_app_is_named),
+		POOP_CASE(services, failure, a_missing_app_is_named),
 		POOP_CASE(services, failure, logout_does_not_wait_forever),
 	};
 	int failed = POOP_RUN(cases);
