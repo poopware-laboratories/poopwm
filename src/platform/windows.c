@@ -15,6 +15,7 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_xdg_dialog_v1.h>
 #include <wlr/types/wlr_xdg_foreign_registry.h>
 #include <wlr/types/wlr_xdg_foreign_v1.h>
 #include <wlr/types/wlr_xdg_foreign_v2.h>
@@ -30,6 +31,7 @@
 
 enum {
 	SHELL_VERSION = 6,
+	DIALOG_VERSION = 1,
 	BORDER = 2,
 	STEP = 50, // how far one press of a key moves a border or a window
 	SIDES = 4,
@@ -526,7 +528,8 @@ enum poop_error poop_windows_create(struct poop_windows **out,
 	windows->popups = wlr_scene_tree_create(&scene->tree);
 	if (windows->desk != NULL && windows->tiles != NULL &&
 		windows->floating != NULL && windows->popups != NULL &&
-		share_windows(display))
+		share_windows(display) &&
+		wlr_xdg_wm_dialog_v1_create(display, DIALOG_VERSION) != NULL)
 		windows->shell = wlr_xdg_shell_create(display, SHELL_VERSION);
 	if (windows->shell == NULL) {
 		poop_windows_destroy(windows);
@@ -622,13 +625,42 @@ static struct window *owner_of(const struct wlr_scene_node *node) {
 	return node != NULL ? node->data : NULL;
 }
 
+// The dialog that has to be answered before this window can be used, or NULL.
+// If there are several, it is the newest one.
+static const struct window *blocker_of(const struct window *window) {
+	const struct window *dialog = NULL;
+	wl_list_for_each(dialog, &window->windows->windows, link) {
+		struct wlr_xdg_toplevel *toplevel = dialog->toplevel;
+		if (toplevel->parent != window->toplevel ||
+			!toplevel->base->surface->mapped)
+			continue;
+		const struct wlr_xdg_dialog_v1 *hint =
+			wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(toplevel);
+		if (hint != NULL && hint->modal)
+			return dialog;
+	}
+	return NULL;
+}
+
+// The one that has to be answered first, because dialogs can have dialogs. The
+// window itself if nothing blocks it. wlroots makes sure that no window belongs
+// to itself in the end.
+static const struct window *last_blocker_of(const struct window *window) {
+	const struct window *dialog = blocker_of(window);
+	while (dialog != NULL) {
+		window = dialog;
+		dialog = blocker_of(window);
+	}
+	return window;
+}
+
 void poop_windows_click(struct poop_windows *windows, double x, double y) {
 	double inner_x = 0;
 	double inner_y = 0;
 	const struct window *window = owner_of(wlr_scene_node_at(
 		&windows->scene->tree.node, x, y, &inner_x, &inner_y));
 	if (window != NULL) {
-		(void)poop_desk_focus(windows->desk, window->id);
+		(void)poop_desk_focus(windows->desk, last_blocker_of(window)->id);
 	} else {
 		const struct monitor *monitor = find_monitor(
 			windows, wlr_output_layout_output_at(windows->layout, x, y));
