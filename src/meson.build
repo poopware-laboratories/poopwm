@@ -12,6 +12,7 @@ core_dep = declare_dependency(
 		'core/host.c',
 		'core/launch.c',
 		'core/layout.c',
+		'core/number.c',
 		'core/options.c',
 		'core/ready_message.c',
 		'core/restart.c',
