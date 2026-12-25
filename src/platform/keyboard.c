@@ -3,6 +3,7 @@
 #include "poopwm/core/error.h"
 #include "poopwm/core/shortcut.h"
 #include "poopwm/platform/input.h"
+#include "poopwm/platform/seat.h"
 
 #include <wayland-server-core.h>
 #include <wayland-server-protocol.h>
@@ -148,11 +149,8 @@ static void align(struct poop_keyboards *keyboards) {
 		wlr_keyboard_notify_modifiers(member->keyboard, modifiers.depressed,
 			modifiers.latched, modifiers.locked, modifiers.group);
 
-	const uint32_t ours = WL_SEAT_CAPABILITY_KEYBOARD;
-	uint32_t capabilities = keyboards->seat->capabilities & ~ours;
-	if (!wl_list_empty(&keyboards->members))
-		capabilities |= ours;
-	wlr_seat_set_capabilities(keyboards->seat, capabilities);
+	poop_seat_offer(keyboards->seat, WL_SEAT_CAPABILITY_KEYBOARD,
+		!wl_list_empty(&keyboards->members));
 }
 
 static void forget(struct member *member) {

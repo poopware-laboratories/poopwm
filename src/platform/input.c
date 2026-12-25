@@ -2,12 +2,14 @@
 
 #include "poopwm/core/error.h"
 #include "poopwm/platform/keyboard.h"
+#include "poopwm/platform/pointer.h"
 
 #include <wayland-server-core.h>
 #include <wayland-util.h>
 #include <wlr/backend.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_keyboard.h>
+#include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_seat.h>
 #include <wlr/util/log.h>
 
@@ -18,6 +20,7 @@
 struct poop_input {
 	struct wlr_seat *seat;
 	struct poop_keyboards *keyboards;
+	struct poop_pointers *pointers;
 	bool watches_backend;
 	struct wl_listener new_input;
 	struct wl_listener backend_destroy;
@@ -32,6 +35,9 @@ static void handle_new_input(struct wl_listener *listener, void *data) {
 			input->keyboards, wlr_keyboard_from_input_device(device));
 		return;
 	case WLR_INPUT_DEVICE_POINTER:
+		poop_pointers_add(
+			input->pointers, wlr_pointer_from_input_device(device));
+		return;
 	case WLR_INPUT_DEVICE_TOUCH:
 	case WLR_INPUT_DEVICE_TABLET:
 	case WLR_INPUT_DEVICE_TABLET_PAD:
@@ -60,7 +66,6 @@ enum poop_error poop_input_create(struct poop_input **out,
 	struct wl_display *display, struct wlr_backend *backend,
 	struct wlr_output_layout *layout, poop_on_shortcut on_shortcut,
 	void *data) {
-	(void)layout;
 	*out = NULL;
 	struct poop_input *input = calloc(1, sizeof(*input));
 	if (input == NULL)
@@ -70,6 +75,8 @@ enum poop_error poop_input_create(struct poop_input **out,
 	if (input->seat != NULL)
 		error = poop_keyboards_create(
 			&input->keyboards, input->seat, on_shortcut, data);
+	if (error == POOP_OK)
+		error = poop_pointers_create(&input->pointers, input->seat, layout);
 	if (error != POOP_OK) {
 		poop_input_destroy(input);
 		return error;
@@ -91,6 +98,7 @@ void poop_input_destroy(struct poop_input *input) {
 	if (input == NULL)
 		return;
 	forget_backend(input);
+	poop_pointers_destroy(input->pointers);
 	poop_keyboards_destroy(input->keyboards);
 	wlr_seat_destroy(input->seat);
 	free(input);
