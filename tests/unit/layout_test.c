@@ -110,19 +110,32 @@ POOP_TEST(layout_add, normal, the_second_window_splits_side_by_side) {
 	poop_layout_destroy(layout);
 }
 
-// A new window takes half of the space of the focused one.
-POOP_TEST(layout_add, edge, a_third_window_splits_the_focused_one) {
+POOP_TEST(layout_add, edge, each_window_gets_an_equal_share) {
 	struct poop_layout *layout = create_layout();
 	add(layout, 1);
 	add(layout, 2);
 	add(layout, 3);
 	assert_int_equal(poop_layout_focused(layout), 3);
-	expect_rects(layout, area(0, 0, 100, 100),
+	expect_rects(layout, area(0, 0, 300, 100),
 		(const struct poop_window_rect[]){
-			{.window = 1, .rect = {0, 0, 50, 100}},
-			{.window = 2, .rect = {50, 0, 25, 100}},
-			{.window = 3, .rect = {75, 0, 25, 100}}},
+			{.window = 1, .rect = {0, 0, 100, 100}},
+			{.window = 2, .rect = {100, 0, 100, 100}},
+			{.window = 3, .rect = {200, 0, 100, 100}}},
 		3);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_add, edge, none_of_many_windows_gets_lost) {
+	enum { COUNT = 100 };
+	struct poop_layout *layout = create_layout();
+	for (poop_window window = 1; window <= COUNT; window++)
+		add(layout, window);
+	struct poop_window_rect rects[COUNT];
+	assert_int_equal(
+		poop_layout_arrange(layout, area(0, 0, 1000, 100), rects, COUNT),
+		COUNT);
+	for (size_t i = 0; i < COUNT; i++)
+		assert_int_equal(rects[i].rect.width, 10);
 	poop_layout_destroy(layout);
 }
 
@@ -173,19 +186,20 @@ POOP_TEST(layout_add, failure, keeps_the_tree_when_memory_runs_out) {
 	poop_layout_destroy(layout);
 }
 
-POOP_TEST(layout_remove, normal, removes_the_focused_window) {
+POOP_TEST(layout_remove, normal, the_others_get_its_space_and_the_focus) {
 	struct poop_layout *layout = create_layout();
 	add(layout, 1);
 	add(layout, 2);
 	add(layout, 3);
+	assert_true(poop_layout_focus(layout, 1));
 	assert_true(poop_layout_focus(layout, 2));
 	assert_true(poop_layout_remove(layout, 2));
 	assert_int_equal(poop_layout_count(layout), 2);
-	assert_int_equal(poop_layout_focused(layout), 3);
+	assert_int_equal(poop_layout_focused(layout), 1);
 	expect_rects(layout, area(0, 0, 100, 100),
 		(const struct poop_window_rect[]){
-			{.window = 1, .rect = {0, 0, 66, 100}},
-			{.window = 3, .rect = {66, 0, 34, 100}}},
+			{.window = 1, .rect = {0, 0, 50, 100}},
+			{.window = 3, .rect = {50, 0, 50, 100}}},
 		2);
 	poop_layout_destroy(layout);
 }
@@ -215,6 +229,27 @@ POOP_TEST(layout_remove, edge, focuses_the_previous_window_at_the_end) {
 	poop_layout_destroy(layout);
 }
 
+POOP_TEST(layout_remove, edge, leaves_no_trace_of_a_short_visit) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	assert_int_equal(
+		poop_layout_arrange(layout, area(0, 0, 1000, 100), NULL, 0), 2);
+	assert_true(poop_layout_focus(layout, 1));
+	assert_true(poop_layout_resize(layout, POOP_DIRECTION_RIGHT, 100));
+	for (int i = 0; i < 10; i++) {
+		add(layout, 3);
+		assert_true(poop_layout_remove(layout, 3));
+		assert_int_equal(poop_layout_focused(layout), 1);
+	}
+	expect_rects(layout, area(0, 0, 1000, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 600, 100}},
+			{.window = 2, .rect = {600, 0, 400, 100}}},
+		2);
+	poop_layout_destroy(layout);
+}
+
 POOP_TEST(layout_remove, edge, the_last_window_empties_the_layout) {
 	struct poop_layout *layout = create_layout();
 	add(layout, 1);
@@ -227,21 +262,27 @@ POOP_TEST(layout_remove, edge, the_last_window_empties_the_layout) {
 	poop_layout_destroy(layout);
 }
 
-POOP_TEST(layout_remove, edge, collapses_a_container_with_one_child) {
+// The focus stays close, although window 2 had it later than window 1.
+POOP_TEST(layout_remove, edge, the_focus_stays_in_the_container) {
 	struct poop_layout *layout = create_layout();
 	add(layout, 1);
 	add(layout, 2);
 	assert_true(poop_layout_focus(layout, 1));
 	assert_true(poop_layout_split(layout, POOP_SPLIT_VERTICAL));
 	add(layout, 3);
+	assert_true(poop_layout_focus(layout, 2));
+	assert_true(poop_layout_focus(layout, 3));
 	assert_true(poop_layout_remove(layout, 3));
 	assert_int_equal(poop_layout_count(layout), 2);
-	assert_int_equal(poop_layout_focused(layout), 2);
-	expect_rects(layout, area(0, 0, 100, 100),
+	assert_int_equal(poop_layout_focused(layout), 1);
+	// The container is gone, so the next window comes beside it again.
+	add(layout, 4);
+	expect_rects(layout, area(0, 0, 300, 100),
 		(const struct poop_window_rect[]){
-			{.window = 1, .rect = {0, 0, 50, 100}},
-			{.window = 2, .rect = {50, 0, 50, 100}}},
-		2);
+			{.window = 1, .rect = {0, 0, 100, 100}},
+			{.window = 4, .rect = {100, 0, 100, 100}},
+			{.window = 2, .rect = {200, 0, 100, 100}}},
+		3);
 	poop_layout_destroy(layout);
 }
 
@@ -324,7 +365,7 @@ POOP_TEST(layout_focus_direction, normal, moves_to_the_window_on_the_right) {
 	poop_layout_destroy(layout);
 }
 
-POOP_TEST(layout_focus_direction, edge, crosses_nested_splits) {
+POOP_TEST(layout_focus_direction, edge, returns_to_where_it_came_from) {
 	struct poop_layout *layout = create_layout();
 	add(layout, 1);
 	add(layout, 2);
@@ -336,14 +377,33 @@ POOP_TEST(layout_focus_direction, edge, crosses_nested_splits) {
 			{.window = 3, .rect = {0, 50, 50, 50}},
 			{.window = 2, .rect = {50, 0, 50, 100}}},
 		3);
-	assert_true(poop_layout_focus(layout, 1));
-	assert_true(poop_layout_focus_direction(layout, POOP_DIRECTION_DOWN));
-	assert_int_equal(poop_layout_focused(layout), 3);
-	assert_true(poop_layout_focus_direction(layout, POOP_DIRECTION_RIGHT));
-	assert_int_equal(poop_layout_focused(layout), 2);
-	assert_true(poop_layout_focus_direction(layout, POOP_DIRECTION_LEFT));
+	static const poop_window sides[] = {1, 3};
+	for (size_t i = 0; i < sizeof(sides) / sizeof(sides[0]); i++) {
+		assert_true(poop_layout_focus(layout, sides[i]));
+		assert_true(poop_layout_focus_direction(layout, POOP_DIRECTION_RIGHT));
+		assert_int_equal(poop_layout_focused(layout), 2);
+		assert_true(poop_layout_focus_direction(layout, POOP_DIRECTION_LEFT));
+		assert_int_equal(poop_layout_focused(layout), sides[i]);
+	}
+	assert_true(poop_layout_focus_direction(layout, POOP_DIRECTION_UP));
 	assert_int_equal(poop_layout_focused(layout), 1);
 	assert_false(poop_layout_focus_direction(layout, POOP_DIRECTION_UP));
+	assert_true(poop_layout_focus_direction(layout, POOP_DIRECTION_DOWN));
+	assert_int_equal(poop_layout_focused(layout), 3);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_focus_direction, edge, knows_windows_that_came_later) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	assert_int_equal(
+		poop_layout_arrange(layout, area(0, 0, 100, 100), NULL, 0), 1);
+	add(layout, 2);
+	assert_true(poop_layout_focus_direction(layout, POOP_DIRECTION_LEFT));
+	assert_int_equal(poop_layout_focused(layout), 1);
+	assert_true(poop_layout_split(layout, POOP_SPLIT_VERTICAL));
+	add(layout, 3);
+	assert_true(poop_layout_focus_direction(layout, POOP_DIRECTION_UP));
 	assert_int_equal(poop_layout_focused(layout), 1);
 	poop_layout_destroy(layout);
 }
@@ -377,6 +437,26 @@ POOP_TEST(layout_split, edge, before_the_first_window_sets_the_root) {
 	assert_true(poop_layout_split(layout, POOP_SPLIT_VERTICAL));
 	add(layout, 1);
 	add(layout, 2);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 100, 50}},
+			{.window = 2, .rect = {0, 50, 100, 50}}},
+		2);
+	poop_layout_destroy(layout);
+}
+
+// Or each press of the shortcut would add a container that nobody sees.
+POOP_TEST(layout_split, edge, a_window_alone_needs_no_new_container) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	fail_calloc = true;
+	bool alone = poop_layout_split(layout, POOP_SPLIT_VERTICAL);
+	fail_calloc = false;
+	assert_true(alone);
+	add(layout, 2);
+	fail_calloc = true;
+	assert_false(poop_layout_split(layout, POOP_SPLIT_HORIZONTAL));
+	fail_calloc = false;
 	expect_rects(layout, area(0, 0, 100, 100),
 		(const struct poop_window_rect[]){
 			{.window = 1, .rect = {0, 0, 100, 50}},
@@ -440,6 +520,55 @@ POOP_TEST(layout_resize, edge, stops_at_the_minimum) {
 	assert_true(right.width > 0);
 	assert_int_equal(left.width + right.width, 100);
 	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_resize, edge, keeps_a_twentieth_of_the_container) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	const struct poop_rect root = area(0, 0, 1000, 100);
+	assert_int_equal(rect_of(layout, 2, root).width, 500);
+	assert_true(poop_layout_resize(layout, POOP_DIRECTION_LEFT, 5000));
+	assert_int_equal(rect_of(layout, 1, root).width, 50);
+	assert_true(poop_layout_resize(layout, POOP_DIRECTION_LEFT, -5000));
+	assert_int_equal(rect_of(layout, 2, root).width, 50);
+	assert_false(poop_layout_resize(layout, POOP_DIRECTION_LEFT, -1));
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_resize, edge, works_after_many_windows_were_closed) {
+	enum { COUNT = 20 };
+	struct poop_layout *layout = create_layout();
+	for (poop_window window = 1; window <= COUNT; window++)
+		add(layout, window);
+	for (poop_window window = 1; window <= COUNT - 2; window++)
+		assert_true(poop_layout_remove(layout, window));
+	const struct poop_rect root = area(0, 0, 1000, 100);
+	assert_int_equal(rect_of(layout, COUNT, root).width, 500);
+	assert_true(poop_layout_resize(layout, POOP_DIRECTION_LEFT, 100));
+	assert_int_equal(rect_of(layout, COUNT, root).width, 600);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_resize, edge, moves_by_exactly_that_many_pixels) {
+	for (int width = 300; width < 400; width++) {
+		struct poop_layout *layout = create_layout();
+		for (poop_window window = 1; window <= 3; window++)
+			add(layout, window);
+		assert_true(poop_layout_focus(layout, 2));
+		const struct poop_rect root = area(0, 0, width, 100);
+		int before = rect_of(layout, 2, root).width;
+		int right = rect_of(layout, 3, root).width;
+		for (int pixels = 1; pixels < 10; pixels++) {
+			assert_true(
+				poop_layout_resize(layout, POOP_DIRECTION_RIGHT, pixels));
+			before += pixels;
+			right -= pixels;
+			assert_int_equal(rect_of(layout, 2, root).width, before);
+			assert_int_equal(rect_of(layout, 3, root).width, right);
+		}
+		poop_layout_destroy(layout);
+	}
 }
 
 POOP_TEST(layout_resize, edge, uses_the_nearest_split) {
@@ -517,21 +646,16 @@ POOP_TEST(layout_arrange, normal, fills_the_root) {
 	poop_layout_destroy(layout);
 }
 
-POOP_TEST(layout_arrange, edge, rounds_without_gaps) {
+POOP_TEST(layout_arrange, edge, spreads_what_is_left_over) {
 	struct poop_layout *layout = create_layout();
 	add(layout, 1);
 	add(layout, 2);
-	expect_rects(layout, area(0, 0, 101, 100),
-		(const struct poop_window_rect[]){
-			{.window = 1, .rect = {0, 0, 50, 100}},
-			{.window = 2, .rect = {50, 0, 51, 100}}},
-		2);
 	add(layout, 3);
 	expect_rects(layout, area(0, 0, 101, 100),
 		(const struct poop_window_rect[]){
-			{.window = 1, .rect = {0, 0, 50, 100}},
-			{.window = 2, .rect = {50, 0, 25, 100}},
-			{.window = 3, .rect = {75, 0, 26, 100}}},
+			{.window = 1, .rect = {0, 0, 34, 100}},
+			{.window = 2, .rect = {34, 0, 33, 100}},
+			{.window = 3, .rect = {67, 0, 34, 100}}},
 		3);
 	poop_layout_destroy(layout);
 }
@@ -563,16 +687,19 @@ int main(void) {
 		POOP_CASE(layout, failure, refuses_to_be_created_without_memory),
 		POOP_CASE(layout_add, normal, the_first_window_fills_the_root),
 		POOP_CASE(layout_add, normal, the_second_window_splits_side_by_side),
-		POOP_CASE(layout_add, edge, a_third_window_splits_the_focused_one),
+		POOP_CASE(layout_add, edge, each_window_gets_an_equal_share),
+		POOP_CASE(layout_add, edge, none_of_many_windows_gets_lost),
 		POOP_CASE(layout_add, edge, a_split_puts_the_next_window_below),
 		POOP_CASE(layout_add, edge, a_split_nests_inside_another),
 		POOP_CASE(layout_add, failure, refuses_a_window_that_is_already_there),
 		POOP_CASE(layout_add, failure, keeps_the_tree_when_memory_runs_out),
-		POOP_CASE(layout_remove, normal, removes_the_focused_window),
+		POOP_CASE(
+			layout_remove, normal, the_others_get_its_space_and_the_focus),
 		POOP_CASE(layout_remove, edge, keeps_the_focus_of_another_window),
 		POOP_CASE(layout_remove, edge, focuses_the_previous_window_at_the_end),
+		POOP_CASE(layout_remove, edge, leaves_no_trace_of_a_short_visit),
 		POOP_CASE(layout_remove, edge, the_last_window_empties_the_layout),
-		POOP_CASE(layout_remove, edge, collapses_a_container_with_one_child),
+		POOP_CASE(layout_remove, edge, the_focus_stays_in_the_container),
 		POOP_CASE(layout_remove, edge, drops_a_container_without_children),
 		POOP_CASE(layout_remove, failure, refuses_a_window_that_is_not_there),
 		POOP_CASE(layout_focus, normal, gives_the_focus_to_a_window),
@@ -581,19 +708,24 @@ int main(void) {
 		POOP_CASE(layout_focus, failure, an_empty_layout_has_nothing_to_focus),
 		POOP_CASE(
 			layout_focus_direction, normal, moves_to_the_window_on_the_right),
-		POOP_CASE(layout_focus_direction, edge, crosses_nested_splits),
+		POOP_CASE(layout_focus_direction, edge, returns_to_where_it_came_from),
+		POOP_CASE(layout_focus_direction, edge, knows_windows_that_came_later),
 		POOP_CASE(layout_focus_direction, failure, needs_an_arrangement),
 		POOP_CASE(layout_split, normal, wraps_the_focused_window),
 		POOP_CASE(layout_split, edge, before_the_first_window_sets_the_root),
+		POOP_CASE(layout_split, edge, a_window_alone_needs_no_new_container),
 		POOP_CASE(layout_split, failure, refuses_an_unknown_orientation),
 		POOP_CASE(layout_resize, normal, moves_the_boundary),
 		POOP_CASE(layout_resize, edge, stops_at_the_minimum),
+		POOP_CASE(layout_resize, edge, keeps_a_twentieth_of_the_container),
+		POOP_CASE(layout_resize, edge, works_after_many_windows_were_closed),
+		POOP_CASE(layout_resize, edge, moves_by_exactly_that_many_pixels),
 		POOP_CASE(layout_resize, edge, uses_the_nearest_split),
 		POOP_CASE(layout_resize, edge, grows_towards_the_next_window),
 		POOP_CASE(layout_resize, failure, needs_a_neighbor),
 		POOP_CASE(layout_resize, failure, needs_an_arrangement),
 		POOP_CASE(layout_arrange, normal, fills_the_root),
-		POOP_CASE(layout_arrange, edge, rounds_without_gaps),
+		POOP_CASE(layout_arrange, edge, spreads_what_is_left_over),
 		POOP_CASE(layout_arrange, edge, writes_only_what_fits),
 		POOP_CASE(layout_arrange, failure, an_empty_layout_arranges_nothing),
 	};
