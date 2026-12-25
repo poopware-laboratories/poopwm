@@ -361,6 +361,11 @@ enum poop_error poop_server_watch_parent(
 	return server->parent != NULL ? POOP_OK : POOP_ERR_PARENT_FD;
 }
 
+void poop_server_set_launch_fd(struct poop_server *server, int launch_fd) {
+	(void)server;
+	(void)launch_fd;
+}
+
 const char *poop_server_socket(const struct poop_server *server) {
 	return server->socket;
 }

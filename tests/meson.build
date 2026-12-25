@@ -109,6 +109,7 @@ server_faults = [
 	'wlr_backend_start',
 	'poop_sync_supported',
 	'wlr_linux_drm_syncobj_manager_v1_create',
+	'xkb_keymap_new_from_names',
 ]
 server_fault_args = []
 foreach name : server_faults
