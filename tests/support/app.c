@@ -318,19 +318,25 @@ void poop_app_sync(struct poop_app *app) {
 	}
 }
 
-void poop_app_start(struct poop_app *app, struct wl_display *server) {
+void poop_app_start_at(
+	struct poop_app *app, struct wl_display *server, int socket) {
 	*app = (struct poop_app){.server = server, .exchange.app = app};
-	int sockets[2] = {-1, -1};
-	assert_int_equal(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets), 0);
-	app->client = wl_client_create(server, sockets[0]);
-	assert_non_null(app->client);
-	app->display = wl_display_connect_to_fd(sockets[1]);
+	app->display = wl_display_connect_to_fd(socket);
 	assert_non_null(app->display);
 	app->registry = wl_display_get_registry(app->display);
 	assert_non_null(app->registry);
 	(void)wl_registry_add_listener(app->registry, &registry_listener, app);
 	poop_app_sync(app);
 	assert_false(app->is_broken);
+}
+
+void poop_app_start(struct poop_app *app, struct wl_display *server) {
+	int sockets[2] = {-1, -1};
+	assert_int_equal(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets), 0);
+	struct wl_client *client = wl_client_create(server, sockets[0]);
+	assert_non_null(client);
+	poop_app_start_at(app, server, sockets[1]);
+	app->client = client;
 }
 
 // Lets the compositor notice that the app is gone.

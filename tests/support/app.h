@@ -32,7 +32,7 @@ struct zxdg_toplevel_decoration_v1;
 
 struct poop_app {
 	struct wl_display *server; // the compositor's display
-	struct wl_client *client; // how the compositor sees the app
+	struct wl_client *client; // how the compositor sees the app, or NULL
 	struct wl_display *display; // how the app sees the compositor
 	bool is_broken; // the compositor has ended the connection
 	struct wl_registry *registry;
@@ -91,6 +91,10 @@ struct poop_app_window {
 
 // Connects an app to the compositor.
 void poop_app_start(struct poop_app *app, struct wl_display *server);
+
+// The same through a socket that leads there. The app closes it.
+void poop_app_start_at(
+	struct poop_app *app, struct wl_display *server, int socket);
 
 // Loses the connection without a word. The test still has to stop the app.
 void poop_app_crash(struct poop_app *app);
