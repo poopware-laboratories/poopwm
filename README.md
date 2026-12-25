@@ -3,10 +3,11 @@
 A Wayland compositor in strict C11, built on the development branch of
 [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots).
 
-**Status: not usable yet.** It starts, draws an empty screen on every monitor, moves
-a cursor, knows a few shortcuts, restarts after a crash and shuts down cleanly. It
-does not show windows. The first release, 0.1.0, will be the first that you can log
-in to and use. See [versions](docs/decisions/0008-semantic-versioning.md).
+**Status: not usable yet.** It shows the windows of apps side by side on every monitor,
+and restarts after a crash. But it can't start from the login screen, and there is no
+copy and paste. Apps that rely on that don't work, such as those made with GTK. The first
+release, 0.1.0, will be the first that you can log in to and use. See
+[versions](docs/decisions/0008-semantic-versioning.md).
 
 ## Try it
 
@@ -29,13 +30,20 @@ window. It refuses to start on a bare TTY, because it can't switch to another on
 
 ## Shortcuts
 
-There is no config file yet, so these are fixed. All of them work on a 60 % keyboard.
+There is no config file yet, so these are fixed. None needs the arrows, so all of them
+work on a 60 % keyboard.
 
 | Keys | Do |
 |---|---|
 | Super+Return | Start a terminal, `poopterm`. Only `poopwm-session` can do that |
-| Super+Q | Close the focused window, once there are windows |
+| Super+H, J, K, L, or the arrows | Focus the window to the left, below, above or to the right |
+| Super+Shift with these | Move the window there |
+| Super+Ctrl with these | Resize it, by moving a border that way |
+| Super+B, Super+V | Open the next window beside this one, or below it. Otherwise, it takes half of the longer side |
+| Super+Q | Close the window |
 | Super+Shift+Q | Log out |
+
+A click also focuses a window, and the app gets it, too. Moving the mouse alone doesn't.
 
 The environment decides about the rest, for example in `~/.profile`:
 

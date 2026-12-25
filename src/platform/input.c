@@ -64,8 +64,8 @@ static void handle_backend_destroy(struct wl_listener *listener, void *data) {
 
 enum poop_error poop_input_create(struct poop_input **out,
 	struct wl_display *display, struct wlr_backend *backend,
-	struct wlr_output_layout *layout, poop_on_shortcut on_shortcut,
-	void *data) {
+	struct wlr_output_layout *layout, struct wlr_scene *scene,
+	const struct poop_input_handler *handler) {
 	*out = NULL;
 	struct poop_input *input = calloc(1, sizeof(*input));
 	if (input == NULL)
@@ -73,10 +73,10 @@ enum poop_error poop_input_create(struct poop_input **out,
 	enum poop_error error = POOP_ERR_MEMORY;
 	input->seat = wlr_seat_create(display, "seat0");
 	if (input->seat != NULL)
-		error = poop_keyboards_create(
-			&input->keyboards, input->seat, on_shortcut, data);
+		error = poop_keyboards_create(&input->keyboards, input->seat, handler);
 	if (error == POOP_OK)
-		error = poop_pointers_create(&input->pointers, input->seat, layout);
+		error = poop_pointers_create(
+			&input->pointers, input->seat, layout, scene, handler);
 	if (error != POOP_OK) {
 		poop_input_destroy(input);
 		return error;
@@ -92,6 +92,18 @@ enum poop_error poop_input_create(struct poop_input **out,
 
 struct wlr_seat *poop_input_seat(const struct poop_input *input) {
 	return input->seat;
+}
+
+void poop_input_focus(struct poop_input *input, struct wlr_surface *surface) {
+	if (surface == input->seat->keyboard_state.focused_surface)
+		return;
+	// While a menu is open, its app would keep the keys.
+	wlr_seat_pointer_end_grab(input->seat);
+	poop_keyboards_focus(input->keyboards, surface);
+}
+
+void poop_input_look_again(struct poop_input *input) {
+	poop_pointers_look_again(input->pointers);
 }
 
 void poop_input_destroy(struct poop_input *input) {

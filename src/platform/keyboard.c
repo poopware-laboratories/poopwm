@@ -31,8 +31,7 @@ enum {
 
 struct poop_keyboards {
 	struct wlr_seat *seat;
-	poop_on_shortcut on_shortcut;
-	void *data; // for on_shortcut
+	struct poop_input_handler handler;
 	struct xkb_keymap *keymap;
 	struct wlr_keyboard_group *group; // what the seat takes for the keyboard
 	struct wl_listener key;
@@ -56,6 +55,13 @@ static bool hide(struct poop_keyboards *keyboards, uint32_t key) {
 		return false;
 	keyboards->hidden[keyboards->hidden_count++] = key;
 	return true;
+}
+
+static bool is_hidden(const struct poop_keyboards *keyboards, uint32_t key) {
+	for (size_t i = 0; i < keyboards->hidden_count; i++)
+		if (keyboards->hidden[i] == key)
+			return true;
+	return false;
 }
 
 // Whether the key was hidden. It is not any more.
@@ -115,7 +121,7 @@ static void handle_key(struct wl_listener *listener, void *data) {
 	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
 		enum poop_shortcut shortcut = find_shortcut(keyboard, event->keycode);
 		if (shortcut != POOP_SHORTCUT_NONE && hide(keyboards, event->keycode)) {
-			keyboards->on_shortcut(keyboards->data, shortcut);
+			keyboards->handler.shortcut(keyboards->handler.data, shortcut);
 			return;
 		}
 	} else {
@@ -225,14 +231,13 @@ static enum poop_error init(struct poop_keyboards *keyboards) {
 }
 
 enum poop_error poop_keyboards_create(struct poop_keyboards **out,
-	struct wlr_seat *seat, poop_on_shortcut on_shortcut, void *data) {
+	struct wlr_seat *seat, const struct poop_input_handler *handler) {
 	*out = NULL;
 	struct poop_keyboards *keyboards = calloc(1, sizeof(*keyboards));
 	if (keyboards == NULL)
 		return POOP_ERR_MEMORY;
 	keyboards->seat = seat;
-	keyboards->on_shortcut = on_shortcut;
-	keyboards->data = data;
+	keyboards->handler = *handler;
 	wl_list_init(&keyboards->members);
 	enum poop_error error = init(keyboards);
 	if (error != POOP_OK) {
@@ -241,6 +246,23 @@ enum poop_error poop_keyboards_create(struct poop_keyboards **out,
 	}
 	*out = keyboards;
 	return POOP_OK;
+}
+
+void poop_keyboards_focus(
+	struct poop_keyboards *keyboards, struct wlr_surface *surface) {
+	if (surface == NULL) {
+		wlr_seat_keyboard_notify_clear_focus(keyboards->seat);
+		return;
+	}
+	// The app learns which keys are held, but not about those of shortcuts.
+	const struct wlr_keyboard *keyboard = &keyboards->group->keyboard;
+	uint32_t held[WLR_KEYBOARD_KEYS_CAP] = {0};
+	size_t count = 0;
+	for (size_t i = 0; i < keyboard->num_keycodes; i++)
+		if (!is_hidden(keyboards, keyboard->keycodes[i]))
+			held[count++] = keyboard->keycodes[i];
+	wlr_seat_keyboard_notify_enter(
+		keyboards->seat, surface, held, count, &keyboard->modifiers);
 }
 
 void poop_keyboards_destroy(struct poop_keyboards *keyboards) {

@@ -1,0 +1,159 @@
+#include "stage.h"
+
+#include "devices.h"
+#include "poop_test.h"
+
+#include "poopwm/core/error.h"
+#include "poopwm/core/shortcut.h"
+#include "poopwm/platform/decorations.h"
+#include "poopwm/platform/input.h"
+#include "poopwm/platform/windows.h"
+
+#include <wayland-server-core.h>
+#include <wayland-util.h>
+#include <wlr/backend.h>
+#include <wlr/backend/headless.h>
+#include <wlr/render/allocator.h>
+#include <wlr/render/wlr_renderer.h>
+#include <wlr/types/wlr_buffer.h>
+#include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_damage_ring.h>
+#include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_subcompositor.h>
+
+#include <stddef.h>
+#include <stdint.h>
+
+static void handle_shortcut(void *data, enum poop_shortcut shortcut) {
+	struct poop_stage *stage = data;
+	if (!poop_windows_handle(stage->windows, shortcut))
+		stage->unhandled = shortcut;
+}
+
+static void handle_click(void *data, double x, double y) {
+	const struct poop_stage *stage = data;
+	poop_windows_click(stage->windows, x, y);
+}
+
+void poop_stage_prepare(struct poop_stage *stage) {
+	*stage = (struct poop_stage){0};
+	stage->display = wl_display_create();
+	assert_non_null(stage->display);
+	stage->backend =
+		wlr_headless_backend_create(wl_display_get_event_loop(stage->display));
+	assert_non_null(stage->backend);
+	stage->renderer = wlr_renderer_autocreate(stage->backend);
+	assert_non_null(stage->renderer);
+	stage->allocator =
+		wlr_allocator_autocreate(stage->backend, stage->renderer);
+	assert_non_null(stage->allocator);
+	stage->layout = wlr_output_layout_create(stage->display);
+	assert_non_null(stage->layout);
+	stage->scene = wlr_scene_create();
+	assert_non_null(stage->scene);
+	stage->scene_layout =
+		wlr_scene_attach_output_layout(stage->scene, stage->layout);
+	assert_non_null(stage->scene_layout);
+	assert_non_null(wlr_compositor_create(stage->display, 6, stage->renderer));
+	assert_non_null(wlr_subcompositor_create(stage->display));
+	assert_true(wlr_renderer_init_wl_shm(stage->renderer, stage->display));
+	const struct poop_input_handler handler = {
+		.shortcut = handle_shortcut, .click = handle_click, .data = stage};
+	enum poop_error error = poop_input_create(&stage->input, stage->display,
+		stage->backend, stage->layout, stage->scene, &handler);
+	assert_int_equal(error, POOP_OK);
+}
+
+void poop_stage_open(struct poop_stage *stage) {
+	poop_stage_prepare(stage);
+	assert_true(poop_decorations_offer(stage->display));
+	enum poop_error error = poop_windows_create(&stage->windows, stage->display,
+		stage->scene, stage->layout, stage->input);
+	assert_int_equal(error, POOP_OK);
+	assert_non_null(stage->windows);
+}
+
+void poop_stage_close(struct poop_stage *stage) {
+	poop_windows_destroy(stage->windows);
+	poop_input_destroy(stage->input);
+	poop_unplug_all();
+	wlr_scene_node_destroy(&stage->scene->tree.node);
+	wlr_output_layout_destroy(stage->layout);
+	wlr_allocator_destroy(stage->allocator);
+	wlr_renderer_destroy(stage->renderer);
+	wlr_backend_destroy(stage->backend);
+	wl_display_destroy(stage->display);
+}
+
+struct wlr_output *poop_stage_add_monitor(
+	struct poop_stage *stage, int width, int height) {
+	struct wlr_output *monitor = wlr_headless_add_output(
+		stage->backend, (unsigned)width, (unsigned)height);
+	assert_non_null(monitor);
+	assert_true(
+		wlr_output_init_render(monitor, stage->allocator, stage->renderer));
+	struct wlr_output_state state;
+	wlr_output_state_init(&state);
+	wlr_output_state_set_enabled(&state, true);
+	assert_true(wlr_output_commit_state(monitor, &state));
+	wlr_output_state_finish(&state);
+	struct wlr_output_layout_output *place =
+		wlr_output_layout_add_auto(stage->layout, monitor);
+	assert_non_null(place);
+	struct wlr_scene_output *scene_output =
+		wlr_scene_output_create(stage->scene, monitor);
+	assert_non_null(scene_output);
+	wlr_scene_output_layout_add_output(
+		stage->scene_layout, place, scene_output);
+	return monitor;
+}
+
+void poop_stage_resize_monitor(
+	struct wlr_output *monitor, int width, int height) {
+	struct wlr_output_state state;
+	wlr_output_state_init(&state);
+	wlr_output_state_set_custom_mode(&state, width, height, 0);
+	assert_true(wlr_output_commit_state(monitor, &state));
+	wlr_output_state_finish(&state);
+}
+
+void poop_stage_draw(struct poop_stage *stage) {
+	struct wlr_scene_output *output = NULL;
+	wl_list_for_each(output, &stage->scene->outputs, link)
+		assert_true(wlr_scene_output_commit(output, NULL));
+	poop_input_look_again(stage->input);
+}
+
+uint32_t poop_stage_color(
+	struct poop_stage *stage, struct wlr_output *monitor, int x, int y) {
+	assert_int_in_range(x, 0, monitor->width - 1);
+	assert_int_in_range(y, 0, monitor->height - 1);
+	struct wlr_scene_output *output =
+		wlr_scene_get_scene_output(stage->scene, monitor);
+	assert_non_null(output);
+	// Otherwise, there is no picture if nothing has changed.
+	wlr_damage_ring_add_whole(&output->damage_ring);
+	struct wlr_output_state state;
+	wlr_output_state_init(&state);
+	assert_true(wlr_scene_output_build_state(output, &state, NULL));
+	assert_non_null(state.buffer);
+	void *data = NULL;
+	uint32_t format = 0;
+	size_t stride = 0;
+	assert_true(wlr_buffer_begin_data_ptr_access(state.buffer,
+		WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format, &stride));
+	const uint32_t *pixels = data;
+	uint32_t color = pixels[(size_t)y * (stride / sizeof(*pixels)) + (size_t)x];
+	wlr_buffer_end_data_ptr_access(state.buffer);
+	wlr_output_state_finish(&state);
+	return color & 0xffffffU;
+}
+
+int poop_stage_cursor_width(const struct wlr_output *monitor) {
+	assert_int_equal(wl_list_length(&monitor->cursors), 1);
+	const struct wlr_output_cursor *cursor =
+		wl_container_of(monitor->cursors.next, cursor, link);
+	return cursor->enabled && cursor->visible ? (int)cursor->width : 0;
+}

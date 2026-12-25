@@ -1,6 +1,8 @@
 #include "poopwm/platform/server.h"
 
+#include "app.h"
 #include "client.h"
+#include "devices.h"
 #include "poop_test.h"
 
 #include "poopwm/core/error.h"
@@ -8,22 +10,16 @@
 #include "poopwm/platform/launcher.h"
 
 #include <wayland-server-core.h>
-#include <wayland-server-protocol.h>
 #include <wayland-util.h>
 #include <wlr/backend.h>
 #include <wlr/backend/headless.h>
 #include <wlr/backend/multi.h>
 #include <wlr/backend/session.h>
-#include <wlr/interfaces/wlr_keyboard.h>
-#include <wlr/interfaces/wlr_pointer.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
-#include <wlr/types/wlr_input_device.h>
-#include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_linux_drm_syncobj_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
-#include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_scene.h>
 
 #include <errno.h>
@@ -42,6 +38,7 @@
 
 // The step that fails next, or POOP_OK. The linker routes the calls here.
 static enum poop_error fault = POOP_OK;
+static int calls_until_failure; // of calloc, or 0 for never
 
 // What the server under test uses, for tests that act on it from the inside.
 static struct wl_display *last_display;
@@ -60,8 +57,15 @@ static bool fail_render_init;
 		return fault == (error) ? (failed) : __real_##function arguments; \
 	}
 
-FAULT(POOP_ERR_MEMORY, void *, calloc, (size_t count, size_t size),
-	(count, size), NULL)
+void *__real_calloc(size_t count, size_t size);
+void *__wrap_calloc(size_t count, size_t size);
+void *__wrap_calloc(size_t count, size_t size) {
+	bool fails = fault == POOP_ERR_MEMORY || calls_until_failure == 1;
+	if (calls_until_failure > 0)
+		calls_until_failure--;
+	return fails ? NULL : __real_calloc(count, size);
+}
+
 FAULT(POOP_ERR_SIGNAL, struct wl_event_source *, wl_event_loop_add_signal,
 	(struct wl_event_loop * loop, int number,
 		wl_event_loop_signal_func_t handler, void *data),
@@ -574,40 +578,6 @@ POOP_TEST(server_run, failure, connected_clients_do_not_block_shutdown) {
 	close(client);
 }
 
-// As in linux/input-event-codes.h, which other systems lack.
-enum {
-	KEY_Q = 16,
-	KEY_ENTER = 28,
-	KEY_LEFTSHIFT = 42,
-	KEY_LEFTMETA = 125,
-};
-
-static struct wlr_keyboard keyboard;
-
-static void plug_keyboard(void) {
-	static const struct wlr_keyboard_impl impl = {.name = "test"};
-	wlr_keyboard_init(&keyboard, &impl, "test");
-	wl_signal_emit_mutable(&last_backend->events.new_input, &keyboard.base);
-	bool is_used = keyboard.keymap != NULL;
-	if (!is_used)
-		wlr_keyboard_finish(&keyboard);
-	assert_true(is_used);
-}
-
-static void send_key(uint32_t code, enum wl_keyboard_key_state state) {
-	struct wlr_keyboard_key_event event = {
-		.keycode = code, .update_state = true, .state = state};
-	wlr_keyboard_notify_key(&keyboard, &event);
-}
-
-static void press(uint32_t code) {
-	send_key(code, WL_KEYBOARD_KEY_STATE_PRESSED);
-}
-
-static void release(uint32_t code) {
-	send_key(code, WL_KEYBOARD_KEY_STATE_RELEASED);
-}
-
 static struct poop_launcher_request request;
 
 POOP_TEST(server_shortcuts, normal, one_asks_for_a_terminal) {
@@ -615,18 +585,18 @@ POOP_TEST(server_shortcuts, normal, one_asks_for_a_terminal) {
 	assert_true(poop_launcher_open(ends));
 	struct poop_server *server = start_server();
 	poop_server_set_launch_fd(server, ends[1]);
-	plug_keyboard();
-	press(KEY_LEFTMETA);
+	poop_plug_keyboard(last_backend, 0);
+	poop_press(0, KEY_LEFTMETA);
 	assert_int_equal(
 		poop_launcher_receive(ends[0], &request), POOP_LAUNCHER_NOTHING);
-	press(KEY_ENTER);
+	poop_press(0, KEY_ENTER);
 	assert_int_equal(
 		poop_launcher_receive(ends[0], &request), POOP_LAUNCHER_REQUEST);
 	assert_string_equal(request.argv[0], "poopterm");
 	assert_null(request.argv[1]);
 	assert_int_equal(
 		poop_launcher_receive(ends[0], &request), POOP_LAUNCHER_NOTHING);
-	wlr_keyboard_finish(&keyboard);
+	poop_unplug_keyboard(0);
 	poop_server_destroy(server);
 	close(ends[0]);
 	close(ends[1]);
@@ -634,36 +604,33 @@ POOP_TEST(server_shortcuts, normal, one_asks_for_a_terminal) {
 
 POOP_TEST(server_shortcuts, normal, one_logs_out) {
 	struct poop_server *server = start_server();
-	plug_keyboard();
-	press(KEY_LEFTMETA);
-	press(KEY_LEFTSHIFT);
-	press(KEY_Q);
+	poop_plug_keyboard(last_backend, 0);
+	poop_press(0, KEY_LEFTMETA);
+	poop_press(0, KEY_LEFTSHIFT);
+	poop_press(0, KEY_Q);
 	assert_int_equal(run_with_watchdog(server), SIGTERM);
 	poop_server_destroy(server);
-	wlr_keyboard_finish(&keyboard); // some devices outlive the server
+	poop_unplug_keyboard(0); // some devices outlive the server
 }
 
 // It would be easy to press by accident.
 POOP_TEST(server_shortcuts, edge, closing_nothing_does_not_log_out) {
 	struct poop_server *server = start_server();
-	plug_keyboard();
-	press(KEY_LEFTMETA);
-	press(KEY_Q);
-	release(KEY_Q);
+	poop_plug_keyboard(last_backend, 0);
+	poop_press(0, KEY_LEFTMETA);
+	poop_press(0, KEY_Q);
+	poop_release(0, KEY_Q);
 	assert_int_equal(run_with_watchdog(server), SIGINT);
-	wlr_keyboard_finish(&keyboard);
+	poop_unplug_keyboard(0);
 	poop_server_destroy(server);
 }
 
 POOP_TEST(server_shortcuts, edge, the_mouse_moves_on_its_monitors) {
 	struct poop_server *server = start_with_monitors();
 	const struct wlr_output *output = add_output(800, 600);
-	struct wlr_pointer mouse;
-	static const struct wlr_pointer_impl impl = {.name = "test"};
-	wlr_pointer_init(&mouse, &impl, "test");
-	wl_signal_emit_mutable(&last_backend->events.new_input, &mouse.base);
+	poop_plug_mouse(last_backend, 0);
 	int cursors = wl_list_length(&output->cursors);
-	wlr_pointer_finish(&mouse);
+	poop_unplug_mouse(0);
 	poop_server_destroy(server);
 	assert_int_equal(cursors, 1);
 }
@@ -673,18 +640,121 @@ POOP_TEST(server_shortcuts, failure, no_terminal_is_no_reason_to_end) {
 	int ends[2];
 	assert_true(poop_launcher_open(ends));
 	struct poop_server *server = start_server();
-	plug_keyboard();
-	press(KEY_LEFTMETA);
-	press(KEY_ENTER);
-	release(KEY_ENTER);
+	poop_plug_keyboard(last_backend, 0);
+	poop_press(0, KEY_LEFTMETA);
+	poop_press(0, KEY_ENTER);
+	poop_release(0, KEY_ENTER);
 	poop_server_set_launch_fd(server, ends[1]);
 	close(ends[0]);
-	press(KEY_ENTER);
-	release(KEY_ENTER);
+	poop_press(0, KEY_ENTER);
+	poop_release(0, KEY_ENTER);
 	assert_int_equal(run_with_watchdog(server), SIGINT);
-	wlr_keyboard_finish(&keyboard);
+	poop_unplug_keyboard(0);
 	poop_server_destroy(server);
 	close(ends[1]);
+}
+
+// A monitor, a keyboard, a mouse on its middle, and an app with a window.
+static struct poop_server *start_with_app(
+	struct poop_app *app, struct poop_app_window *window) {
+	struct poop_server *server = start_with_monitors();
+	(void)add_output(200, 100);
+	poop_plug_keyboard(last_backend, 0);
+	poop_plug_mouse(last_backend, 0);
+	poop_move_mouse_home(0);
+	poop_move_mouse(0, 100, 50);
+	poop_app_start(app, last_display);
+	poop_app_open(app, window, 0xcc2222);
+	poop_app_sync(app);
+	return server;
+}
+
+static void stop_with_app(struct poop_server *server, struct poop_app *app) {
+	poop_app_stop(app);
+	poop_server_destroy(server);
+	poop_unplug_all();
+}
+
+POOP_TEST(server_apps, normal, they_get_windows_and_keys) {
+	struct poop_app app;
+	struct poop_app_window window;
+	struct poop_server *server = start_with_app(&app, &window);
+	assert_int_equal(window.width, 196);
+	assert_int_equal(window.height, 96);
+	assert_int_equal(window.decoration_mode, 2); // we draw the border
+	assert_ptr_equal(app.focused, window.surface);
+	poop_tap(0, KEY_A);
+	poop_press(0, KEY_LEFTMETA);
+	poop_tap(0, KEY_Q);
+	poop_app_sync(&app);
+	assert_string_equal(app.keys, "+30 -30 +125 ");
+	assert_true(window.is_asked_to_close);
+	stop_with_app(server, &app);
+}
+
+POOP_TEST(server_apps, normal, a_click_moves_the_focus) {
+	struct poop_app app;
+	struct poop_app_window left;
+	struct poop_app_window right;
+	struct poop_server *server = start_with_app(&app, &left);
+	poop_app_open(&app, &right, 0x22cc22);
+	poop_app_sync(&app);
+	assert_ptr_equal(app.focused, right.surface);
+	poop_move_mouse(0, -50, 0);
+	poop_press_button(0);
+	poop_app_sync(&app);
+	assert_ptr_equal(app.focused, left.surface);
+	assert_string_equal(app.clicks, "+272 ");
+	stop_with_app(server, &app);
+}
+
+// The window came there after the cursor.
+POOP_TEST(server_apps, edge, each_frame_looks_below_the_cursor) {
+	struct poop_app app;
+	struct poop_app_window window;
+	struct poop_server *server = start_with_app(&app, &window);
+	struct wlr_output *output =
+		wlr_output_layout_output_at(last_layout, 100, 50);
+	assert_non_null(output);
+	wl_signal_emit_mutable(&output->events.frame, output);
+	poop_app_sync(&app);
+	assert_ptr_equal(app.pointed, window.surface);
+	assert_int_equal(app.x, 98);
+	assert_int_equal(app.y, 48);
+	stop_with_app(server, &app);
+}
+
+POOP_TEST(server_apps, edge, windows_do_not_block_shutdown) {
+	struct poop_app app;
+	struct poop_app_window window;
+	struct poop_server *server = start_with_app(&app, &window);
+	assert_int_equal(raise(SIGTERM), 0);
+	assert_int_equal(poop_server_run(server), SIGTERM);
+	poop_server_destroy(server);
+	app.is_broken = true;
+	poop_app_stop(&app);
+	poop_unplug_all();
+}
+
+// Without one of its parts, the server must not even start.
+POOP_TEST(server_apps, failure, every_allocation_is_checked) {
+	enum poop_error error = POOP_ERR_MEMORY;
+	int calls = 0;
+	while (error != POOP_OK && calls < 1000) {
+		struct poop_server *server = (struct poop_server *)&server;
+		calls_until_failure = ++calls;
+		error = poop_server_create(&server);
+		bool has_failed = calls_until_failure == 0;
+		calls_until_failure = 0;
+		if (error != POOP_OK)
+			assert_null(server);
+		else
+			poop_server_destroy(server);
+		if (has_failed)
+			assert_int_not_equal(error, POOP_OK);
+	}
+	assert_int_equal(error, POOP_OK);
+	assert_int_in_range(calls, 30, 999);
 }
 
 int main(void) {
@@ -721,6 +791,11 @@ int main(void) {
 		POOP_CASE(server_shortcuts, edge, closing_nothing_does_not_log_out),
 		POOP_CASE(server_shortcuts, edge, the_mouse_moves_on_its_monitors),
 		POOP_CASE(server_shortcuts, failure, no_terminal_is_no_reason_to_end),
+		POOP_CASE(server_apps, normal, they_get_windows_and_keys),
+		POOP_CASE(server_apps, normal, a_click_moves_the_focus),
+		POOP_CASE(server_apps, edge, each_frame_looks_below_the_cursor),
+		POOP_CASE(server_apps, edge, windows_do_not_block_shutdown),
+		POOP_CASE(server_apps, failure, every_allocation_is_checked),
 	};
 	return POOP_RUN(cases);
 }

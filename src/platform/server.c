@@ -3,8 +3,10 @@
 #include "poopwm/core/error.h"
 #include "poopwm/core/shortcut.h"
 #include "poopwm/core/sync.h"
+#include "poopwm/platform/decorations.h"
 #include "poopwm/platform/input.h"
 #include "poopwm/platform/launcher.h"
+#include "poopwm/platform/windows.h"
 
 #include <wayland-server-core.h>
 #include <wayland-util.h>
@@ -12,10 +14,13 @@
 #include <wlr/backend/multi.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
+#include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_linux_dmabuf_v1.h>
 #include <wlr/types/wlr_linux_drm_syncobj_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_subcompositor.h>
 #include <wlr/util/log.h>
 
 #include <fcntl.h>
@@ -32,6 +37,8 @@
 
 enum {
 	BACKLOG = 128, // as in libwayland
+	COMPOSITOR_VERSION = 6,
+	DMABUF_VERSION = 5,
 	SYNCOBJ_VERSION = 1,
 };
 
@@ -50,6 +57,7 @@ struct poop_server {
 	struct wlr_output_layout *layout;
 	struct wlr_scene_output_layout *scene_layout;
 	struct poop_input *input;
+	struct poop_windows *windows;
 	int launch_fd; // or -1
 	struct wl_listener new_output;
 	bool watching_outputs;
@@ -62,6 +70,7 @@ struct poop_server {
 // One monitor of the backend, and what we watch of it.
 struct poop_output {
 	struct wl_list link;
+	struct poop_server *server;
 	struct wlr_output *output;
 	struct wlr_scene_output *scene_output;
 	struct wl_listener frame;
@@ -102,10 +111,15 @@ static void handle_shortcut(void *data, enum poop_shortcut shortcut) {
 	case POOP_SHORTCUT_QUIT:
 		(void)handle_signal(SIGTERM, server);
 		return;
-	case POOP_SHORTCUT_NONE:
-	default: // there are no windows yet
+	default:
+		(void)poop_windows_handle(server->windows, shortcut);
 		return;
 	}
+}
+
+static void handle_click(void *data, double x, double y) {
+	const struct poop_server *server = data;
+	poop_windows_click(server->windows, x, y);
 }
 
 static void forget_part(struct backend_part *part) {
@@ -185,11 +199,36 @@ static void offer_explicit_sync(const struct poop_server *server) {
 	wlr_log(WLR_INFO, "Explicit sync: %s", offered ? "on" : "not available");
 }
 
+// Lets apps draw, in shared memory or on the GPU.
+static bool offer_surfaces(const struct poop_server *server) {
+	// The display owns all of these.
+	struct wl_display *display = server->display;
+	struct wlr_renderer *renderer = server->renderer;
+	if (wlr_compositor_create(display, COMPOSITOR_VERSION, renderer) == NULL ||
+		wlr_subcompositor_create(display) == NULL ||
+		!wlr_renderer_init_wl_shm(renderer, display))
+		return false;
+	if (wlr_renderer_get_drm_fd(renderer) < 0 ||
+		wlr_renderer_get_texture_formats(renderer, WLR_BUFFER_CAP_DMABUF) ==
+			NULL)
+		return true; // it has no GPU
+	struct wlr_linux_dmabuf_v1 *dmabuf =
+		wlr_linux_dmabuf_v1_create_with_renderer(
+			display, DMABUF_VERSION, renderer);
+	if (dmabuf == NULL)
+		return false;
+	// Lets it tell apps how a monitor can show their picture as it is.
+	wlr_scene_set_linux_dmabuf_v1(server->scene, dmabuf);
+	return true;
+}
+
 static void handle_output_frame(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct poop_output *output = wl_container_of(listener, output, frame);
 	// The scene draws only what changed, so a frame may have nothing to do.
 	(void)wlr_scene_output_commit(output->scene_output, NULL);
+	// What has changed may be below the cursor.
+	poop_input_look_again(output->server->input);
 	struct timespec now;
 	if (clock_gettime(CLOCK_MONOTONIC, &now) == 0)
 		wlr_scene_output_send_frame_done(output->scene_output, &now);
@@ -230,6 +269,7 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
 		wlr_log(WLR_ERROR, "Output %s: out of memory", wlr_output->name);
 		return;
 	}
+	output->server = server;
 	output->output = wlr_output;
 
 	if (!wlr_output_init_render(
@@ -327,8 +367,16 @@ static enum poop_error init(struct poop_server *server) {
 	if (server->scene_layout == NULL)
 		return POOP_ERR_MEMORY;
 	// Before the backend starts, which is when it reports its devices.
+	const struct poop_input_handler handler = {
+		.shortcut = handle_shortcut, .click = handle_click, .data = server};
 	enum poop_error error = poop_input_create(&server->input, server->display,
-		server->backend, server->layout, handle_shortcut, server);
+		server->backend, server->layout, server->scene, &handler);
+	if (error != POOP_OK)
+		return error;
+	if (!offer_surfaces(server) || !poop_decorations_offer(server->display))
+		return POOP_ERR_MEMORY;
+	error = poop_windows_create(&server->windows, server->display,
+		server->scene, server->layout, server->input);
 	if (error != POOP_OK)
 		return error;
 	server->new_output.notify = handle_new_output;
@@ -421,6 +469,7 @@ void poop_server_destroy(struct poop_server *server) {
 		wl_display_destroy_clients(server->display);
 	if (server->watching_outputs)
 		wl_list_remove(&server->new_output.link);
+	poop_windows_destroy(server->windows);
 	poop_input_destroy(server->input);
 	if (server->scene != NULL)
 		wlr_scene_node_destroy(&server->scene->tree.node);

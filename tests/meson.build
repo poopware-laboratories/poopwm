@@ -95,18 +95,45 @@ foreach name : [
 	)
 endforeach
 
-test(
-	'layout',
-	executable(
-		'layout_test',
-		'unit/layout_test.c',
-		c_args: test_c_args,
-		include_directories: test_support_inc,
-		dependencies: [core_dep, mimalloc_dep, cmocka_dep],
-		link_args: ['-Wl,--wrap=calloc'],
-	),
-	env: test_env,
-	protocol: 'tap',
+foreach name : ['desk', 'layout']
+	test(
+		name,
+		executable(
+			name + '_test',
+			'unit/' + name + '_test.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [core_dep, mimalloc_dep, cmocka_dep],
+			link_args: ['-Wl,--wrap=calloc'],
+		),
+		env: test_env,
+		protocol: 'tap',
+	)
+endforeach
+
+# What the apps in these tests use to talk to the compositor. wlroots has the code of these
+# protocols already, but only the headers for a compositor.
+protocol_dir = dependency('wayland-protocols').get_variable('pkgdatadir')
+scanner = find_program(
+	dependency('wayland-scanner', native: true).get_variable('wayland_scanner'),
+	native: true,
+)
+app_headers = []
+foreach name, folder : {
+	'xdg-decoration-unstable-v1': 'unstable/xdg-decoration',
+	'xdg-shell': 'stable/xdg-shell',
+}
+	app_headers += custom_target(
+		name + '-client-protocol.h',
+		command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
+		input: protocol_dir / folder / name + '.xml',
+		output: name + '-client-protocol.h',
+	)
+endforeach
+app_dep = declare_dependency(
+	dependencies: dependency('wayland-client'),
+	include_directories: include_directories('.', is_system: true),
+	sources: app_headers,
 )
 
 # Fault injection: calls to these functions go to __wrap_ versions in the test.
@@ -136,9 +163,11 @@ test(
 	executable(
 		'server_test',
 		'headless/server_test.c',
+		'support/app.c',
+		'support/devices.c',
 		c_args: test_c_args,
 		include_directories: test_support_inc,
-		dependencies: [platform_dep, mimalloc_dep, cmocka_dep, test_client_dep],
+		dependencies: [platform_dep, mimalloc_dep, cmocka_dep, test_client_dep, app_dep],
 		link_args: server_fault_args,
 	),
 	env: test_env,
@@ -150,6 +179,7 @@ test(
 	executable(
 		'input_test',
 		'headless/input_test.c',
+		'support/devices.c',
 		c_args: test_c_args,
 		include_directories: test_support_inc,
 		dependencies: [platform_dep, mimalloc_dep, cmocka_dep],
@@ -158,6 +188,25 @@ test(
 	env: test_env,
 	protocol: 'tap',
 )
+
+foreach name : ['app_input', 'windows']
+	test(
+		name,
+		executable(
+			name + '_test',
+			'headless/' + name + '_test.c',
+			'support/app.c',
+			'support/devices.c',
+			'support/stage.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [platform_dep, mimalloc_dep, cmocka_dep, app_dep],
+			link_args: ['-Wl,--wrap=calloc'],
+		),
+		env: test_env,
+		protocol: 'tap',
+	)
+endforeach
 
 test(
 	'listen_socket',

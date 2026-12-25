@@ -1,0 +1,136 @@
+// An app with windows, in the same process as the compositor, so that a test
+// decides who does what when.
+// NOLINTNEXTLINE(llvm-header-guard): it wants the path of the checkout
+#ifndef POOP_APP_H
+#define POOP_APP_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+struct wl_buffer;
+struct wl_client;
+struct wl_compositor;
+struct wl_display;
+struct wl_keyboard;
+struct wl_pointer;
+struct wl_proxy;
+struct wl_registry;
+struct wl_seat;
+struct wl_shm;
+struct wl_surface;
+struct xdg_popup;
+struct xdg_surface;
+struct xdg_toplevel;
+struct xdg_wm_base;
+struct zxdg_decoration_manager_v1;
+struct zxdg_toplevel_decoration_v1;
+
+struct poop_app {
+	struct wl_display *server; // the compositor's display
+	struct wl_client *client; // how the compositor sees the app
+	struct wl_display *display; // how the app sees the compositor
+	bool is_broken; // the compositor has ended the connection
+	struct wl_registry *registry;
+	struct wl_compositor *compositor;
+	struct wl_shm *shm;
+	struct wl_seat *seat;
+	struct xdg_wm_base *shell;
+	struct zxdg_decoration_manager_v1 *decorations;
+	struct wl_proxy *older_decorations; // the same from KDE
+	struct wl_pointer *pointer; // NULL without a mouse
+	struct wl_keyboard *keyboard;
+	struct wl_surface *pointed; // has the pointer, or NULL
+	int x; // of the pointer in it
+	int y;
+	struct wl_surface *focused; // has the keyboard, or NULL
+	uint32_t serial; // of the last input
+	char keys[128]; // such as "+30 -30 "
+	int repetitions; // of a held key, per second
+	char clicks[128]; // such as "+272 -272 "
+	int frames; // how often the pointer has done something
+	struct wl_surface *cursor; // its picture of the cursor, or NULL
+	struct wl_buffer *cursor_buffer;
+	uint32_t older_mode; // what KDE's protocol says about title bars
+	struct poop_app_window *windows; // all that are open, newest first
+};
+
+// A window or a menu.
+struct poop_app_window {
+	struct poop_app *app;
+	struct poop_app_window *next; // in app->windows, or NULL
+	struct wl_surface *surface;
+	struct xdg_surface *xdg_surface;
+	struct xdg_toplevel *toplevel; // NULL for a menu
+	struct xdg_popup *popup; // NULL for a window
+	struct zxdg_toplevel_decoration_v1 *decoration; // or NULL
+	struct wl_buffer *buffer;
+	uint32_t color; // what it draws: 0xRRGGBB
+	int x; // of a menu, where the compositor wants it
+	int y;
+	int width; // what the compositor wants
+	int height;
+	int configures; // how often it has said so
+	bool is_active;
+	bool is_tiled;
+	bool is_asked_to_close;
+	uint32_t decoration_mode; // 0 if the compositor said nothing
+};
+
+// Connects an app to the compositor.
+void poop_app_start(struct poop_app *app, struct wl_display *server);
+
+// Loses the connection without a word. The test still has to stop the app.
+void poop_app_crash(struct poop_app *app);
+
+// Closes all windows and ends the connection.
+void poop_app_stop(struct poop_app *app);
+
+// Until both have read all that the other one has said.
+void poop_app_sync(struct poop_app *app);
+
+// Uses a square of this size as the cursor.
+void poop_app_set_cursor(struct poop_app *app, int size);
+
+// Creates a window, but draws nothing yet.
+void poop_app_prepare(struct poop_app *app, struct poop_app_window *window);
+
+// Creates a window, and draws it in the size that the compositor wants.
+void poop_app_open(
+	struct poop_app *app, struct poop_app_window *window, uint32_t color);
+
+// Creates a menu of this size below the point at x and y of its parent. grab
+// means that it closes with a click elsewhere. If the compositor does not say
+// where the menu goes, it stays empty.
+void poop_app_open_menu(struct poop_app_window *parent,
+	struct poop_app_window *menu, int x, int y, int width, int height,
+	bool grab);
+
+// Wants a menu to be elsewhere, below the point at x and y of its parent.
+void poop_app_move_menu(struct poop_app_window *menu, int x, int y);
+
+// Draws one color in this size.
+void poop_app_draw(struct poop_app_window *window, int width, int height);
+
+// Draws the window in this size, and around it a black shadow.
+void poop_app_draw_with_shadow(
+	struct poop_app_window *window, int width, int height, int shadow);
+
+// Asks for a title bar of its own.
+void poop_app_ask_for_title_bar(struct poop_app_window *window);
+
+// Asks for all of the monitor, in both ways that there are.
+void poop_app_ask_for_monitor(struct poop_app_window *window);
+
+// Draws nothing any more, so that the window disappears.
+void poop_app_hide(struct poop_app_window *window);
+
+// Announces a hidden window again. It still has to be drawn.
+void poop_app_show(struct poop_app_window *window);
+
+// Destroys the window, but not its menus, which is a mistake.
+void poop_app_forget_menus(struct poop_app_window *window);
+
+// Destroys the window or menu.
+void poop_app_close(struct poop_app_window *window);
+
+#endif

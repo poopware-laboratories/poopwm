@@ -2,9 +2,15 @@
 
 ## Status
 
-PoopWM has **no accessibility features yet**. It does not show windows, so nobody
-can use it as a desktop so far. Its shortcuts are fixed, and there are no sticky
-keys. This page will list features only once they work.
+PoopWM has **no settings for accessibility yet**, and nobody can use it as a desktop
+so far. Its shortcuts are fixed, and there are no sticky keys. This page lists
+features only once they work:
+
+- **The focus is visible without telling colors apart.** The brightness of its border
+  differs by at least 3 to 1 from that of the other windows' borders, from white and
+  from black. A test checks that. The border is only 2 pixels wide, though, and can't
+  be changed yet.
+- **Windows need no pointer.** Shortcuts focus, move, resize and close them.
 
 ## What later work must account for
 

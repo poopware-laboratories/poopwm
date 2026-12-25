@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-enum { CASES_MAX = 64 };
+enum { CASES_MAX = 128 };
 
 int poop_run(const struct CMUnitTest *cases, size_t count) {
 	unsigned long first = 0;

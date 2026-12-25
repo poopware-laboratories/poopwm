@@ -3,25 +3,33 @@
 
 #include "poopwm/core/error.h"
 
+struct poop_input_handler;
 struct wlr_output_layout;
 struct wlr_pointer;
+struct wlr_scene;
 struct wlr_seat;
 
 // All mice, touchpads and the like together. They move the same cursor, which
 // is only visible while there is one of them.
 struct poop_pointers;
 
-// The cursor moves on the monitors in layout. How it looks comes from the
-// environment: $XCURSOR_THEME, and $XCURSOR_SIZE in pixels at scale 1. On
-// error, *out is NULL.
+// The cursor moves on the monitors in layout. The app below it in scene learns
+// what it does, and may change how it looks. Elsewhere, that comes from the
+// environment: $XCURSOR_THEME, and $XCURSOR_SIZE in pixels at scale 1. handler
+// learns about clicks. On error, *out is NULL.
 enum poop_error poop_pointers_create(struct poop_pointers **out,
-	struct wlr_seat *seat, struct wlr_output_layout *layout);
+	struct wlr_seat *seat, struct wlr_output_layout *layout,
+	struct wlr_scene *scene, const struct poop_input_handler *handler);
 
 // Uses this one, too, until it is unplugged.
 void poop_pointers_add(
 	struct poop_pointers *pointers, struct wlr_pointer *pointer);
 
-// Call this before the seat and the layout are destroyed. NULL is allowed.
+// Finds out again what is below the cursor.
+void poop_pointers_look_again(struct poop_pointers *pointers);
+
+// Call this before the seat, the layout and the scene are destroyed. NULL is
+// allowed.
 void poop_pointers_destroy(struct poop_pointers *pointers);
 
 #endif

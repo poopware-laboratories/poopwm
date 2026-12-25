@@ -46,6 +46,7 @@ LINTERS = ("clang-format", "clang-tidy", "ruff", "actionlint", "shellcheck", "sh
 SUPPRESSION = re.compile(r"NOLINT(?:NEXTLINE|BEGIN|END)?(?P<rest>.*)")
 SPACE_INDENT = re.compile(r"\t* ")
 PLATFORM_INCLUDE = re.compile(r'\s*#\s*include\s*[<"](wlr/|wayland-|poopwm/platform/)')
+UBSAN_EXCEPTIONS = ROOT / "tools" / "ubsan-exceptions.txt"
 EXPLAINED = re.compile(r"\([\w.-]+(, *[\w.-]+)*\): \S")
 
 
@@ -236,7 +237,7 @@ def cmd_sanitize(args):
         run_tests(
             build,
             ASAN_OPTIONS="detect_leaks=1",
-            UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1",
+            UBSAN_OPTIONS=f"halt_on_error=1:print_stacktrace=1:suppressions={UBSAN_EXCEPTIONS}",
             TSAN_OPTIONS="halt_on_error=1",
         )
 

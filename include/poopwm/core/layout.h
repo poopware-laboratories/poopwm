@@ -57,6 +57,20 @@ bool poop_layout_add(struct poop_layout *layout, poop_window window);
 // others are as before. If memory is short, it may only join the container.
 bool poop_layout_open(struct poop_layout *layout, poop_window window);
 
+// Where poop_layout_open() would put a window now.
+struct poop_rect poop_layout_next_place(const struct poop_layout *layout);
+
+// Like poop_layout_open(), for a window that comes from that side: it takes the
+// outer half of a window there. False on failure, and the layout is unchanged.
+bool poop_layout_enter(
+	struct poop_layout *layout, poop_window window, enum poop_direction side);
+
+// Moves all windows of other here, in the arrangement that they have. Together
+// they get as much space as the others at the top have on average. The focus
+// stays where it is, unless this layout is empty. False without memory, and
+// both are unchanged.
+bool poop_layout_merge(struct poop_layout *layout, struct poop_layout *other);
+
 // Removes window. The others in its container get its space, in proportion to
 // theirs, and the one that had the focus last gets it back. A container that is
 // left with one child goes too. False if window is not there.
@@ -64,6 +78,10 @@ bool poop_layout_remove(struct poop_layout *layout, poop_window window);
 
 // The focused window, or 0 when the layout is empty.
 poop_window poop_layout_focused(const struct poop_layout *layout);
+
+// Where window is. False if it is not there.
+bool poop_layout_find(const struct poop_layout *layout, poop_window window,
+	struct poop_rect *place);
 
 // How many windows the layout holds.
 size_t poop_layout_count(const struct poop_layout *layout);
@@ -80,6 +98,11 @@ bool poop_layout_focus_next(struct poop_layout *layout, bool previous);
 // nothing was arranged.
 bool poop_layout_focus_direction(
 	struct poop_layout *layout, enum poop_direction direction);
+
+// Gives the focus to a window at that side of the layout. Of several, it is the
+// one that had the focus last. False when the layout is empty.
+bool poop_layout_focus_side(
+	struct poop_layout *layout, enum poop_direction side);
 
 // Wraps the focused window in a container with that orientation, so that the
 // next window joins it there. If it is alone in its container already, or the
