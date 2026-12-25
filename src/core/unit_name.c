@@ -45,6 +45,5 @@ void poop_unit_name(const char *program, long session, unsigned number,
 }
 
 void poop_unit_slice_name(long session, char out[static POOP_UNIT_NAME_SIZE]) {
-	(void)session;
-	out[0] = '\0';
+	(void)snprintf(out, POOP_UNIT_NAME_SIZE, "app-poopwm-%ld.slice", session);
 }

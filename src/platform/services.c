@@ -1,5 +1,8 @@
 #include "poopwm/platform/services.h"
 
+#include "poopwm/core/announce.h"
+#include "poopwm/core/environment.h"
+#include "poopwm/core/error.h"
 #include "poopwm/core/unit_name.h"
 #include "poopwm/platform/bus.h"
 #include "poopwm/platform/program_path.h"
@@ -10,6 +13,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -79,30 +83,52 @@ static void complain(const char *program, const char *problem) {
 		stderr, "poopwm-session: could not start %s: %s\n", program, problem);
 }
 
-void poop_services_launch(struct poop_services *services,
+// They have a slice of their own, because logout has to end them in every case:
+// without our units, in safe mode, and next to another session that keeps
+// graphical-session.target.
+static void launch_with_systemd(struct poop_services *services,
 	const struct poop_services_host *host, char *const argv[]) {
-	if (host->systemd == NULL) {
-		services->has_launched = true;
-		pid_t ignored = 0; // we wait for all our children
-		int error = poop_spawn_app(argv, NULL, host->changes, &ignored);
-		if (error != 0)
-			complain(argv[0], strerror(error));
-		return;
-	}
 	char path[PATH_SIZE];
 	if (!poop_program_find(argv[0], path, sizeof(path))) {
 		complain(argv[0], "there is no such program");
 		return;
 	}
+	extern char **environ;
+	char **environment = NULL;
+	enum poop_error error =
+		poop_environment_create(environ, host->changes, &environment);
+	if (error != POOP_OK) {
+		complain(argv[0], poop_error_string(error));
+		return;
+	}
+	poop_environment_reduce_for_unit(environment);
 	char unit[POOP_UNIT_NAME_SIZE];
 	poop_unit_name(argv[0], (long)getpid(), ++services->launches, unit);
+	poop_unit_slice_name((long)getpid(), services->slice);
 	const struct poop_bus_app app = {
 		.unit = unit,
+		.slice = services->slice,
 		.path = path,
 		.argv = argv,
-		.changes = host->changes,
+		.environment = environment,
+		.unset = host->changes->unset,
+		.unset_count = host->changes->unset_count,
 	};
 	poop_bus_start_app(host->systemd, &app, complain);
+	free((void *)environment);
+}
+
+void poop_services_launch(struct poop_services *services,
+	const struct poop_services_host *host, char *const argv[]) {
+	if (host->systemd != NULL) {
+		launch_with_systemd(services, host, argv);
+		return;
+	}
+	services->has_launched = true;
+	pid_t ignored = 0; // we wait for all our children
+	int error = poop_spawn_app(argv, NULL, host->changes, &ignored);
+	if (error != 0)
+		complain(argv[0], strerror(error));
 }
 
 void poop_services_pause(struct poop_services *services) {
@@ -124,7 +150,7 @@ void poop_services_note_end(
 
 static void note_stop(void *data, const char *problem) {
 	struct poop_services *services = data;
-	services->is_stopping = false;
+	services->stops--;
 	if (problem != NULL)
 		(void)fprintf(stderr,
 			"poopwm-session: systemd did not stop the services: %s\n", problem);
@@ -132,10 +158,16 @@ static void note_stop(void *data, const char *problem) {
 
 void poop_services_stop(
 	struct poop_services *services, struct poop_bus *systemd, bool others) {
-	if (!services->may_run || systemd == NULL)
+	if (systemd == NULL)
+		return;
+	if (services->slice[0] != '\0') {
+		services->stops++;
+		poop_bus_stop_unit(systemd, services->slice, note_stop, services);
+	}
+	if (!services->may_run)
 		return;
 	services->may_run = false;
-	services->is_stopping = true;
+	services->stops++;
 	// graphical-session.target ends with ours, unless the others need it.
 	if (others)
 		poop_bus_stop_unit(systemd, session_unit, note_stop, services);
@@ -144,7 +176,7 @@ void poop_services_stop(
 }
 
 bool poop_services_are_stopping(const struct poop_services *services) {
-	return services->is_stopping;
+	return services->stops > 0;
 }
 
 bool poop_services_end_children(struct poop_services *services,

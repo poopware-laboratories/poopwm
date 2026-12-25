@@ -1,6 +1,7 @@
 #ifndef POOPWM_PLATFORM_SERVICES_H
 #define POOPWM_PLATFORM_SERVICES_H
 
+#include "poopwm/core/unit_name.h"
 #include "poopwm/platform/supervisor.h"
 
 #include <stdbool.h>
@@ -17,10 +18,11 @@ struct poop_bus;
 struct poop_services {
 	bool has_asked_systemd; // so we never run them, or some would run twice
 	bool may_run; // under systemd
-	bool is_stopping; // under systemd
+	int stops; // that systemd is not done with
 	bool has_explained; // that nothing starts them
 	bool has_launched; // apps as our children
 	unsigned launches; // through systemd
+	char slice[POOP_UNIT_NAME_SIZE]; // of these, or empty if there are none
 	struct poop_supervisor supervisor;
 };
 
@@ -29,6 +31,7 @@ struct poop_services_host {
 	// Another session has its own already, and shares the message bus with us.
 	bool others_have_them;
 	// Another session began after ours. systemd starts programs on its display.
+	// poop_services_launch doesn't need this.
 	bool others_by_now;
 	const struct poop_announcement *changes; // to our environment, for them
 };

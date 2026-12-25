@@ -5,6 +5,7 @@
 #include "poopwm/core/error.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
 
@@ -79,7 +80,8 @@ void poop_bus_start_unit(struct poop_bus *bus, const char *unit,
 	poop_bus_unit_answered answered, void *data);
 
 // Starts a unit that ends others, or stops one, and is done once that is over.
-// That may take as long as they like: these two calls have no time limit.
+// That may take as long as they like: these two calls have no time limit. A
+// unit that systemd doesn't know has stopped.
 void poop_bus_run_unit(
 	struct poop_bus *bus, const char *unit, poop_bus_done done, void *data);
 void poop_bus_stop_unit(
@@ -87,12 +89,15 @@ void poop_bus_stop_unit(
 
 struct poop_bus_app {
 	const char *unit; // the name for its new unit
-	const char *path; // to the program
+	const char *slice; // which holds that unit, and is made if needed
+	const char *path; // to the program, from the root
 	char *const *argv;
-	const struct poop_announcement *changes; // to its environment
+	char *const *environment; // see poop_environment_reduce_for_unit()
+	const char *const *unset; // what it must not get from systemd either
+	size_t unset_count;
 };
 
-// Asks systemd to run an app in a unit of its own, which ends with the session.
+// Asks systemd to run an app in a unit of its own, until its last process ends.
 // Calls refused with the name of the program and the problem if it doesn't.
 typedef void (*poop_bus_app_refused)(const char *program, const char *problem);
 void poop_bus_start_app(struct poop_bus *bus, const struct poop_bus_app *app,

@@ -258,7 +258,6 @@ static struct poop_services_host describe_host(
 	return (struct poop_services_host){
 		.systemd = poop_session_bus_systemd(&session->bus),
 		.others_have_them = session->inside_another || session->bus.is_shared,
-		.others_by_now = has_neighbor(session),
 		.changes = changes,
 	};
 }
@@ -274,7 +273,8 @@ static void start_services(struct session *session) {
 		return;
 	session->services_due = POOP_NEVER;
 	const struct poop_announcement changes = describe_changes(session);
-	const struct poop_services_host host = describe_host(session, &changes);
+	struct poop_services_host host = describe_host(session, &changes);
+	host.others_by_now = has_neighbor(session);
 	poop_services_start(&session->services, &host);
 }
 
