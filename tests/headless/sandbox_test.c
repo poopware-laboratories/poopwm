@@ -183,6 +183,11 @@ static void log_out(void) {
 	poop_server_destroy(server);
 }
 
+static void append(char *text, size_t size, const char *name) {
+	size_t length = strlen(text);
+	(void)snprintf(text + length, size - length, "%s ", name);
+}
+
 // If this fails after you have added a protocol, decide: if apps in a sandbox
 // may use it, add it to src/core/protocol.c, or else to what is hidden here.
 POOP_TEST(sandbox, normal, only_powerful_protocols_are_hidden) {
@@ -192,11 +197,9 @@ POOP_TEST(sandbox, normal, only_powerful_protocols_are_hidden) {
 	look(&outside, &all);
 	look(&inside, &some);
 	char hidden[1024] = "";
-	size_t length = 0;
 	for (int i = 0; i < all.count; i++)
 		if (find(&some, all.names[i]) == 0)
-			length += (size_t)snprintf(
-				hidden + length, sizeof(hidden) - length, "%s ", all.names[i]);
+			append(hidden, sizeof(hidden), all.names[i]);
 	assert_string_equal(hidden, "wp_security_context_manager_v1 ");
 	assert_int_equal(some.count, all.count - 1);
 	wl_registry_destroy(all.registry);
