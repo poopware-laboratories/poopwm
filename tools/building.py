@@ -38,6 +38,9 @@ ISOLATED = {
     "DBUS_SYSTEM_BUS_ADDRESS": f"unix:path={NOWHERE}",
     "XDG_CONFIG_HOME": NOWHERE,
     "XDG_CONFIG_DIRS": NOWHERE,
+    "XKB_DEFAULT_LAYOUT": "us",
+    "XKB_DEFAULT_OPTIONS": "",
+    "XKB_DEFAULT_VARIANT": "",
 }
 
 # tools/dev check runs several steps at once and splits the cores between them.

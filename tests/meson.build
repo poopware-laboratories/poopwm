@@ -130,6 +130,20 @@ test(
 )
 
 test(
+	'input',
+	executable(
+		'input_test',
+		'headless/input_test.c',
+		c_args: test_c_args,
+		include_directories: test_support_inc,
+		dependencies: [platform_dep, mimalloc_dep, cmocka_dep],
+		link_args: ['-Wl,--wrap=calloc', '-Wl,--wrap=xkb_keymap_new_from_names'],
+	),
+	env: test_env,
+	protocol: 'tap',
+)
+
+test(
 	'listen_socket',
 	executable(
 		'listen_socket_test',

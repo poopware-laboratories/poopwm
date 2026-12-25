@@ -33,6 +33,7 @@ platform_dep = declare_dependency(
 		sd_bus_dep.found() ? 'platform/bus_sd.c' : 'platform/bus_none.c',
 		'platform/autostart_files.c',
 		'platform/clock.c',
+		'platform/input.c',
 		'platform/launcher.c',
 		'platform/listen_socket.c',
 		'platform/priority.c',

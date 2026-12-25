@@ -37,6 +37,8 @@ const char *poop_error_string(enum poop_error error) {
 		return "could not create a buffer allocator";
 	case POOP_ERR_SCENE:
 		return "could not create the scene graph";
+	case POOP_ERR_KEYMAP:
+		break;
 	case POOP_ERR_SOCKET:
 		return "could not open a Wayland socket; is XDG_RUNTIME_DIR set?";
 	case POOP_ERR_SOCKET_FD:
