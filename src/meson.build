@@ -18,6 +18,7 @@ core_dep = declare_dependency(
 		'core/service_restart.c',
 		'core/session_env.c',
 		'core/shared.c',
+		'core/shortcut.c',
 		'core/sync.c',
 		'core/unit_name.c',
 		include_directories: poopwm_inc,

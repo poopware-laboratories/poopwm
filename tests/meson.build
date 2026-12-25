@@ -62,6 +62,7 @@ foreach name : [
 	'service_restart',
 	'session_env',
 	'shared',
+	'shortcut',
 	'sync',
 	'unit_name',
 ]
