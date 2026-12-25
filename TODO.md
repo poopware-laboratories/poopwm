@@ -85,9 +85,8 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
 - [ ] **Lock screen** that stays locked if it crashes\
   C, wlroots · needs the keyboard and monitors ·
   [design](docs/decisions/0006-processes-and-threads.md)
-- [ ] **List of Wayland protocols:** what wlroots offers, and what we support so far ·
-  *good first task*\
-  docs, some Wayland
+- [x] **List of Wayland protocols:** what wlroots offers, and what we support so far\
+  [list](#wayland-protocols)
 
 ## 0.2.0: settings and control
 
@@ -145,6 +144,135 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
   [design](docs/decisions/0008-semantic-versioning.md)
 - [ ] Options, config file and control socket can stay as they are\
   [design](docs/decisions/0008-semantic-versioning.md)
+
+## Wayland protocols
+
+What apps can ask PoopWM for: every protocol of Wayland itself, of
+[wayland-protocols](https://gitlab.freedesktop.org/wayland/wayland-protocols) and of
+wlroots, as of December 2026. An app finds out by itself which ones there are, so each can
+be added on its own. Tick one when it works and has tests, not when it is only announced.
+
+wlroots implements them unless it says otherwise here, and we connect them to our windows
+and devices. All of it takes C and wlroots.
+
+### Already there
+
+- [x] `wl_seat`: keyboards and pointers
+- [x] `wl_output`: monitors
+- [x] `linux-drm-syncobj-v1`: explicit sync, where the GPU driver supports it
+
+### First: what a terminal needs
+
+- [ ] `wl_compositor` and `wl_subcompositor`: surfaces, which everything else builds on
+- [ ] `wl_shm`: pictures in shared memory
+- [ ] `linux-dmabuf-v1`: pictures on the GPU
+- [ ] `xdg-shell`: windows and menus
+- [ ] `xdg-decoration-unstable-v1` and `kde-server-decoration`: who draws the title bar
+- [ ] `xdg-activation-v1`: an app asks for the focus, for example after a click on a link
+- [ ] `cursor-shape-v1`: cursors from our theme
+- [ ] `fractional-scale-v1` and `viewporter`: sharp windows at any scale
+- [ ] `wl_data_device_manager`: copy and paste, drag and drop
+- [ ] `primary-selection-unstable-v1`: paste with the middle button
+
+### First: what wlroots does almost alone
+
+- [ ] `presentation-time`: when a frame was visible, for smooth video
+- [ ] `single-pixel-buffer-v1`: areas of one color
+- [ ] `alpha-modifier-v1`: transparency
+- [ ] `color-representation-v1`: how a video stores its colors
+- [ ] `xdg-output-unstable-v1`: position and size of monitors
+- [ ] `xdg-foreign-unstable-v1` and `-v2`: a dialog that belongs to another app's window
+- [ ] `wl_fixes`: small additions to Wayland itself
+
+### Windows
+
+- [ ] `xdg-dialog-v1`: dialogs that block their window
+- [ ] `xdg-toplevel-icon-v1`: icons
+- [ ] `xdg-toplevel-tag-v1`: names for windows that stay the same, for rules
+- [ ] `xdg-system-bell-v1`: the bell, which also has to be visible
+- [ ] `content-type-v1`: whether a window shows a game, a video or a photo
+- [ ] `tearing-control-v1`: tearing for games
+- [ ] `ext-background-effect-v1`: blur behind a window. The effect itself is up to us
+- [ ] `xwayland-shell-v1`: windows of X11 apps
+
+### Input
+
+- [ ] `relative-pointer-unstable-v1`, `pointer-constraints-unstable-v1`: the mouse in games
+- [ ] `pointer-gestures-unstable-v1`: gestures on a touchpad
+- [ ] `pointer-warp-v1`: an app moves the cursor within its window
+- [ ] `keyboard-shortcuts-inhibit-unstable-v1`: a virtual machine gets our shortcuts, too
+- [ ] `text-input-unstable-v3` and `input-method-unstable-v2`: Chinese, Japanese, Korean,
+  emoji and on-screen keyboards
+- [ ] `tablet-v2`: drawing tablets
+
+### Monitors
+
+- [ ] `idle-inhibit-unstable-v1`: a video keeps the screen on
+- [ ] `color-management-v1`: HDR and color profiles
+- [ ] `drm-lease-v1`: VR headsets
+
+### Powerful: hidden from sandboxed apps
+
+These can watch or control other apps. As in Sway, every program may use them, except those
+in a sandbox, such as Flatpak. Those have to ask through a portal. The first one tells us
+which those are, so it comes before the others.
+
+- [ ] `security-context-v1`: marks the connections of sandboxed apps
+- [ ] `wlr-layer-shell-unstable-v1`: bars, launchers, notifications and wallpapers
+- [ ] `ext-session-lock-v1`: lock screens
+- [ ] `ext-idle-notify-v1`: when nobody is there
+- [ ] `ext-image-copy-capture-v1` and `ext-image-capture-source-v1`: screenshots and
+  screen sharing
+- [ ] `wlr-screencopy-unstable-v1` and `wlr-export-dmabuf-unstable-v1`: the same for older
+  programs
+- [ ] `ext-data-control-v1` and `wlr-data-control-unstable-v1`: clipboard managers
+- [ ] `ext-foreign-toplevel-list-v1` and `wlr-foreign-toplevel-management-unstable-v1`:
+  taskbars
+- [ ] `ext-workspace-v1`: workspaces in a bar
+- [ ] `wlr-output-management-unstable-v1`: arrange monitors
+- [ ] `wlr-output-power-management-unstable-v1`: switch monitors off
+- [ ] `wlr-gamma-control-unstable-v1`: warmer colors at night
+- [ ] `virtual-keyboard-unstable-v1` and `wlr-virtual-pointer-unstable-v1`: type and click
+  for the user
+- [ ] `ext-transient-seat-v1`: a seat of its own for remote control
+
+### Written by us
+
+wlroots does not have these. If it gets one, we take that instead.
+
+- [ ] `fifo-v1`: one frame for each refresh of the monitor, for video and games
+- [ ] `commit-timing-v1`: a frame at a certain time
+- [ ] `xdg-session-management-v1`: apps get their windows back where they were
+- [ ] `xdg-toplevel-drag-v1`: drag a tab out of a window
+- [ ] `input-timestamps-unstable-v1`: more exact times of input
+- [ ] `xwayland-keyboard-grab-unstable-v1`: an X11 app takes the whole keyboard
+
+### Experimental
+
+They change without notice, and their authors ask compositors to be careful with them. So
+they stay off until a setting switches them on, which needs the config file. wlroots has
+none of them.
+
+- [ ] `xx-cutouts-v1`: the notch of a laptop
+- [ ] `xx-fractional-scale-v2`: exact positions at any scale
+- [ ] `xx-hotkey-v1`: global shortcuts of apps
+- [ ] `xx-image-capture-color-management-v1`: screenshots in HDR
+- [ ] `xx-input-method-v2`, `xx-text-input-v3` and `xx-keyboard-filter-v1`: the next
+  generation of input methods
+- [ ] `xx-session-management-v1`: the predecessor of `xdg-session-management-v1`
+- [ ] `xx-zones-v1`: apps that place several windows themselves
+
+### Replaced by others
+
+Last, and each only if an app that somebody uses still needs it.
+
+- [ ] `wl_shell`, `xdg-shell-unstable-v5` and `-v6`: `xdg-shell`
+- [ ] `drm` and `linux-dmabuf-unstable-v1`: `linux-dmabuf-v1`
+- [ ] `linux-explicit-synchronization-unstable-v1`: `linux-drm-syncobj-v1`
+- [ ] `tablet-unstable-v1` and `-v2`: `tablet-v2`
+- [ ] `text-input-unstable-v1` and `input-method-unstable-v1`: their newer versions
+- [ ] `wlr-input-inhibitor-unstable-v1`: `ext-session-lock-v1`
+- [ ] `fullscreen-shell-unstable-v1`: one app for the whole screen, without a desktop
 
 ## Any time
 
