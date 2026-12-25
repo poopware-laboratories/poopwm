@@ -47,6 +47,7 @@ endif
 foreach name : [
 	'announce',
 	'bus_choice',
+	'desktop_entry',
 	'error',
 	'host',
 	'options',

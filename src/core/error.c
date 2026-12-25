@@ -61,6 +61,8 @@ const char *poop_error_string(enum poop_error error) {
 		return "this build has no D-Bus support";
 	case POOP_ERR_BUS:
 		return "the message bus does not answer";
+	case POOP_ERR_DESKTOP_ENTRY:
+		return "unknown error";
 	}
 	return "unknown error";
 }

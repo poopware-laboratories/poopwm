@@ -4,6 +4,7 @@ core_dep = declare_dependency(
 		'poopwm-core',
 		'core/announce.c',
 		'core/bus_choice.c',
+		'core/desktop_entry.c',
 		'core/error.c',
 		'core/host.c',
 		'core/options.c',
