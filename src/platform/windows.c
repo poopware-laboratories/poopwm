@@ -15,6 +15,9 @@
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_xdg_foreign_registry.h>
+#include <wlr/types/wlr_xdg_foreign_v1.h>
+#include <wlr/types/wlr_xdg_foreign_v2.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
@@ -492,6 +495,17 @@ static void handle_layout_change(struct wl_listener *listener, void *data) {
 	(void)update_monitors(windows); // it has logged what is missing
 }
 
+// Lets an app share a window, so that another one can open dialogs over it. The
+// handle that it passes on works with both versions. False without memory. What
+// exists by then goes with the display.
+static bool share_windows(struct wl_display *display) {
+	struct wlr_xdg_foreign_registry *registry =
+		wlr_xdg_foreign_registry_create(display);
+	return registry != NULL &&
+		wlr_xdg_foreign_v1_create(display, registry) != NULL &&
+		wlr_xdg_foreign_v2_create(display, registry) != NULL;
+}
+
 enum poop_error poop_windows_create(struct poop_windows **out,
 	struct wl_display *display, struct wlr_scene *scene,
 	struct wlr_output_layout *layout, struct poop_input *input) {
@@ -509,7 +523,8 @@ enum poop_error poop_windows_create(struct poop_windows **out,
 	windows->floating = wlr_scene_tree_create(&scene->tree);
 	windows->popups = wlr_scene_tree_create(&scene->tree);
 	if (windows->desk != NULL && windows->tiles != NULL &&
-		windows->floating != NULL && windows->popups != NULL)
+		windows->floating != NULL && windows->popups != NULL &&
+		share_windows(display))
 		windows->shell = wlr_xdg_shell_create(display, SHELL_VERSION);
 	if (windows->shell == NULL) {
 		poop_windows_destroy(windows);
