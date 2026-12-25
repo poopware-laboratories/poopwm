@@ -1,7 +1,10 @@
 #include "poopwm/platform/server.h"
 
 #include "poopwm/core/error.h"
+#include "poopwm/core/shortcut.h"
 #include "poopwm/core/sync.h"
+#include "poopwm/platform/input.h"
+#include "poopwm/platform/launcher.h"
 
 #include <wayland-server-core.h>
 #include <wayland-util.h>
@@ -46,6 +49,8 @@ struct poop_server {
 	struct wlr_scene *scene;
 	struct wlr_output_layout *layout;
 	struct wlr_scene_output_layout *scene_layout;
+	struct poop_input *input;
+	int launch_fd; // or -1
 	struct wl_listener new_output;
 	bool watching_outputs;
 	struct wl_list outputs; // poop_output.link
@@ -76,6 +81,31 @@ static int handle_signal(int number, void *data) {
 	server->received_signal = number;
 	wl_display_terminate(server->display);
 	return 0;
+}
+
+static void launch_terminal(const struct poop_server *server) {
+	static const char *const terminal[] = {"poopterm", NULL};
+	if (server->launch_fd < 0)
+		wlr_log(
+			WLR_ERROR, "Cannot start %s without poopwm-session", terminal[0]);
+	else if (!poop_launcher_send(server->launch_fd, terminal))
+		wlr_log(WLR_ERROR, "Cannot start %s: the session does not answer",
+			terminal[0]);
+}
+
+static void handle_shortcut(void *data, enum poop_shortcut shortcut) {
+	struct poop_server *server = data;
+	switch (shortcut) {
+	case POOP_SHORTCUT_TERMINAL:
+		launch_terminal(server);
+		return;
+	case POOP_SHORTCUT_QUIT:
+		(void)handle_signal(SIGTERM, server);
+		return;
+	case POOP_SHORTCUT_CLOSE: // there are no windows yet
+	case POOP_SHORTCUT_NONE:
+		return;
+	}
 }
 
 static void forget_part(struct backend_part *part) {
@@ -257,6 +287,7 @@ static void handle_new_output(struct wl_listener *listener, void *data) {
 static enum poop_error init(struct poop_server *server) {
 	wl_list_init(&server->parts);
 	wl_list_init(&server->outputs);
+	server->launch_fd = -1;
 	server->display = wl_display_create();
 	if (server->display == NULL)
 		return POOP_ERR_DISPLAY;
@@ -295,7 +326,11 @@ static enum poop_error init(struct poop_server *server) {
 		wlr_scene_attach_output_layout(server->scene, server->layout);
 	if (server->scene_layout == NULL)
 		return POOP_ERR_MEMORY;
-	// Before the backend starts, which is when it reports its outputs.
+	// Before the backend starts, which is when it reports its devices.
+	enum poop_error error = poop_input_create(&server->input, server->display,
+		server->backend, server->layout, handle_shortcut, server);
+	if (error != POOP_OK)
+		return error;
 	server->new_output.notify = handle_new_output;
 	wl_signal_add(&server->backend->events.new_output, &server->new_output);
 	server->watching_outputs = true;
@@ -362,8 +397,7 @@ enum poop_error poop_server_watch_parent(
 }
 
 void poop_server_set_launch_fd(struct poop_server *server, int launch_fd) {
-	(void)server;
-	(void)launch_fd;
+	server->launch_fd = launch_fd;
 }
 
 const char *poop_server_socket(const struct poop_server *server) {
@@ -387,6 +421,7 @@ void poop_server_destroy(struct poop_server *server) {
 		wl_display_destroy_clients(server->display);
 	if (server->watching_outputs)
 		wl_list_remove(&server->new_output.link);
+	poop_input_destroy(server->input);
 	if (server->scene != NULL)
 		wlr_scene_node_destroy(&server->scene->tree.node);
 	if (server->layout != NULL)
