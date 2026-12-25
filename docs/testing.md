@@ -73,6 +73,9 @@ in it, cmocka itself may trigger a report while it prints the failure, because c
 is not instrumented: look at the failure first. PoopWM is single-threaded so far, so `thread` mostly guards
 against future mistakes. Sanitizer builds are not optimized and don't use mimalloc.
 
+If `undefined` is wrong about code in wlroots, add an exception to
+`tools/ubsan-exceptions.txt`, with the reason. Findings in our own code get fixed.
+
 ## Speed
 
 Everything uses all cores that it may use, and `tools/dev check` runs its steps at the same

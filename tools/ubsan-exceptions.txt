@@ -1,0 +1,7 @@
+# False alarms of the undefined behavior sanitizer in code that is not ours. Each needs a
+# reason, and names the check and the file that makes the call.
+
+# The grab of xdg-popup declares the state of a button as uint32_t, but wlroots calls it
+# through a pointer that has an enum there. clang makes such an enum an unsigned int, so C
+# allows that. The sanitizer goes by the names of the types.
+function:types/seat/wlr_seat_pointer.c
