@@ -35,8 +35,10 @@
 	cmocka_unit_test(behavior##__##kind##__##name)
 
 // Runs an array of POOP_CASE entries. Use as: return POOP_RUN(cases);
-#define POOP_RUN(cases) \
-	(cmocka_set_message_output(CM_OUTPUT_TAP), \
-		cmocka_run_group_tests(cases, NULL, NULL))
+#define POOP_RUN(cases) poop_run(cases, sizeof(cases) / sizeof((cases)[0]))
+
+// With POOP_PART=2/8 in the environment, runs only the third of eight parts, so
+// that the parts can run at the same time. See foreach in tests/meson.build.
+int poop_run(const struct CMUnitTest *cases, size_t count);
 
 #endif

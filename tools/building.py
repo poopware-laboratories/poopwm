@@ -44,8 +44,20 @@ ISOLATED = {
     "XKB_DEFAULT_VARIANT": "",
 }
 
-# tools/dev check runs several steps at once and splits the cores between them.
-JOBS = int(os.environ.get("POOP_JOBS") or os.cpu_count() or 1)
+
+def available_cores():
+    """The cores that we may use, which can be fewer than the computer has."""
+    if hasattr(os, "sched_getaffinity"):  # not on FreeBSD
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count() or 1
+
+
+JOBS = available_cores()
+# What only computes makes way for the tests, because those have to be in time. So several
+# steps can run at once and each can use all cores.
+POLITELY = ("nice", "-n", "15")
+# The long tests wait for most of their time, so there can be more of them than cores.
+TESTS_AT_ONCE = 3 * JOBS
 
 
 class CommandFailed(Exception):
@@ -144,13 +156,13 @@ def setup(build, source, options, quiet=False):
         return build
     if build.exists():
         shutil.rmtree(build)
-    run("meson", "setup", build, source, *options, quiet=quiet)
+    run(*POLITELY, "meson", "setup", build, source, *options, quiet=quiet)
     stamp.write_text(wanted)
     return build
 
 
 def compile_all(build, quiet=False):
-    run("meson", "compile", "-C", build, "-j", JOBS, quiet=quiet)
+    run(*POLITELY, "meson", "compile", "-C", build, "-j", JOBS, quiet=quiet)
 
 
 def run_tests(build, quiet=False, **extra_env):
@@ -165,7 +177,7 @@ def run_tests(build, quiet=False, **extra_env):
             "--suite",
             "poopwm",  # not the libraries' own tests
             "--num-processes",
-            JOBS,
+            TESTS_AT_ONCE,
             env=build_env(XDG_RUNTIME_DIR=runtime, **ISOLATED, **extra_env),
             quiet=quiet,
         )
