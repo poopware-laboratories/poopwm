@@ -45,12 +45,16 @@ static void stop_desktop(const struct desktop *desktop) {
 	poop_test_bus_stop(&desktop->bus);
 }
 
+// What a session inherits from the one around it, after the address of the bus.
+static const char *const inherited[] = {"DBUS_SESSION_BUS_ADDRESS",
+	"WAYLAND_DISPLAY", "DISPLAY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP",
+	"XDG_SESSION_TYPE", NULL};
+
 // Starts a session that doesn't run inside another one.
 static struct poop_process start_alone(const char *action) {
-	static const char *const without[] = {"WAYLAND_DISPLAY", "DISPLAY",
-		"XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP", "XDG_SESSION_TYPE", NULL};
 	poop_prepare_fake(action);
-	return poop_start_session(poop_require_env("FAKE_COMPOSITOR"), without);
+	return poop_start_session(
+		poop_require_env("FAKE_COMPOSITOR"), inherited + 1);
 }
 
 static void log_out(const struct poop_process *session, const char *text) {
@@ -133,19 +137,44 @@ POOP_TEST(announcing, edge, waits_for_the_compositor) {
 	stop_desktop(&desktop);
 }
 
-// It notes the environment in which the bus starts it. Then it fails, because
-// otherwise the bus waits for its name to appear.
-static void write_probe(const char *service, const char *script) {
-	FILE *file = fopen(script, "w");
+// A service that notes the environment in which the bus starts it.
+struct probe {
+	struct sockaddr_un service;
+	struct sockaddr_un script;
+	struct sockaddr_un noted;
+};
+
+static struct sockaddr_un path_in(const char *folder, const char *name) {
+	char path[64];
+	(void)snprintf(path, sizeof(path), "%s/%s", folder, name);
+	return poop_socket_address(path);
+}
+
+// It fails when it is done, because otherwise the bus waits for its name.
+static struct probe add_probe(const char *folder) {
+	const struct probe probe = {
+		.service = path_in(folder, "org.poopware.Probe.service"),
+		.script = path_in(folder, "probe"),
+		.noted = path_in(folder, "probe.env"),
+	};
+	FILE *file = fopen(probe.script.sun_path, "w");
 	assert_non_null(file);
 	(void)fputs(
 		"env > \"$0.part\" && mv \"$0.part\" \"$0.env\"\nexit 1\n", file);
 	assert_int_equal(fclose(file), 0);
-	file = fopen(service, "w");
+	file = fopen(probe.service.sun_path, "w");
 	assert_non_null(file);
 	(void)fprintf(file,
-		"[D-BUS Service]\nName=org.poopware.Probe\nExec=/bin/sh %s\n", script);
+		"[D-BUS Service]\nName=org.poopware.Probe\nExec=/bin/sh %s\n",
+		probe.script.sun_path);
 	assert_int_equal(fclose(file), 0);
+	return probe;
+}
+
+static void remove_probe(const struct probe *probe) {
+	(void)unlink(probe->noted.sun_path);
+	(void)unlink(probe->script.sun_path);
+	(void)unlink(probe->service.sun_path);
 }
 
 static bool probe_sees(const char *noted, const char *expected) {
@@ -155,7 +184,8 @@ static bool probe_sees(const char *noted, const char *expected) {
 		poop_process_start("FAKE_SERVICES", arguments, none);
 	assert_int_equal(poop_process_finish(&activation), 0);
 	FILE *file = fopen(noted, "r");
-	assert_non_null(file);
+	if (file == NULL)
+		return false;
 	char line[4096];
 	bool found = false;
 	while (!found && fgets(line, sizeof(line), file) != NULL)
@@ -164,29 +194,62 @@ static bool probe_sees(const char *noted, const char *expected) {
 	return found;
 }
 
+// The session tells the bus some time after its start. The pause keeps what the
+// daemon prints about each attempt from filling the pipe that nobody reads yet.
+static bool probe_sees_in_time(const struct probe *probe) {
+	const char *expected = "WAYLAND_DISPLAY=wayland-0\n";
+	for (int attempt = 0; attempt < 40; attempt++) {
+		if (probe_sees(probe->noted.sun_path, expected))
+			return true;
+		poll(NULL, 0, 50);
+	}
+	return false;
+}
+
 POOP_TEST(announcing, edge, tells_the_bus_without_systemd) {
 	struct sockaddr_un folder = poop_socket_address("bus.d");
-	struct sockaddr_un service = poop_socket_address("bus.d/probe.service");
-	struct sockaddr_un script = poop_socket_address("bus.d/probe");
-	struct sockaddr_un noted = poop_socket_address("bus.d/probe.env");
 	assert_int_equal(mkdir(folder.sun_path, 0700), 0);
-	write_probe(service.sun_path, script.sun_path);
+	const struct probe probe = add_probe("bus.d");
 	struct poop_test_bus bus = poop_test_bus_start("bus");
 	setenv("DBUS_SESSION_BUS_ADDRESS", bus.address, 1);
 
-	const char *expected = "WAYLAND_DISPLAY=wayland-0\n";
 	struct poop_process session = start_alone("run");
-	bool seen = false;
-	for (int64_t start = poop_test_now_ms();
-		!seen && poop_test_now_ms() - start < 4000;)
-		seen = probe_sees(noted.sun_path, expected);
+	bool seen = probe_sees_in_time(&probe);
 	log_out(&session, "");
-	(void)unlink(noted.sun_path);
-	(void)unlink(script.sun_path);
-	(void)unlink(service.sun_path);
+	remove_probe(&probe);
 	(void)rmdir(folder.sun_path);
 	assert_true(seen);
 	poop_test_bus_stop(&bus);
+}
+
+// Nobody else knows the bus that the session has started for itself.
+POOP_TEST(announcing, edge, tells_its_own_bus_despite_a_neighbor) {
+	poop_process_stop_all();
+	struct sockaddr_un outer = poop_socket_address("dbus-1");
+	struct sockaddr_un folder = poop_socket_address("dbus-1/services");
+	assert_int_equal(mkdir(outer.sun_path, 0700), 0);
+	assert_int_equal(mkdir(folder.sun_path, 0700), 0);
+	const struct probe probe = add_probe("dbus-1/services");
+	struct sockaddr_un neighbor = poop_socket_address("wayland-7");
+	int listener = start_neighbor(&neighbor);
+
+	poop_prepare_fake("run");
+	struct poop_process session =
+		poop_start_session(poop_require_env("FAKE_COMPOSITOR"), inherited);
+	poop_wait_for_starts(&session, 1);
+	struct sockaddr_un socket = poop_socket_address("bus");
+	char address[sizeof(socket.sun_path) + 16];
+	(void)snprintf(address, sizeof(address), "unix:path=%s", socket.sun_path);
+	setenv("DBUS_SESSION_BUS_ADDRESS", address, 1);
+	bool seen = probe_sees_in_time(&probe);
+	log_out(&session, "");
+
+	close(listener);
+	(void)unlink(neighbor.sun_path);
+	remove_probe(&probe);
+	(void)rmdir(folder.sun_path);
+	(void)rmdir(outer.sun_path);
+	assert_true(seen);
 }
 
 #define NOT_ALONE "another session"
@@ -292,6 +355,7 @@ int main(void) {
 		POOP_CASE(announcing, edge, leaves_a_later_neighbor_what_it_needs),
 		POOP_CASE(announcing, edge, waits_for_the_compositor),
 		POOP_CASE(announcing, edge, tells_the_bus_without_systemd),
+		POOP_CASE(announcing, edge, tells_its_own_bus_despite_a_neighbor),
 		POOP_CASE(announcing, edge, leaves_the_outer_session_alone),
 		POOP_CASE(announcing, edge, leaves_a_neighbor_alone),
 		POOP_CASE(announcing, edge, leaves_an_active_desktop_alone),
