@@ -1,0 +1,63 @@
+A program tells the size of the file with its keymap. If it says too much, or makes the
+file shorter meanwhile, the kernel ends whoever reads the missing part from a mapping, which
+is the compositor. Reading the file into memory instead only fails, and then the program ends.
+
+diff --git a/types/wlr_virtual_keyboard_v1.c b/types/wlr_virtual_keyboard_v1.c
+index 5c9cd91..b8afb76 100644
+--- a/types/wlr_virtual_keyboard_v1.c
++++ b/types/wlr_virtual_keyboard_v1.c
+@@ -1,7 +1,7 @@
+ #include <assert.h>
++#include <errno.h>
+ #include <stdlib.h>
+ #include <unistd.h>
+-#include <sys/mman.h>
+ #include <wlr/interfaces/wlr_keyboard.h>
+ #include <wlr/types/wlr_seat.h>
+ #include <wlr/types/wlr_virtual_keyboard_v1.h>
+@@ -35,6 +35,28 @@ struct wlr_virtual_keyboard_v1 *wlr_input_device_get_virtual_keyboard(
+ 		(struct wlr_virtual_keyboard_v1 *)NULL, keyboard);
+ }
+ 
++// The client may be wrong about the size, or change it at any time. A mapping
++// would then end the compositor with SIGBUS.
++static char *read_keymap(int fd, size_t size) {
++	char *data = malloc(size);
++	if (data == NULL) {
++		return NULL;
++	}
++	size_t done = 0;
++	while (done < size) {
++		ssize_t n = pread(fd, data + done, size - done, done);
++		if (n < 0 && errno == EINTR) {
++			continue;
++		}
++		if (n <= 0) {
++			free(data);
++			return NULL;
++		}
++		done += n;
++	}
++	return data;
++}
++
+ static void virtual_keyboard_keymap(struct wl_client *client,
+ 		struct wl_resource *resource, uint32_t format, int32_t fd,
+ 		uint32_t size) {
+@@ -64,13 +86,13 @@ static void virtual_keyboard_keymap(struct wl_client *client,
+ 	if (!context) {
+ 		goto context_fail;
+ 	}
+-	void *data = mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0);
+-	if (data == MAP_FAILED) {
++	char *data = read_keymap(fd, size);
++	if (data == NULL) {
+ 		goto fd_fail;
+ 	}
+ 	struct xkb_keymap *keymap = xkb_keymap_new_from_buffer(context, data, size,
+ 		XKB_KEYMAP_FORMAT_TEXT_V1, XKB_KEYMAP_COMPILE_NO_FLAGS);
+-	munmap(data, size);
++	free(data);
+ 	if (!keymap) {
+ 		goto keymap_fail;
+ 	}
