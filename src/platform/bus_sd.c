@@ -38,6 +38,7 @@ struct request {
 	int sent;
 	int open; // calls that wait for an answer
 	bool waits_for_job; // after the last answer, too
+	char job[64]; // the path of that, or empty until systemd has answered
 	char problem[128]; // the first one, or empty
 	void (*read)(struct request *request, sd_bus_message *answer); // or NULL
 	void (*finish)(const struct request *request);
@@ -592,11 +593,19 @@ static int on_job_removed(
 	sd_bus_message *signal, void *data, sd_bus_error *returned_error) {
 	(void)returned_error;
 	struct request *request = data;
-	const char *unit = NULL;
-	if (sd_bus_message_read(signal, "uos", NULL, NULL, &unit) > 0 &&
-		strcmp(unit, request->unit) == 0)
+	const char *job = NULL;
+	if (sd_bus_message_read(signal, "uo", NULL, &job) > 0 &&
+		strcmp(job, request->job) == 0)
 		finish(request);
 	return 0;
+}
+
+// Only the answer to the start or stop has one. The unit is not enough to know
+// our job: one that it replaces ends as well.
+static void read_job(struct request *request, sd_bus_message *answer) {
+	const char *job = NULL;
+	if (sd_bus_message_read(answer, "o", &job) > 0)
+		(void)snprintf(request->job, sizeof(request->job), "%s", job);
 }
 
 static int fill_nothing(sd_bus_message *call, const struct request *request) {
@@ -626,6 +635,7 @@ static void run_job(struct request *request, const char *method,
 	request->unit = unit;
 	request->mode = mode;
 	request->waits_for_job = true;
+	request->read = read_job;
 	watch_jobs(request);
 	send_call(request, &systemd, method, fill_unit);
 	if (request->open == 0)
