@@ -95,18 +95,27 @@ void poop_move_mouse_home(int which) {
 	poop_move_mouse(which, -1000000, -1000000);
 }
 
-static void send_button(int which, enum wl_pointer_button_state state) {
+static void send_button(
+	int which, uint32_t button, enum wl_pointer_button_state state) {
 	struct wlr_pointer_button_event event = {
-		.pointer = &mice[which], .button = BUTTON_LEFT, .state = state};
+		.pointer = &mice[which], .button = button, .state = state};
 	wlr_pointer_notify_button(&mice[which], &event);
 }
 
 void poop_press_button(int which) {
-	send_button(which, WL_POINTER_BUTTON_STATE_PRESSED);
+	send_button(which, BUTTON_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
 }
 
 void poop_release_button(int which) {
-	send_button(which, WL_POINTER_BUTTON_STATE_RELEASED);
+	send_button(which, BUTTON_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
+}
+
+void poop_press_right_button(int which) {
+	send_button(which, BUTTON_RIGHT, WL_POINTER_BUTTON_STATE_PRESSED);
+}
+
+void poop_release_right_button(int which) {
+	send_button(which, BUTTON_RIGHT, WL_POINTER_BUTTON_STATE_RELEASED);
 }
 
 void poop_end_frame(int which) {

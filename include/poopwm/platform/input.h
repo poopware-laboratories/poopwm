@@ -36,7 +36,8 @@ enum poop_error poop_input_create(struct poop_input **out,
 struct wlr_seat *poop_input_seat(const struct poop_input *input);
 
 // Gives the keys to an app, or to nobody if surface is NULL. Menus that are
-// open elsewhere close.
+// open elsewhere close. While something is dragged, the app has to wait. Call
+// this again before surface is destroyed.
 void poop_input_focus(struct poop_input *input, struct wlr_surface *surface);
 
 // Call this when something else may be below the cursor now, although nobody

@@ -1,8 +1,10 @@
 #include "poopwm/platform/input.h"
 
 #include "poopwm/core/error.h"
+#include "poopwm/platform/drag.h"
 #include "poopwm/platform/keyboard.h"
 #include "poopwm/platform/pointer.h"
+#include "poopwm/platform/selection.h"
 
 #include <wayland-server-core.h>
 #include <wayland-util.h>
@@ -20,7 +22,10 @@
 struct poop_input {
 	struct wlr_seat *seat;
 	struct poop_keyboards *keyboards;
+	struct poop_selections *selections;
+	struct poop_drags *drags;
 	struct poop_pointers *pointers;
+	struct wlr_surface *focus; // gets the keys unless a drag is going on
 	bool watches_backend;
 	struct wl_listener new_input;
 	struct wl_listener backend_destroy;
@@ -62,6 +67,15 @@ static void handle_backend_destroy(struct wl_listener *listener, void *data) {
 	forget_backend(input);
 }
 
+// No app got any keys or the pointer meanwhile, and the focus may have moved.
+// The app also has to learn which keys are held now.
+static void handle_drag_end(void *data) {
+	struct poop_input *input = data;
+	poop_keyboards_focus(input->keyboards, NULL);
+	poop_keyboards_focus(input->keyboards, input->focus);
+	poop_pointers_look_again(input->pointers);
+}
+
 enum poop_error poop_input_create(struct poop_input **out,
 	struct wl_display *display, struct wlr_backend *backend,
 	struct wlr_output_layout *layout, struct wlr_scene *scene,
@@ -75,8 +89,14 @@ enum poop_error poop_input_create(struct poop_input **out,
 	if (input->seat != NULL)
 		error = poop_keyboards_create(&input->keyboards, input->seat, handler);
 	if (error == POOP_OK)
-		error = poop_pointers_create(
-			&input->pointers, input->seat, layout, scene, handler);
+		error =
+			poop_selections_create(&input->selections, display, input->seat);
+	if (error == POOP_OK)
+		error = poop_drags_create(
+			&input->drags, input->seat, scene, handle_drag_end, input);
+	if (error == POOP_OK)
+		error = poop_pointers_create(&input->pointers, input->seat, layout,
+			scene, input->drags, handler);
 	if (error != POOP_OK) {
 		poop_input_destroy(input);
 		return error;
@@ -95,10 +115,14 @@ struct wlr_seat *poop_input_seat(const struct poop_input *input) {
 }
 
 void poop_input_focus(struct poop_input *input, struct wlr_surface *surface) {
-	if (surface == input->seat->keyboard_state.focused_surface)
+	input->focus = surface;
+	if (input->seat->drag != NULL ||
+		surface == input->seat->keyboard_state.focused_surface)
 		return;
-	// While a menu is open, its app would keep the keys.
+	// While a menu is open, its app would keep the keys. Some menus have only
+	// those, because they opened during a drag.
 	wlr_seat_pointer_end_grab(input->seat);
+	wlr_seat_keyboard_end_grab(input->seat);
 	poop_keyboards_focus(input->keyboards, surface);
 }
 
@@ -111,6 +135,8 @@ void poop_input_destroy(struct poop_input *input) {
 		return;
 	forget_backend(input);
 	poop_pointers_destroy(input->pointers);
+	poop_drags_destroy(input->drags);
+	poop_selections_destroy(input->selections);
 	poop_keyboards_destroy(input->keyboards);
 	wlr_seat_destroy(input->seat);
 	free(input);
