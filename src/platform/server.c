@@ -6,6 +6,7 @@
 #include "poopwm/platform/decorations.h"
 #include "poopwm/platform/input.h"
 #include "poopwm/platform/launcher.h"
+#include "poopwm/platform/surfaces.h"
 #include "poopwm/platform/windows.h"
 
 #include <wayland-server-core.h>
@@ -14,13 +15,10 @@
 #include <wlr/backend/multi.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
-#include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_linux_dmabuf_v1.h>
 #include <wlr/types/wlr_linux_drm_syncobj_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
-#include <wlr/types/wlr_subcompositor.h>
 #include <wlr/util/log.h>
 
 #include <fcntl.h>
@@ -37,8 +35,6 @@
 
 enum {
 	BACKLOG = 128, // as in libwayland
-	COMPOSITOR_VERSION = 6,
-	DMABUF_VERSION = 5,
 	SYNCOBJ_VERSION = 1,
 };
 
@@ -199,29 +195,6 @@ static void offer_explicit_sync(const struct poop_server *server) {
 	wlr_log(WLR_INFO, "Explicit sync: %s", offered ? "on" : "not available");
 }
 
-// Lets apps draw, in shared memory or on the GPU.
-static bool offer_surfaces(const struct poop_server *server) {
-	// The display owns all of these.
-	struct wl_display *display = server->display;
-	struct wlr_renderer *renderer = server->renderer;
-	if (wlr_compositor_create(display, COMPOSITOR_VERSION, renderer) == NULL ||
-		wlr_subcompositor_create(display) == NULL ||
-		!wlr_renderer_init_wl_shm(renderer, display))
-		return false;
-	if (wlr_renderer_get_drm_fd(renderer) < 0 ||
-		wlr_renderer_get_texture_formats(renderer, WLR_BUFFER_CAP_DMABUF) ==
-			NULL)
-		return true; // it has no GPU
-	struct wlr_linux_dmabuf_v1 *dmabuf =
-		wlr_linux_dmabuf_v1_create_with_renderer(
-			display, DMABUF_VERSION, renderer);
-	if (dmabuf == NULL)
-		return false;
-	// Lets it tell apps how a monitor can show their picture as it is.
-	wlr_scene_set_linux_dmabuf_v1(server->scene, dmabuf);
-	return true;
-}
-
 static void handle_output_frame(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct poop_output *output = wl_container_of(listener, output, frame);
@@ -373,7 +346,9 @@ static enum poop_error init(struct poop_server *server) {
 		server->backend, server->layout, server->scene, &handler);
 	if (error != POOP_OK)
 		return error;
-	if (!offer_surfaces(server) || !poop_decorations_offer(server->display))
+	if (!poop_surfaces_offer(
+			server->display, server->renderer, server->scene) ||
+		!poop_decorations_offer(server->display))
 		return POOP_ERR_MEMORY;
 	error = poop_windows_create(&server->windows, server->display,
 		server->scene, server->layout, server->input);
