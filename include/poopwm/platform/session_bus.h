@@ -47,7 +47,8 @@ int64_t poop_session_bus_deadline_ms(const struct poop_session_bus *bus);
 void poop_session_bus_process(struct poop_session_bus *bus);
 
 // Once the compositor is ready: tells the bus and systemd about the session,
-// unless another one uses them. Later calls do nothing. facts need not know
+// unless another one uses them. Nobody else uses a bus that we have started.
+// Later calls do nothing. facts need not know
 // about systemd. The strings in what have to stay valid.
 void poop_session_bus_announce(struct poop_session_bus *bus,
 	const struct poop_shared_facts *facts,

@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 
-// A user has one message bus and one systemd, however many sessions run. Signs
+// The sessions of a user usually share one message bus and one systemd. Signs
 // that another session uses them too:
 struct poop_shared_facts {
 	bool inside_another; // we run in a window of it

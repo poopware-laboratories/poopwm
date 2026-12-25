@@ -179,11 +179,14 @@ static void note_announced(void *data, const char *problem) {
 			"poopwm-session: could not announce the session: %s\n", problem);
 }
 
+static void tell_all(struct poop_session_bus *bus) {
+	bus->told = POOP_TOLD_ALL;
+	poop_bus_announce(bus->connection, &bus->announcement, note_announced, bus);
+}
+
 static void announce_if_alone(struct poop_session_bus *bus) {
 	if (poop_shared_is_ours(&bus->facts)) {
-		bus->told = POOP_TOLD_ALL;
-		poop_bus_announce(
-			bus->connection, &bus->announcement, note_announced, bus);
+		tell_all(bus);
 		return;
 	}
 	bus->told = POOP_TOLD_OVER;
@@ -211,6 +214,10 @@ void poop_session_bus_announce(struct poop_session_bus *bus,
 		return;
 	bus->facts = *facts;
 	bus->announcement = *what;
+	if (bus->daemon != 0) {
+		tell_all(bus);
+		return;
+	}
 	if (!poop_shared_is_ours(facts)) {
 		announce_if_alone(bus);
 		return;
