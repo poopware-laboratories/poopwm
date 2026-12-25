@@ -18,7 +18,7 @@ the compositor, as its direct child:
 
 ```
 poopwm-session      owns the socket, restarts poopwm, ends the session
-   |  --socket-fd, --ready-fd, --parent-fd, --safe
+   |  --socket-fd, --ready-fd, --parent-fd, --launch-fd, --safe
 poopwm              the compositor: everything on screen
 ```
 
@@ -102,6 +102,26 @@ them a second time.
 As a subreaper, it becomes the parent of every program that detaches, so it finds them
 all. An app gets our environment, no input and none of our open files. An entry that
 can't be used costs one line, and the others still start.
+
+### Starting apps
+
+`poopwm` never starts apps itself, or they would inherit its realtime priority and its
+files. It sends the program and its arguments over `--launch-fd`, one message for each app,
+and never waits. The session starts the app, either way with its own environment and the
+name of our display:
+
+- **Through systemd,** in a unit such as `app-poopwm-foot@4711x1.service`, which lasts until
+  its last process ends. Portals read the name of the app from that. All apps of a session are
+  in a slice such as `app-poopwm-4711.slice`. Logout stops it, even in safe mode, without our
+  units, or next to another session. What only describes the process of the session, such as
+  `INVOCATION_ID` and `PWD`, stays out of the environment, and so does what systemd refuses.
+- **Without systemd,** as a child of the session.
+
+So apps are still there after a crash of `poopwm`, if their toolkit can connect again, and
+they end at logout. A program that can't be found costs one line. If systemd finds it but
+can't run it, only the journal says so.
+
+Nothing in `poopwm` sends such a message yet. The keyboard shortcuts will.
 
 ### Priority
 

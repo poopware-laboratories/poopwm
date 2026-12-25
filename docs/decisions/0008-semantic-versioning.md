@@ -11,7 +11,8 @@ tags and whatever else carries a version.
 SemVer needs a public API. Ours is what users and their scripts rely on:
 
 - the options and exit codes of `poopwm` and `poopwm-session`, except the options that
-  the session uses to start the compositor (`--socket-fd`, `--ready-fd`, `--parent-fd`)
+  the session uses to start the compositor (`--socket-fd`, `--ready-fd`, `--parent-fd`,
+  `--launch-fd`)
 - the config file and the control socket, once they exist
 - the names of installed files and services, and the environment variables we read or set
 
