@@ -195,6 +195,7 @@ static const char *const powerful[] = {
 	"zwlr_gamma_control_manager_v1",
 	"zwlr_output_power_manager_v1",
 	"zwlr_screencopy_manager_v1",
+	"zwp_virtual_keyboard_manager_v1",
 };
 
 static bool is_powerful(const char *name) {
