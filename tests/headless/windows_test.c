@@ -187,6 +187,38 @@ POOP_TEST(app_windows, edge, shadows_are_cut_off) {
 	log_out();
 }
 
+// Each one takes the left half of the one before, until nothing is left.
+POOP_TEST(app_windows, edge, one_without_space_covers_nobody) {
+	struct wlr_output *monitor = log_in();
+	struct poop_app_window windows[12];
+	int count = 0;
+	bool has_space = true;
+	while (has_space && count < 12) {
+		use_shortcut(KEY_B);
+		poop_app_open(&app, &windows[count], count == 0 ? RED : GREEN);
+		poop_press(0, KEY_LEFTSHIFT);
+		use_shortcut(KEY_H);
+		poop_release(0, KEY_LEFTSHIFT);
+		has_space = windows[count].width > 0;
+		count++;
+	}
+	struct poop_app_window *last = &windows[count - 1];
+	assert_int_equal(last->width, 0); // so the app chooses
+	for (int i = 0; i < count - 1; i++)
+		poop_app_draw(&windows[i], windows[i].width > 0 ? windows[i].width : 1,
+			windows[i].height);
+	last->color = BLUE;
+	poop_app_draw(last, 150, 96);
+	assert_int_equal(poop_stage_color(&stage, monitor, 150, 50), RED);
+	assert_int_equal(poop_stage_color(&stage, monitor, 75, 50), GREEN);
+	assert_ptr_equal(app.focused, last->surface);
+	for (int i = count - 2; i > 0; i--)
+		poop_app_close(&windows[i]);
+	expect_size(last, 96, 96);
+	assert_int_equal(poop_stage_color(&stage, monitor, 50, 50), BLUE);
+	log_out();
+}
+
 POOP_TEST(app_windows, edge, one_can_hide_and_come_back) {
 	struct wlr_output *monitor = log_in();
 	struct poop_app_window other;
@@ -621,6 +653,7 @@ int main(void) {
 		POOP_CASE(app_windows, normal, several_share_it),
 		POOP_CASE(app_windows, edge, the_wrong_size_harms_nobody),
 		POOP_CASE(app_windows, edge, shadows_are_cut_off),
+		POOP_CASE(app_windows, edge, one_without_space_covers_nobody),
 		POOP_CASE(app_windows, edge, one_can_hide_and_come_back),
 		POOP_CASE(app_windows, failure, a_crash_leaves_the_others_alone),
 		POOP_CASE(app_windows, failure, asking_for_the_monitor_changes_nothing),
