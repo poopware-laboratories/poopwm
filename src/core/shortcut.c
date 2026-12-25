@@ -4,7 +4,23 @@
 #include <stdint.h>
 
 // Keysyms of keys that are not a character. They never change.
-enum { RETURN = 0xff0d };
+enum {
+	RETURN = 0xff0d,
+	ARROW_LEFT = 0xff51,
+	ARROW_UP = 0xff52,
+	ARROW_RIGHT = 0xff53,
+	ARROW_DOWN = 0xff54,
+};
+
+// What a key does with Super alone, with Shift as well, or with Ctrl as well.
+#define POOP_DIRECTION_KEY(symbol, side) \
+	{symbol, POOP_MODIFIER_LOGO, POOP_SHORTCUT_FOCUS_##side}, \
+		{symbol, POOP_MODIFIER_LOGO | POOP_MODIFIER_SHIFT, \
+			POOP_SHORTCUT_MOVE_##side}, \
+	{ \
+		symbol, POOP_MODIFIER_LOGO | POOP_MODIFIER_CTRL, \
+			POOP_SHORTCUT_PUSH_##side \
+	}
 
 static const struct {
 	uint32_t symbol;
@@ -14,6 +30,16 @@ static const struct {
 	{RETURN, POOP_MODIFIER_LOGO, POOP_SHORTCUT_TERMINAL},
 	{'q', POOP_MODIFIER_LOGO, POOP_SHORTCUT_CLOSE},
 	{'q', POOP_MODIFIER_LOGO | POOP_MODIFIER_SHIFT, POOP_SHORTCUT_QUIT},
+	POOP_DIRECTION_KEY('h', LEFT),
+	POOP_DIRECTION_KEY('j', DOWN),
+	POOP_DIRECTION_KEY('k', UP),
+	POOP_DIRECTION_KEY('l', RIGHT),
+	POOP_DIRECTION_KEY(ARROW_LEFT, LEFT),
+	POOP_DIRECTION_KEY(ARROW_DOWN, DOWN),
+	POOP_DIRECTION_KEY(ARROW_UP, UP),
+	POOP_DIRECTION_KEY(ARROW_RIGHT, RIGHT),
+	{'b', POOP_MODIFIER_LOGO, POOP_SHORTCUT_SPLIT_BESIDE},
+	{'v', POOP_MODIFIER_LOGO, POOP_SHORTCUT_SPLIT_BELOW},
 };
 
 enum poop_shortcut poop_shortcut_find(uint32_t symbol, unsigned modifiers) {
