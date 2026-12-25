@@ -161,7 +161,9 @@ static void update(struct poop_windows *windows) {
 	struct window *window = NULL;
 	wl_list_for_each(window, &windows->windows, link) {
 		struct poop_rect place = {0, 0, 0, 0};
-		bool is_visible = poop_desk_find(windows->desk, window->id, &place);
+		// Without any space, wlroots would not cut it, but show all of it.
+		bool is_visible = poop_desk_find(windows->desk, window->id, &place) &&
+			place.width > 0 && place.height > 0;
 		wlr_scene_node_set_enabled(&window->tree->node, is_visible);
 		wlr_scene_node_set_enabled(&window->popups->node, is_visible);
 		if (is_visible)
