@@ -1,5 +1,7 @@
 #include "poopwm/platform/idle.h"
 
+#include "poopwm/platform/power.h"
+
 #include <wayland-server-core.h>
 #include <wayland-util.h>
 #include <wlr/types/wlr_idle_inhibit_v1.h>
@@ -21,6 +23,7 @@ struct poop_idle {
 	struct wlr_seat *seat;
 	struct wlr_scene *scene;
 	struct wlr_idle_notifier_v1 *notifier;
+	struct poop_power *power;
 	struct wl_list devices; // device.link
 	struct wl_list requests; // request.link
 	struct wl_listener new_request;
@@ -186,6 +189,9 @@ static void handle_layout_change(struct wl_listener *listener, void *data) {
 	poop_idle_look_again(idle);
 }
 
+// A video on a monitor that is off can't be seen, and nothing is drawn there.
+static void handle_power_change(void *data) { poop_idle_look_again(data); }
+
 struct poop_idle *poop_idle_create(struct wl_display *display,
 	struct wlr_seat *seat, struct wlr_output_layout *layout,
 	struct wlr_scene *scene) {
@@ -199,6 +205,11 @@ struct poop_idle *poop_idle_create(struct wl_display *display,
 	struct poop_idle *idle = calloc(1, sizeof(*idle));
 	if (idle == NULL)
 		return NULL;
+	idle->power = poop_power_create(display, layout, handle_power_change, idle);
+	if (idle->power == NULL) {
+		free(idle);
+		return NULL;
+	}
 	idle->seat = seat;
 	idle->scene = scene;
 	idle->notifier = notifier;
@@ -224,5 +235,6 @@ void poop_idle_destroy(struct poop_idle *idle) {
 		forget_request(request);
 	wl_list_remove(&idle->new_request.link);
 	wl_list_remove(&idle->layout_change.link);
+	poop_power_destroy(idle->power);
 	free(idle);
 }

@@ -46,6 +46,8 @@ foreach name, folder : {
 		output: name + '-protocol.h',
 	)
 endforeach
+# A header of wlroots includes this one, which it doesn't install either.
+protocol_headers += subproject('wlroots').get_variable('protocols_server_header')['wlr-output-power-management-unstable-v1']
 protocols_dep = declare_dependency(
 	include_directories: include_directories('.', is_system: true),
 	sources: protocol_headers,
@@ -73,6 +75,7 @@ platform_dep = declare_dependency(
 		'platform/listen_socket.c',
 		'platform/pointer.c',
 		'platform/popup.c',
+		'platform/power.c',
 		'platform/press.c',
 		'platform/priority.c',
 		'platform/probe.c',

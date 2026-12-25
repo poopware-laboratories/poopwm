@@ -17,6 +17,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <wlr-output-power-management-unstable-v1-client-protocol.h>
 
 enum { RED = 0xcc2222, GREEN = 0x22cc22 };
 
@@ -329,6 +330,30 @@ POOP_TEST(keep_awake, edge, not_without_a_monitor) {
 	log_out();
 }
 
+// Otherwise, a computer whose user has switched the monitor off would never
+// suspend.
+POOP_TEST(keep_awake, edge, not_while_the_monitor_is_off) {
+	log_in();
+	struct zwlr_output_power_manager_v1 *switches =
+		poop_app_bind(&app, &zwlr_output_power_manager_v1_interface, 1);
+	struct zwlr_output_power_v1 *power =
+		zwlr_output_power_manager_v1_get_output_power(
+			switches, app.extras.monitors[0]);
+	poop_app_open(&app, &window, RED);
+	struct zwp_idle_inhibitor_v1 *request = stay_awake(window.surface);
+	assert_true(is_kept_awake());
+	zwlr_output_power_v1_set_mode(power, ZWLR_OUTPUT_POWER_V1_MODE_OFF);
+	poop_app_sync(&app);
+	poop_app_sync(&program.app); // nothing is drawn any more
+	assert_true(program.news.is_idle);
+	zwlr_output_power_v1_set_mode(power, ZWLR_OUTPUT_POWER_V1_MODE_ON);
+	assert_true(is_kept_awake());
+	zwp_idle_inhibitor_v1_destroy(request);
+	zwlr_output_power_v1_destroy(power);
+	zwlr_output_power_manager_v1_destroy(switches);
+	log_out();
+}
+
 POOP_TEST(keep_awake, failure, it_ends_with_a_crash) {
 	log_in();
 	struct poop_app player;
@@ -392,6 +417,7 @@ int main(void) {
 		POOP_CASE(keep_awake, edge, only_while_it_can_be_seen),
 		POOP_CASE(keep_awake, edge, one_of_several_is_enough),
 		POOP_CASE(keep_awake, edge, not_without_a_monitor),
+		POOP_CASE(keep_awake, edge, not_while_the_monitor_is_off),
 		POOP_CASE(keep_awake, failure, it_ends_with_a_crash),
 		POOP_CASE(keep_awake, failure, a_shortage_ends_at_most_the_app),
 	};
