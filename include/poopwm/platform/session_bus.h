@@ -32,6 +32,7 @@ struct poop_session_bus {
 	size_t length;
 	enum poop_told told;
 	bool systemd_knows; // what we announced
+	bool is_shared; // with another session, which began before us
 	struct poop_shared_facts facts;
 	struct poop_announcement announcement;
 };
@@ -71,7 +72,7 @@ bool poop_session_bus_is_taking_back(const struct poop_session_bus *bus);
 void poop_session_bus_end(struct poop_session_bus *bus);
 void poop_session_bus_kill(const struct poop_session_bus *bus);
 
-// Call after SIGCHLD. Returns whether no dbus-daemon of ours is left.
-bool poop_session_bus_reap(struct poop_session_bus *bus);
+// Call for every child that has ended.
+void poop_session_bus_note_end(struct poop_session_bus *bus, pid_t child);
 
 #endif

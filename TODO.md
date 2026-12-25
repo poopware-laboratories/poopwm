@@ -38,9 +38,9 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
   C, X11 · [design](docs/architecture.md#the-message-bus)
 - [x] **Services with systemd:** start autostart apps and portals, and stop them at logout\
   [design](docs/architecture.md#services)
-- [ ] **Built-in services:** the same without systemd, with restarts and nothing left
+- [x] **Built-in services:** the same without systemd, with restarts and nothing left
   behind\
-  C, processes · needs the message bus
+  [design](docs/architecture.md#services)
 - [ ] **`poopwm-session check`:** says what was found, what is missing and what that means\
   C · needs both kinds of services
 - [ ] **Crash records:** the reason and the last messages, kept on your computer only\
@@ -68,7 +68,8 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
   C, wlroots · needs app windows
 - [ ] **Workspaces**\
   C · needs the layout tree
-- [ ] **X11 apps** through Xwayland\
+- [ ] **X11 apps** through Xwayland. Without systemd, the session has to end it after the
+  apps: wlroots detaches it, so it becomes a child of the session\
   C, X11, wlroots · needs app windows
 - [ ] **Bars, launchers and wallpapers** as programs of their own\
   C, wlroots · needs monitors · [design](docs/decisions/0006-processes-and-threads.md)

@@ -12,6 +12,6 @@ Checks: >
 WarningsAsErrors: '*'
 HeaderFilterRegex: '/(src|include/poopwm|tests)/'
 CheckOptions:
-  # glibc declares these in private headers behind <poll.h> and <errno.h>, and systemd in
-  # one behind <systemd/sd-bus.h>.
-  misc-include-cleaner.IgnoreHeaders: 'sys/poll\.h;bits/.*;asm/.*;asm-generic/.*;linux/errno\.h;.*sd-bus-protocol\.h'
+  # glibc declares these in private headers behind <poll.h>, <errno.h> and <sys/prctl.h>,
+  # and systemd in one behind <systemd/sd-bus.h>.
+  misc-include-cleaner.IgnoreHeaders: 'sys/poll\.h;bits/.*;asm/.*;asm-generic/.*;linux/errno\.h;linux/prctl\.h;.*sd-bus-protocol\.h'

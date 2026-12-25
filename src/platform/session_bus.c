@@ -21,7 +21,6 @@
 #include <string.h>
 #include <sys/types.h>
 #include <sys/un.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 enum { ANSWER_TIMEOUT_MS = 2000 };
@@ -194,6 +193,7 @@ static void announce_if_alone(struct poop_session_bus *bus) {
 		return;
 	}
 	bus->told = POOP_TOLD_OVER;
+	bus->is_shared = true;
 	(void)fputs(
 		"poopwm-session: you have another session, so programs that "
 		"D-Bus or systemd start will open there\n",
@@ -280,8 +280,7 @@ void poop_session_bus_kill(const struct poop_session_bus *bus) {
 		(void)kill(bus->daemon, SIGKILL);
 }
 
-bool poop_session_bus_reap(struct poop_session_bus *bus) {
-	if (bus->daemon != 0 && waitpid(bus->daemon, NULL, WNOHANG) == bus->daemon)
+void poop_session_bus_note_end(struct poop_session_bus *bus, pid_t child) {
+	if (bus->daemon == child)
 		bus->daemon = 0;
-	return bus->daemon == 0;
 }

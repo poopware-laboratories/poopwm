@@ -50,6 +50,11 @@ POOP_TEST(error_string, normal, describes_a_build_without_dbus) {
 		poop_error_string(POOP_ERR_NO_DBUS), "this build has no D-Bus support");
 }
 
+POOP_TEST(error_string, normal, describes_a_broken_desktop_entry) {
+	assert_string_equal(poop_error_string(POOP_ERR_DESKTOP_ENTRY),
+		"this is not a valid desktop entry");
+}
+
 POOP_TEST(error_string, edge, success_is_no_error) {
 	assert_string_equal(poop_error_string(POOP_OK), "no error");
 }
@@ -68,6 +73,7 @@ int main(void) {
 		POOP_CASE(error_string, normal, describes_an_unusable_socket),
 		POOP_CASE(error_string, normal, describes_a_missing_bus),
 		POOP_CASE(error_string, normal, describes_a_build_without_dbus),
+		POOP_CASE(error_string, normal, describes_a_broken_desktop_entry),
 		POOP_CASE(error_string, edge, success_is_no_error),
 		POOP_CASE(error_string, failure, unknown_value),
 	};

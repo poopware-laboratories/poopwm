@@ -11,6 +11,25 @@
 int poop_spawn_program(const char *program, char *const argv[], const int *keep,
 	size_t count, pid_t *pid);
 
+// Starts an app of the session with this environment, no input, and only the
+// standard streams. If directory is NULL or can't be used, it runs in ours.
+// Returns 0 or an errno value.
+int poop_spawn_app(char *const argv[], const char *directory,
+	char *const environment[], pid_t *pid);
+
+// Whether an errno value means a shortage. Others will not pass.
+bool poop_spawn_may_work_later(int error);
+
+// Whether a status from waitpid() means that all is well: the program has
+// succeeded, or was asked to end by a signal. systemd sees it the same way.
+bool poop_spawn_is_clean_end(int status);
+
+// Describes any other status, such as "failed with status 1".
+void poop_spawn_describe_end(int status, char *text, size_t size);
+
+// Keeps descriptors that we have inherited out of all programs we start.
+void poop_spawn_hide_inherited(void);
+
 struct poop_spawn {
 	const char *path; // to the compositor
 	int socket_fd;

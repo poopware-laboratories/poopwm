@@ -1,4 +1,6 @@
 // How poopwm-session starts and stops autostart apps and portals.
+#include "autostart.h"
+#include "bus.h"
 #include "desktop.h"
 #include "poop_test.h"
 #include "process.h"
@@ -208,6 +210,22 @@ POOP_TEST(services, failure, a_refused_restart_does_not_keep_them) {
 	poop_desktop_stop(&desktop);
 }
 
+// They still run under systemd, which we can't ask any more.
+POOP_TEST(services, failure, a_lost_bus_starts_nothing_twice) {
+	poop_autostart_begin();
+	poop_autostart_add_service("one", "run", "");
+	struct poop_desktop desktop = poop_desktop_start();
+	struct poop_process session = poop_start_alone("run");
+	assert_true(poop_services_wait_for(STARTED, 1));
+	pid_t compositor = running_compositor();
+	poop_test_bus_stop(&desktop.bus);
+	assert_int_equal(kill(compositor, SIGKILL), 0);
+	poop_expect_message(&session, "autostart apps will not start again");
+	poop_log_out(&session, "");
+	assert_int_equal(poop_services_count("one start "), 0);
+	poop_autostart_end();
+}
+
 POOP_TEST(services, failure, logout_does_not_wait_forever) {
 	struct poop_desktop desktop =
 		start_desktop_with("SERVICES_SILENT", "JobRemoved");
@@ -237,6 +255,7 @@ int main(void) {
 		POOP_CASE(services, failure, missing_units_name_the_way_out),
 		POOP_CASE(services, failure, a_silent_systemd_is_still_told_to_stop),
 		POOP_CASE(services, failure, a_refused_restart_does_not_keep_them),
+		POOP_CASE(services, failure, a_lost_bus_starts_nothing_twice),
 		POOP_CASE(services, failure, logout_does_not_wait_forever),
 	};
 	int failed = POOP_RUN(cases);

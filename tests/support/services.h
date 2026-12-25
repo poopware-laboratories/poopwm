@@ -16,6 +16,11 @@
 struct poop_process poop_services_start(const char *name);
 void poop_services_stop(const struct poop_process *services);
 
+// The log alone, for tests without such a service. Fake services note there,
+// too.
+void poop_services_prepare_log(void);
+void poop_services_forget_log(void);
+
 // How many of the noted lines start with this.
 int poop_services_count(const char *start);
 

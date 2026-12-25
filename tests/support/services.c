@@ -16,10 +16,20 @@
 // Shorter than for other things, because waiting in vain is normal here.
 enum { TIMEOUT_MS = 4000 };
 
-struct poop_process poop_services_start(const char *name) {
+void poop_services_prepare_log(void) {
 	struct sockaddr_un log = poop_socket_address("services.log");
 	(void)unlink(log.sun_path);
 	setenv("SERVICES_LOG", log.sun_path, 1);
+}
+
+void poop_services_forget_log(void) {
+	struct sockaddr_un log = poop_socket_address("services.log");
+	(void)unlink(log.sun_path);
+	unsetenv("SERVICES_LOG");
+}
+
+struct poop_process poop_services_start(const char *name) {
+	poop_services_prepare_log();
 	const char *const arguments[] = {name, NULL};
 	const char *const none[] = {NULL};
 	struct poop_process services =
@@ -33,8 +43,7 @@ struct poop_process poop_services_start(const char *name) {
 void poop_services_stop(const struct poop_process *services) {
 	assert_int_equal(kill(services->pid, SIGTERM), 0);
 	(void)poop_process_finish(services);
-	(void)unlink(poop_require_env("SERVICES_LOG"));
-	unsetenv("SERVICES_LOG");
+	poop_services_forget_log();
 }
 
 int poop_services_count(const char *start) {
