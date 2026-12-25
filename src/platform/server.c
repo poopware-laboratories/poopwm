@@ -15,10 +15,12 @@
 #include <wlr/backend/multi.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
+#include <wlr/types/wlr_fixes.h>
 #include <wlr/types/wlr_linux_drm_syncobj_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/util/log.h>
 
 #include <fcntl.h>
@@ -35,6 +37,7 @@
 
 enum {
 	BACKLOG = 128, // as in libwayland
+	FIXES_VERSION = 1,
 	SYNCOBJ_VERSION = 1,
 };
 
@@ -338,6 +341,12 @@ static enum poop_error init(struct poop_server *server) {
 	server->scene_layout =
 		wlr_scene_attach_output_layout(server->scene, server->layout);
 	if (server->scene_layout == NULL)
+		return POOP_ERR_MEMORY;
+	// The display owns both. Apps learn where monitors are, and can tell us
+	// that they are done with some objects of Wayland itself.
+	if (wlr_xdg_output_manager_v1_create(server->display, server->layout) ==
+			NULL ||
+		wlr_fixes_create(server->display, FIXES_VERSION) == NULL)
 		return POOP_ERR_MEMORY;
 	// Before the backend starts, which is when it reports its devices.
 	const struct poop_input_handler handler = {
