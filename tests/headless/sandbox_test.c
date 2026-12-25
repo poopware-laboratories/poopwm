@@ -187,8 +187,12 @@ static void log_out(void) {
 static const char *const powerful[] = {
 	"ext_data_control_manager_v1",
 	"ext_idle_notifier_v1",
+	"ext_image_copy_capture_manager_v1",
+	"ext_output_image_capture_source_manager_v1",
 	"wp_security_context_manager_v1",
 	"zwlr_data_control_manager_v1",
+	"zwlr_export_dmabuf_manager_v1",
+	"zwlr_screencopy_manager_v1",
 };
 
 static bool is_powerful(const char *name) {

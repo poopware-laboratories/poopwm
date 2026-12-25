@@ -120,6 +120,8 @@ foreach name, folder : {
 	'cursor-shape-v1': 'staging/cursor-shape',
 	'ext-data-control-v1': 'staging/ext-data-control',
 	'ext-idle-notify-v1': 'staging/ext-idle-notify',
+	'ext-image-capture-source-v1': 'staging/ext-image-capture-source',
+	'ext-image-copy-capture-v1': 'staging/ext-image-copy-capture',
 	'fractional-scale-v1': 'staging/fractional-scale',
 	'idle-inhibit-unstable-v1': 'unstable/idle-inhibit',
 	'presentation-time': 'stable/presentation-time',
@@ -142,6 +144,12 @@ foreach name, folder : {
 		output: name + '-client-protocol.h',
 	)
 endforeach
+# These come with wlroots, not with wayland-protocols.
+wlroots_headers = subproject('wlroots').get_variable('protocols_client_header')
+app_headers += [
+	wlroots_headers['wlr-export-dmabuf-unstable-v1'],
+	wlroots_headers['wlr-screencopy-unstable-v1'],
+]
 app_dep = declare_dependency(
 	dependencies: dependency('wayland-client'),
 	include_directories: include_directories('.', is_system: true),
@@ -224,6 +232,7 @@ test(
 
 foreach name : [
 	'app_input',
+	'capture',
 	'clipboard_manager',
 	'dialogs',
 	'exchange',
