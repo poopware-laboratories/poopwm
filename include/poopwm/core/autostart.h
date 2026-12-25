@@ -9,6 +9,8 @@ enum poop_autostart {
 	POOP_AUTOSTART_RUN,
 	POOP_AUTOSTART_SKIP, // as the entry wants it here
 	POOP_AUTOSTART_NEEDS_TERMINAL, // which we can't give it
+	POOP_AUTOSTART_LACKS_TYPE,
+	POOP_AUTOSTART_LACKS_EXEC,
 };
 
 // Whether to start an autostart entry in a session. current_desktop is

@@ -88,6 +88,22 @@ static void start_helper(const char *name) {
 	stay();
 }
 
+// Three generations of which nobody listens. Each one becomes a child of the
+// session only when the one before it is gone.
+static void start_family(const char *name) {
+	static const char *const members[] = {"child", "grandchild"};
+	(void)signal(SIGTERM, SIG_IGN);
+	for (size_t i = 0; i < sizeof(members) / sizeof(members[0]); i++) {
+		if (fork() != 0)
+			return;
+		(void)alarm(30);
+		char line[64];
+		(void)snprintf(line, sizeof(line), "%s %s %ld\n", name, members[i],
+			(long)getpid());
+		note(line);
+	}
+}
+
 // Leaves a process behind that has nothing to do with us any more.
 static void detach(const char *name) {
 	pid_t child = fork();
@@ -131,6 +147,10 @@ int main(int argc, char *argv[]) {
 		return EXIT_SUCCESS;
 	}
 	(void)snprintf(farewell, sizeof(farewell), "%s end\n", name);
+	if (strcmp(action, "family") == 0) {
+		start_family(name);
+		stay();
+	}
 	bool is_stubborn = strcmp(action, "stubborn") == 0;
 	if (is_stubborn)
 		start_helper(name);

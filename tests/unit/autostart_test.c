@@ -12,12 +12,8 @@
 
 #define DESKTOP "poopwm:wlroots"
 
-static enum poop_autostart decide(
-	const char *keys, const char *desktop, bool try_exec_found) {
-	char text[256];
-	int length = snprintf(text, sizeof(text),
-		"[Desktop Entry]\nType=Application\nExec=app\n%s\n", keys);
-	assert_int_in_range(length, 1, sizeof(text) - 1);
+static enum poop_autostart decide_text(
+	const char *text, const char *desktop, bool try_exec_found) {
 	struct poop_desktop_entry *entry = NULL;
 	assert_int_equal(
 		poop_desktop_entry_parse(text, strlen(text), &entry), POOP_OK);
@@ -25,6 +21,15 @@ static enum poop_autostart decide(
 		poop_autostart_decide(entry, desktop, try_exec_found);
 	poop_desktop_entry_destroy(entry);
 	return decision;
+}
+
+static enum poop_autostart decide(
+	const char *keys, const char *desktop, bool try_exec_found) {
+	char text[256];
+	int length = snprintf(text, sizeof(text),
+		"[Desktop Entry]\nType=Application\nExec=app\n%s\n", keys);
+	assert_int_in_range(length, 1, sizeof(text) - 1);
+	return decide_text(text, desktop, try_exec_found);
 }
 
 static void expect(enum poop_autostart expected, const char *keys) {
@@ -82,6 +87,29 @@ POOP_TEST(autostart, failure, has_no_terminal) {
 	expect(POOP_AUTOSTART_SKIP, "Terminal=true\nHidden=true");
 }
 
+POOP_TEST(autostart, edge, an_empty_try_exec_asks_for_nothing) {
+	assert_int_equal(decide("TryExec=", DESKTOP, false), POOP_AUTOSTART_RUN);
+}
+
+static void expect_bare(enum poop_autostart expected, const char *keys) {
+	char text[256];
+	int length = snprintf(text, sizeof(text), "[Desktop Entry]\n%s\n", keys);
+	assert_int_in_range(length, 1, sizeof(text) - 1);
+	assert_int_equal(decide_text(text, DESKTOP, true), expected);
+}
+
+// Most of them are mistakes that the author wants to know about.
+POOP_TEST(autostart, failure, says_what_is_missing) {
+	expect_bare(POOP_AUTOSTART_LACKS_TYPE, "Exec=app");
+	expect_bare(POOP_AUTOSTART_LACKS_TYPE, "Typ=Application\nExec=app");
+	expect_bare(POOP_AUTOSTART_LACKS_EXEC, "Type=Application\nExce=app");
+	expect_bare(POOP_AUTOSTART_LACKS_EXEC, "Type=Application\nExec=");
+	// But not if the entry isn't for us.
+	expect_bare(POOP_AUTOSTART_SKIP, "Hidden=true");
+	expect_bare(POOP_AUTOSTART_SKIP, "OnlyShowIn=GNOME;");
+	expect_bare(POOP_AUTOSTART_SKIP, "Type=Link");
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(autostart, normal, runs_what_wants_to_run_here),
@@ -91,6 +119,8 @@ int main(void) {
 		POOP_CASE(autostart, edge, knows_no_desktop),
 		POOP_CASE(autostart, failure, needs_a_program),
 		POOP_CASE(autostart, failure, has_no_terminal),
+		POOP_CASE(autostart, edge, an_empty_try_exec_asks_for_nothing),
+		POOP_CASE(autostart, failure, says_what_is_missing),
 	};
 	return POOP_RUN(cases);
 }

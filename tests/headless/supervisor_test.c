@@ -180,6 +180,65 @@ POOP_TEST(supervisor, failure, leaves_nothing_behind) {
 	poop_autostart_end();
 }
 
+// A script that ignores SIGTERM passes that on to all it starts.
+POOP_TEST(supervisor, failure, leaves_no_family_behind) {
+	poop_autostart_begin();
+	poop_autostart_add_service("wild", "family", "");
+	struct poop_process session = poop_start_alone("run");
+	assert_true(poop_services_wait_for("wild grandchild ", 1));
+	pid_t first = read_pid("wild start ");
+	pid_t child = read_pid("wild child ");
+	pid_t grandchild = read_pid("wild grandchild ");
+	poop_log_out(&session, "the services did not stop in time");
+	expect_gone(first);
+	expect_gone(child);
+	expect_gone(grandchild);
+	poop_autostart_end();
+}
+
+// It would not see SIGTERM before SIGKILL comes, and could not save.
+POOP_TEST(supervisor, edge, wakes_a_stopped_app_to_end_it) {
+	poop_autostart_begin();
+	poop_autostart_add_service("one", "run", "");
+	struct poop_process session = poop_start_alone("run");
+	assert_true(poop_services_wait_for("one start ", 1));
+	poll(NULL, 0, 50); // until it listens to SIGTERM
+	assert_int_equal(kill(read_pid("one start "), SIGSTOP), 0);
+	poop_log_out(&session, "");
+	assert_int_equal(poop_services_count("one end\n"), 1);
+	poop_autostart_end();
+}
+
+// Scripts often end with "kill 0", which means their whole group. That must
+// not be the session.
+POOP_TEST(supervisor, edge, gives_each_app_a_group_of_its_own) {
+	poop_autostart_begin();
+	poop_autostart_add_service("one", "run", "");
+	poop_autostart_add_service("two", "run", "");
+	struct poop_process session = poop_start_alone("run");
+	assert_true(poop_services_wait_for("one start ", 1));
+	assert_true(poop_services_wait_for("two start ", 1));
+	pid_t one = read_pid("one start ");
+	pid_t two = read_pid("two start ");
+	assert_int_equal(getpgid(one), one);
+	assert_int_equal(getpgid(two), two);
+	poop_log_out(&session, "");
+	poop_autostart_end();
+}
+
+POOP_TEST(supervisor, failure, names_an_incomplete_entry) {
+	poop_autostart_begin();
+	poop_autostart_add(
+		POOP_OF_THE_SYSTEM, "a-type.desktop", "[Desktop Entry]\nExec=x\n");
+	poop_autostart_add(POOP_OF_THE_SYSTEM, "b-exec.desktop",
+		"[Desktop Entry]\nType=Application\nExce=x\n");
+	struct poop_process session = poop_start_alone("run");
+	poop_expect_message(&session, "a-type.desktop: it has no Type");
+	poop_expect_message(&session, "b-exec.desktop: it has no Exec");
+	poop_log_out(&session, "");
+	poop_autostart_end();
+}
+
 POOP_TEST(supervisor, failure, tries_a_missing_program_once) {
 	poop_autostart_begin();
 	poop_autostart_add(POOP_OF_THE_SYSTEM, "gone.desktop",
@@ -209,7 +268,11 @@ int main(void) {
 		POOP_CASE(supervisor, edge, waits_for_the_compositor),
 		POOP_CASE(supervisor, edge, starts_nothing_in_safe_mode),
 		POOP_CASE(supervisor, edge, starts_nothing_inside_another_session),
+		POOP_CASE(supervisor, edge, wakes_a_stopped_app_to_end_it),
+		POOP_CASE(supervisor, edge, gives_each_app_a_group_of_its_own),
 		POOP_CASE(supervisor, failure, names_a_broken_entry_and_goes_on),
+		POOP_CASE(supervisor, failure, names_an_incomplete_entry),
+		POOP_CASE(supervisor, failure, leaves_no_family_behind),
 		POOP_CASE(supervisor, failure, leaves_nothing_behind),
 		POOP_CASE(supervisor, failure, tries_a_missing_program_once),
 	};
