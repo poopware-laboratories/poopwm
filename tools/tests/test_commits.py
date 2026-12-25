@@ -69,5 +69,41 @@ class MessageProblemsTest(unittest.TestCase):
         self.assertIsNone(commits.kind_of("whatever"))
 
 
+class DescriptionTest(unittest.TestCase):
+    def assert_missing(self, message):
+        problems = commits.commit_problems(message)
+        self.assertEqual(len(problems), 1, (message, problems))
+        self.assertIn("description", problems[0])
+
+    def test_sentences_after_the_title(self):
+        for message in (
+            "fix: keep focus on close\n\nThe next window got none.",
+            "fix: keep focus on close\n\nThe next window got none.\n\nRefs: #12\n",
+            "fix: keep focus on close\n\n- The next window got none.\n- Neither did the last.",
+            "fix: keep focus on close\n\nWhy: the next window\ngot none.",
+        ):
+            with self.subTest(message=message):
+                self.assertEqual(commits.commit_problems(message), [])
+
+    def test_title_only(self):
+        self.assert_missing("fix: keep focus on close")
+        self.assert_missing("fix: keep focus on close\n\n \n")
+
+    def test_footers_are_no_description(self):
+        self.assert_missing("fix: keep focus\n\nCo-Authored-By: A <a@example.invalid>\n")
+        self.assert_missing("fix!: keep focus\n\nBREAKING CHANGE: events arrive earlier\nRefs #12")
+
+    def test_the_title_again_is_no_description(self):
+        self.assert_missing("fix: keep focus on close\n\nKeep focus on close.\n")
+
+    def test_other_problems_are_still_found(self):
+        problems = commits.commit_problems("keep focus on close")
+        self.assertEqual(len(problems), 2, problems)
+        self.assertIn("type(scope): description", problems[0])
+
+    def test_a_pull_request_title_needs_none(self):
+        self.assertEqual(commits.message_problems("fix: keep focus on close"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

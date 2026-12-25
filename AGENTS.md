@@ -12,7 +12,7 @@ Use `tools/dev` for everything. Don't call Meson or Ninja directly.
 | `tools/dev build` | Debug build in `build/debug` |
 | `tools/dev test` | Build, then run all tests. `--no-dbus` leaves D-Bus support out |
 | `tools/dev sanitize [name...]` | Run tests under `address`, `undefined`, `thread`, `memory`; all by default |
-| `tools/dev commits` | Check commit messages against Conventional Commits |
+| `tools/dev commits` | Check commit messages against Conventional Commits, and for a description |
 | `tools/dev lint` | Check C (clang-format, clang-tidy, project rules), Python (Ruff), Meson, shell (ShellCheck, shfmt) and workflows (actionlint) |
 | `tools/dev format` | Fix the format of all of those except workflows |
 | `tools/dev tdd` | Replay this branch's commits to verify the TDD rules |
@@ -90,6 +90,8 @@ LLVM style, enforced by `tools/dev lint`, with these points settled for us:
   `type(scope): description`, with `!` or a `BREAKING CHANGE:` footer for breaking
   changes. Pull request titles too, because they become the merge commit's message.
   To undo work, remove its behavior; there is no `revert:` type.
+- Give every commit a description too: a sentence or more on what changes and why, after
+  a blank line. Don't repeat the title or the diff. `tools/dev commits` checks for it.
 - Versions and tags follow [SemVer 2.0](docs/decisions/0008-semantic-versioning.md),
   below 1.0 for now. Mark a commit that breaks the public API defined there with `!`.
 - Sign every commit and tag. Never use `--no-gpg-sign` or `--no-verify`.

@@ -1,4 +1,4 @@
-"""Checks commit messages against Conventional Commits 1.0.0.
+"""Checks commit messages against Conventional Commits 1.0.0, and for a description.
 
 https://www.conventionalcommits.org/en/v1.0.0/
 """
@@ -9,6 +9,7 @@ import re
 TYPES = ("feat", "fix", "test", "refactor", "perf", "style", "docs", "build", "ci", "chore")
 HEADER = re.compile(r"(?P<type>[a-z]+)(\([a-z0-9][a-z0-9-]*\))?!?: \S.*")
 BREAKING = re.compile(r"breaking[ -]change\s*:", re.IGNORECASE)
+FOOTER = re.compile(r"(BREAKING CHANGE|[A-Za-z][A-Za-z0-9-]*)(: | #)\S.*")
 
 
 def kind_of(header):
@@ -32,4 +33,27 @@ def message_problems(message):
     for line in rest:
         if BREAKING.match(line) and not re.match(r"BREAKING[ -]CHANGE: \S", line):
             problems.append("write breaking changes as 'BREAKING CHANGE: description'")
+    return problems
+
+
+def _description(message):
+    """Returns what stands between the title and the footers."""
+    _title, _, body = message.partition("\n")
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", body) if p.strip()]
+    if paragraphs and all(FOOTER.fullmatch(line) for line in paragraphs[-1].split("\n")):
+        paragraphs.pop()
+    return "\n\n".join(paragraphs)
+
+
+def commit_problems(message):
+    """Like message_problems, but a commit also has to say more than its title."""
+
+    def words(text):
+        return re.findall(r"\w+", text.lower())
+
+    problems = message_problems(message)
+    title = message.split("\n", 1)[0]
+    description = words(_description(message))
+    if not description or description == words(title.partition(": ")[2]):
+        problems.append("add a description after a blank line: what changes, and why")
     return problems

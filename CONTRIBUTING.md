@@ -40,7 +40,8 @@ Looking for something to do? [TODO.md](TODO.md) lists open tasks, and how to cla
 2. Write the tests and a stub. Run `tools/dev test` and watch them fail. Commit
    as `test: specify <behavior>`.
 3. Implement it without touching the tests. Commit as `feat: ...` or `fix: ...`.
-4. Run `tools/dev check`.
+4. Give each commit a description below its title that says why.
+5. Run `tools/dev check`.
 
 [AGENTS.md](AGENTS.md) has the full rules, and
 [docs/testing.md](docs/testing.md) has an example.

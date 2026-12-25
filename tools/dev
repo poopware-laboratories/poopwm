@@ -256,12 +256,10 @@ def cmd_commits(args):
         raise CommandFailed(log.stderr.strip())
     entries = [entry.split("\n", 1) for entry in log.stdout.split("\0") if entry]
     for sha, message in entries:
-        found += [
-            f"{sha} {message.splitlines()[0]}: {p}" for p in commits.message_problems(message)
-        ]
+        found += [f"{sha} {message.splitlines()[0]}: {p}" for p in commits.commit_problems(message)]
     if found:
         raise CommandFailed("\n".join(found))
-    print(f"commits: {len(entries)} messages follow Conventional Commits")
+    print(f"commits: {len(entries)} messages follow Conventional Commits and have a description")
 
 
 def cmd_check(args):
