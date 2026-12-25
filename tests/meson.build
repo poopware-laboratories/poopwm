@@ -61,6 +61,7 @@ foreach name : [
 	'announce',
 	'autostart',
 	'bus_choice',
+	'check',
 	'desktop_entry',
 	'environment',
 	'error',

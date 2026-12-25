@@ -5,6 +5,7 @@ core_dep = declare_dependency(
 		'core/announce.c',
 		'core/autostart.c',
 		'core/bus_choice.c',
+		'core/check.c',
 		'core/desktop_entry.c',
 		'core/environment.c',
 		'core/error.c',
