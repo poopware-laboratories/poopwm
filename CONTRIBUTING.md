@@ -55,7 +55,9 @@ Looking for something to do? [TODO.md](TODO.md) lists open tasks, and how to cla
 - CI runs the same checks as `tools/dev check`, one job for each.
 - Pull requests are merged with a merge commit. Squashing would erase the
   test-first history, and GitHub cannot sign commits it rebases.
-- If `main` moves on, choose "Update with merge commit", not rebase.
+- If `main` moves on, you don't have to do anything: a merge queue tests your pull
+  request together with the newest `main`. If GitHub shows a conflict, choose "Update
+  with merge commit", not rebase.
 
 AI-assisted contributions are welcome under the same rules. You are responsible
 for what you submit.
