@@ -229,12 +229,13 @@ static void note_taken_back(void *data, const char *problem) {
 			problem);
 }
 
-void poop_session_bus_take_back(struct poop_session_bus *bus) {
+void poop_session_bus_take_back(struct poop_session_bus *bus, bool others) {
 	if (bus->told != POOP_TOLD_ALL || bus->connection == NULL) {
 		bus->told = POOP_TOLD_OVER;
 		return;
 	}
 	bus->told = POOP_TOLD_TAKING_BACK;
+	bus->announcement = poop_announce_take_back(&bus->announcement, others);
 	poop_bus_withdraw(
 		bus->connection, &bus->announcement, note_taken_back, bus);
 }

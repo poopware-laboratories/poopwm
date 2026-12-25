@@ -4,6 +4,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <string.h>
 
 struct poop_announcement poop_announce_plan(
 	const struct poop_session_env *env, const char *socket) {
@@ -21,10 +22,11 @@ struct poop_announcement poop_announce_plan(
 	return plan;
 }
 
-// Stub: takes nothing back.
 struct poop_announcement poop_announce_take_back(
 	const struct poop_announcement *announced, bool others) {
-	(void)announced;
-	(void)others;
-	return (struct poop_announcement){.set_count = 0, .unset_count = 0};
+	struct poop_announcement back = {.set_count = 0, .unset_count = 0};
+	for (size_t i = 0; i < announced->set_count; i++)
+		if (!others || strcmp(announced->set[i].name, "XDG_SESSION_TYPE") != 0)
+			back.set[back.set_count++] = announced->set[i];
+	return back;
 }

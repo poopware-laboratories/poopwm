@@ -118,10 +118,16 @@ static void enter(struct session *session, enum phase phase, int timeout_ms) {
 		timeout_ms < 0 ? POOP_NEVER : poop_now_ms() + timeout_ms;
 }
 
+static bool has_neighbor(const struct session *session) {
+	const char *runtime_dir = getenv("XDG_RUNTIME_DIR");
+	return runtime_dir != NULL &&
+		poop_other_display_answers(runtime_dir, session->listener->name);
+}
+
 static void end(struct session *session, enum poop_error result) {
 	session->result = result;
 	poop_priority_end(&session->priority);
-	poop_session_bus_take_back(&session->bus);
+	poop_session_bus_take_back(&session->bus, has_neighbor(session));
 	enter(session, PHASE_TAKING_BACK, STOP_TIMEOUT_MS);
 }
 
@@ -194,12 +200,10 @@ static struct poop_session_env read_environment(void) {
 }
 
 static void announce(struct session *session) {
-	const char *runtime_dir = getenv("XDG_RUNTIME_DIR");
 	const char *own_name = session->listener->name;
 	const struct poop_shared_facts facts = {
 		.inside_another = session->inside_another,
-		.display_answers = runtime_dir != NULL &&
-			poop_other_display_answers(runtime_dir, own_name),
+		.display_answers = has_neighbor(session),
 	};
 	const struct poop_session_env env = read_environment();
 	const struct poop_announcement what = poop_announce_plan(&env, own_name);

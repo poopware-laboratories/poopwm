@@ -54,7 +54,8 @@ typedef void (*poop_bus_done)(void *data, const char *problem);
 void poop_bus_announce(struct poop_bus *bus,
 	const struct poop_announcement *what, poop_bus_done done, void *data);
 
-// Removes them again, but only from systemd: a bus has no way to do so.
+// Removes what is set there again, each only if it still has that value. This
+// is only for systemd: a bus has no way to do so.
 void poop_bus_withdraw(struct poop_bus *bus,
 	const struct poop_announcement *what, poop_bus_done done, void *data);
 

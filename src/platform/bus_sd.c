@@ -41,6 +41,7 @@ struct request {
 	void *data;
 	const struct poop_announcement *what; // only while sending
 	pid_t pid;
+	bool is_absent; // nobody has the name that we called
 	bool graphical_session_active;
 };
 
@@ -178,11 +179,15 @@ static int on_answer(
 	(void)returned_error;
 	struct request *request = data;
 	const sd_bus_error *error = sd_bus_message_get_error(answer);
-	if (error != NULL)
+	if (error != NULL) {
+		request->is_absent =
+			sd_bus_error_has_name(error, SD_BUS_ERROR_SERVICE_UNKNOWN) > 0 ||
+			sd_bus_error_has_name(error, SD_BUS_ERROR_NAME_HAS_NO_OWNER) > 0;
 		note_problem(
 			request, error->message != NULL ? error->message : error->name);
-	else if (request->read != NULL)
+	} else if (request->read != NULL) {
 		request->read(request, answer);
+	}
 	request->open--;
 	if (request->open == 0)
 		finish(request);
@@ -271,7 +276,8 @@ static void read_unit_state(struct request *request, sd_bus_message *answer) {
 
 static void finish_search(const struct request *request) {
 	bool present = request->problem[0] == '\0';
-	request->bus->has_systemd = present;
+	// One that is only slow gets the later calls all the same.
+	request->bus->has_systemd = !request->is_absent;
 	request->found(
 		request->data, present, present && request->graphical_session_active);
 }
@@ -317,6 +323,14 @@ static int append_assignment(
 	return 0;
 }
 
+static int append_assignments(
+	sd_bus_message *call, const struct poop_announcement *what) {
+	int result = sd_bus_message_open_container(call, 'a', "s");
+	for (size_t i = 0; i < what->set_count && result >= 0; i++)
+		result = append_assignment(call, &what->set[i]);
+	return result < 0 ? result : sd_bus_message_close_container(call);
+}
+
 static int fill_unset_and_set(
 	sd_bus_message *call, const struct request *request) {
 	const struct poop_announcement *what = request->what;
@@ -325,19 +339,11 @@ static int fill_unset_and_set(
 		result = sd_bus_message_append(call, "s", what->unset[i]);
 	if (result >= 0)
 		result = sd_bus_message_close_container(call);
-	if (result >= 0)
-		result = sd_bus_message_open_container(call, 'a', "s");
-	for (size_t i = 0; i < what->set_count && result >= 0; i++)
-		result = append_assignment(call, &what->set[i]);
-	return result < 0 ? result : sd_bus_message_close_container(call);
+	return result < 0 ? result : append_assignments(call, what);
 }
 
-static int fill_names(sd_bus_message *call, const struct request *request) {
-	const struct poop_announcement *what = request->what;
-	int result = sd_bus_message_open_container(call, 'a', "s");
-	for (size_t i = 0; i < what->set_count && result >= 0; i++)
-		result = sd_bus_message_append(call, "s", what->set[i].name);
-	return result < 0 ? result : sd_bus_message_close_container(call);
+static int fill_unset(sd_bus_message *call, const struct request *request) {
+	return append_assignments(call, request->what);
 }
 
 static void finish_change(const struct request *request) {
@@ -380,7 +386,7 @@ void poop_bus_withdraw(struct poop_bus *bus,
 		return;
 	request->what = what;
 	if (bus->has_systemd)
-		send_call(request, &systemd, "UnsetEnvironment", fill_names);
+		send_call(request, &systemd, "UnsetEnvironment", fill_unset);
 	if (request->open == 0)
 		finish(request);
 }

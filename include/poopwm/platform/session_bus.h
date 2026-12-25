@@ -53,8 +53,9 @@ void poop_session_bus_announce(struct poop_session_bus *bus,
 	const struct poop_shared_facts *facts,
 	const struct poop_announcement *what);
 
-// Begins to take that back. Go on until it is over.
-void poop_session_bus_take_back(struct poop_session_bus *bus);
+// Begins to take that back. others is whether another session runs by now. Go
+// on until it is over.
+void poop_session_bus_take_back(struct poop_session_bus *bus, bool others);
 bool poop_session_bus_is_taking_back(const struct poop_session_bus *bus);
 
 // Hangs up, and asks our dbus-daemon to end.
