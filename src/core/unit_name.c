@@ -43,3 +43,8 @@ void poop_unit_name(const char *program, long session, unsigned number,
 	}
 	memcpy(out + length, end, (size_t)end_length + 1);
 }
+
+void poop_unit_slice_name(long session, char out[static POOP_UNIT_NAME_SIZE]) {
+	(void)session;
+	out[0] = '\0';
+}

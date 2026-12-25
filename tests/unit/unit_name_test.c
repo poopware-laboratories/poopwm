@@ -24,6 +24,12 @@ POOP_TEST(unit_name, edge, escapes_what_has_a_meaning) {
 	expect_name("x@y\\z", "app-poopwm-x\\x40y\\x5cz@4711x3.service");
 }
 
+POOP_TEST(unit_name, normal, names_the_slice_of_a_session) {
+	char name[POOP_UNIT_NAME_SIZE];
+	poop_unit_slice_name(4711, name);
+	assert_string_equal(name, "app-poopwm-4711.slice");
+}
+
 // The program is what gets shorter, never the part that makes it unique.
 POOP_TEST(unit_name, failure, a_long_name_still_fits) {
 	char program[300];
@@ -48,6 +54,7 @@ POOP_TEST(unit_name, failure, a_long_name_still_fits) {
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(unit_name, normal, names_the_program),
+		POOP_CASE(unit_name, normal, names_the_slice_of_a_session),
 		POOP_CASE(unit_name, edge, escapes_what_has_a_meaning),
 		POOP_CASE(unit_name, failure, a_long_name_still_fits),
 	};

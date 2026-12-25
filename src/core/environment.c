@@ -56,3 +56,5 @@ enum poop_error poop_environment_create(char *const *base,
 	*environment = block;
 	return POOP_OK;
 }
+
+void poop_environment_reduce_for_unit(char **environment) { (void)environment; }

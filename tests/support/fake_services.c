@@ -1,6 +1,7 @@
 // Stands in for systemd or rtkit: takes the name in the first argument on the
 // message bus and answers every call. It notes each one in $SERVICES_LOG, as a
-// line with the method and everything passed to it.
+// line with the method and everything passed to it. A line break in that
+// becomes a space.
 //   $SERVICES_SILENT   a method that gets no answer, or "all"
 //   $SERVICES_REFUSE   a method that fails
 //   $SERVICES_TARGET   the state of graphical-session.target, or inactive
@@ -28,6 +29,15 @@ static bool is_named(const char *variable, const char *method) {
 		(strcmp(value, "all") == 0 || strcmp(value, method) == 0);
 }
 
+static bool note_text(FILE *log, const char *text) {
+	if (fputc(' ', log) == EOF)
+		return false;
+	for (; *text != '\0'; text++)
+		if (fputc(*text == '\n' ? ' ' : *text, log) == EOF)
+			return false;
+	return true;
+}
+
 static bool note_value(FILE *log, sd_bus_message *message, char type) {
 	const char *text = "";
 	uint64_t large = 0;
@@ -36,7 +46,10 @@ static bool note_value(FILE *log, sd_bus_message *message, char type) {
 	case SD_BUS_TYPE_STRING:
 	case SD_BUS_TYPE_OBJECT_PATH:
 		return sd_bus_message_read_basic(message, type, (void *)&text) > 0 &&
-			fprintf(log, " %s", text) > 0;
+			note_text(log, text);
+	case SD_BUS_TYPE_BOOLEAN:
+		return sd_bus_message_read_basic(message, type, &small) > 0 &&
+			fputs(small != 0 ? " yes" : " no", log) != EOF;
 	case SD_BUS_TYPE_UINT64:
 		return sd_bus_message_read_basic(message, type, &large) > 0 &&
 			fprintf(log, " %llu", (unsigned long long)large) > 0;

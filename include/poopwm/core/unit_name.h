@@ -9,4 +9,7 @@ enum { POOP_UNIT_NAME_SIZE = 256 }; // systemd allows no more
 void poop_unit_name(const char *program, long session, unsigned number,
 	char out[static POOP_UNIT_NAME_SIZE]);
 
+// Names the slice that holds all of them: "app-poopwm-4711.slice".
+void poop_unit_slice_name(long session, char out[static POOP_UNIT_NAME_SIZE]);
+
 #endif

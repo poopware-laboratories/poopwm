@@ -49,6 +49,13 @@ static int descriptor(int argc, char *argv[], const char *option) {
 	return -1;
 }
 
+static bool is_safe(int argc, char *argv[]) {
+	for (int i = 1; i < argc; i++)
+		if (strcmp(argv[i], "--safe") == 0)
+			return true;
+	return false;
+}
+
 static void announce(int argc, char *argv[], bool wants_priority) {
 	note_ready();
 	int fd = descriptor(argc, argv, "--ready-fd");
@@ -111,7 +118,8 @@ int main(int argc, char *argv[]) {
 		return EXIT_FAILURE;
 	if (strcmp(action, "refuse") == 0 || !environment_is_normal())
 		return EXIT_NO_HOST;
-	if (strcmp(action, "crash") == 0)
+	bool is_picky = strcmp(action, "launch in safe mode") == 0;
+	if (strcmp(action, "crash") == 0 || (is_picky && !is_safe(argc, argv)))
 		(void)raise(SIGKILL); // unlike SIGSEGV, leaves no core dump
 	if (strcmp(action, "silent") == 0)
 		stay(argc, argv);
@@ -119,7 +127,7 @@ int main(int argc, char *argv[]) {
 		poll(NULL, 0, 300);
 	bool wants_priority = strcmp(action, "ask for priority") == 0;
 	announce(argc, argv, wants_priority);
-	if (strcmp(action, "launch") == 0)
+	if (strcmp(action, "launch") == 0 || is_picky)
 		ask_for_app(argc, argv);
 	if (strcmp(action, "late crash") == 0) {
 		poll(NULL, 0, 200);
@@ -136,7 +144,7 @@ int main(int argc, char *argv[]) {
 	services_log = getenv("SERVICES_LOG");
 	(void)signal(SIGTERM, end_on_signal);
 	if (strcmp(action, "run") == 0 || strcmp(action, "slow") == 0 ||
-		strcmp(action, "launch") == 0 || wants_priority)
+		strcmp(action, "launch") == 0 || is_picky || wants_priority)
 		stay(argc, argv);
 	return EXIT_SUCCESS; // logout
 }
