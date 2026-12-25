@@ -2,6 +2,7 @@
 #define POOPWM_PLATFORM_SESSION_BUS_H
 
 #include "poopwm/core/announce.h"
+#include "poopwm/core/bus_choice.h"
 #include "poopwm/core/shared.h"
 
 #include <stdbool.h>
@@ -36,6 +37,13 @@ struct poop_session_bus {
 	struct poop_shared_facts facts;
 	struct poop_announcement announcement;
 };
+
+// Where a session finds its bus. Writes the address of the usual one, or an
+// empty text if there is no place for it.
+enum poop_bus_choice poop_session_bus_choose(char *address, size_t size);
+
+// Whether it could start one of its own.
+bool poop_session_bus_can_start(void);
 
 // Finds a bus or starts one. Sets DBUS_SESSION_BUS_ADDRESS once it is known.
 void poop_session_bus_begin(struct poop_session_bus *bus);

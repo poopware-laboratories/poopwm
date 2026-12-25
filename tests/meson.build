@@ -61,6 +61,7 @@ foreach name : [
 	'announce',
 	'autostart',
 	'bus_choice',
+	'check',
 	'desktop_entry',
 	'environment',
 	'error',
@@ -375,6 +376,25 @@ if sd_bus_dep.found()
 			timeout: 60,
 		)
 	endforeach
+	test(
+		'session check',
+		executable(
+			'session_check_test',
+			'headless/session_check_test.c',
+			'support/bus.c',
+			'support/desktop.c',
+			'support/process.c',
+			'support/services.c',
+			'support/session.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [cmocka_dep, test_client_dep],
+		),
+		env: announce_env,
+		depends: [session_exe, fake_compositor, fake_services],
+		protocol: 'tap',
+		timeout: 60,
+	)
 	login_test = executable(
 		'session_login_test',
 		'headless/session_login_test.c',

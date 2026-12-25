@@ -207,6 +207,44 @@ POOP_TEST(session_options, failure, names_the_bad_argument) {
 	}
 }
 
+POOP_TEST(session_check_command, normal, comes_first) {
+	struct poop_session_options options;
+	const char *bad = NULL;
+	static const char *const none[] = {NULL};
+	assert_true(parse_session(none, &options, &bad));
+	assert_false(options.check);
+	static const char *const alone[] = {"check", NULL};
+	assert_true(parse_session(alone, &options, &bad));
+	assert_true(options.check);
+}
+
+// So that somebody can check a build that is not installed.
+POOP_TEST(session_check_command, edge, takes_options) {
+	struct poop_session_options options;
+	const char *bad = NULL;
+	static const char *const other[] = {
+		"check", "--compositor", "build/debug/src/poopwm", NULL};
+	assert_true(parse_session(other, &options, &bad));
+	assert_true(options.check);
+	assert_string_equal(options.compositor, "build/debug/src/poopwm");
+}
+
+// A slip must not start a session, or check something else than was meant.
+POOP_TEST(session_check_command, failure, is_not_guessed) {
+	static const char *const cases[][3] = {
+		{"check", "check", NULL},
+		{"--version", "check", NULL},
+		{"check", "--check", NULL},
+		{"check", "", NULL},
+	};
+	struct poop_session_options options;
+	const char *bad = NULL;
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		assert_false(parse_session(cases[i], &options, &bad));
+		assert_ptr_equal(bad, cases[i][1]);
+	}
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(options_parse, normal, reads_every_option),
@@ -221,6 +259,9 @@ int main(void) {
 		POOP_CASE(
 			session_options, edge, timeout_is_between_a_second_and_an_hour),
 		POOP_CASE(session_options, failure, names_the_bad_argument),
+		POOP_CASE(session_check_command, normal, comes_first),
+		POOP_CASE(session_check_command, edge, takes_options),
+		POOP_CASE(session_check_command, failure, is_not_guessed),
 	};
 	return POOP_RUN(cases);
 }

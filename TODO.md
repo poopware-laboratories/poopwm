@@ -40,8 +40,8 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
 - [x] **Built-in services:** the same without systemd, with restarts and nothing left
   behind\
   [design](docs/architecture.md#services)
-- [ ] **`poopwm-session check`:** says what was found, what is missing and what that means\
-  C · needs both kinds of services
+- [x] **`poopwm-session check`:** says what was found, what is missing and what that means\
+  [design](docs/installing.md#check-your-system)
 - [ ] **Crash records:** the reason and the last messages, kept on your computer only\
   C
 

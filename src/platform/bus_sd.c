@@ -48,7 +48,7 @@ struct request {
 	void (*finish)(const struct request *request);
 	poop_bus_done done;
 	poop_bus_found_systemd found;
-	poop_bus_found_x11 found_x11;
+	poop_bus_found found_it;
 	poop_bus_unit_answered answered;
 	poop_bus_app_refused refused;
 	void *data;
@@ -56,14 +56,14 @@ struct request {
 	const struct poop_bus_app *app; // only while sending
 	const struct poop_announcement *what; // only while sending
 	pid_t pid;
-	const char *unit;
+	const char *unit; // or a service
 	const char *mode; // of its job
 	enum poop_unit_answer answer;
 	bool is_absent; // nobody has the name that we called
 	bool graphical_session_active;
 	uid_t user;
 	const char *own_id; // of our session, or NULL
-	bool has_x11;
+	bool has_found_it; // what we were asked to look for
 };
 
 enum poop_error poop_bus_connect(
@@ -750,7 +750,7 @@ static void read_session(struct request *request, sd_bus_message *answer) {
 		else if (strcmp(name, "State") == 0)
 			is_ending = strcmp(value, "closing") == 0;
 	if (is_x11 && !is_ending)
-		request->has_x11 = true;
+		request->has_found_it = true;
 }
 
 static bool next_session(
@@ -780,24 +780,77 @@ static void read_sessions(struct request *request, sd_bus_message *answer) {
 	}
 }
 
-static void finish_x11_search(const struct request *request) {
-	request->found_x11(request->data, request->has_x11);
+static void finish_look(const struct request *request) {
+	request->found_it(request->data, request->has_found_it);
+}
+
+// Returns NULL if there is no memory, after telling the caller.
+static struct request *add_look(
+	struct poop_bus *bus, poop_bus_found found, void *data) {
+	struct request *request = add_request(bus);
+	if (request == NULL) {
+		found(data, false);
+		return NULL;
+	}
+	request->finish = finish_look;
+	request->found_it = found;
+	request->data = data;
+	return request;
 }
 
 void poop_bus_find_x11_session(struct poop_bus *system, uid_t user,
-	const char *own_id, poop_bus_found_x11 found, void *data) {
-	struct request *request = add_request(system);
-	if (request == NULL) {
-		found(data, false);
+	const char *own_id, poop_bus_found found, void *data) {
+	struct request *request = add_look(system, found, data);
+	if (request == NULL)
 		return;
-	}
 	request->read = read_sessions;
-	request->finish = finish_x11_search;
-	request->found_x11 = found;
-	request->data = data;
 	request->user = user;
 	request->own_id = own_id;
 	send_call(request, &logind, "ListSessions", fill_nothing);
+	if (request->open == 0)
+		finish(request);
+}
+
+static int fill_name(sd_bus_message *call, const struct request *request) {
+	return sd_bus_message_append(call, "s", request->unit);
+}
+
+// It fails for a unit without a file.
+static void read_unit_file(struct request *request, sd_bus_message *answer) {
+	(void)answer;
+	request->has_found_it = true;
+}
+
+void poop_bus_find_unit(
+	struct poop_bus *bus, const char *unit, poop_bus_found found, void *data) {
+	struct request *request = add_look(bus, found, data);
+	if (request == NULL)
+		return;
+	request->read = read_unit_file;
+	request->unit = unit;
+	send_call(request, &systemd, "GetUnitFileState", fill_name);
+	if (request->open == 0)
+		finish(request);
+}
+
+static void read_names(struct request *request, sd_bus_message *answer) {
+	const char *name = NULL;
+	if (sd_bus_message_enter_container(answer, 'a', "s") <= 0)
+		return;
+	while (sd_bus_message_read(answer, "s", &name) > 0)
+		if (strcmp(name, request->unit) == 0)
+			request->has_found_it = true;
+}
+
+void poop_bus_find_service(
+	struct poop_bus *bus, const char *name, poop_bus_found found, void *data) {
+	struct request *request = add_look(bus, found, data);
+	if (request == NULL)
+		return;
+	request->read = read_names;
+	request->unit = name;
+	send_call(request, &bus_itself, "ListNames", fill_nothing);
+	send_call(request, &bus_itself, "ListActivatableNames", fill_nothing);
 	if (request->open == 0)
 		finish(request);
 }

@@ -167,6 +167,13 @@ static int list_units(sd_bus_message *message) {
 	return result;
 }
 
+static int describe_unit_file(sd_bus_message *message) {
+	if (getenv("SERVICES_NO_UNIT") != NULL)
+		return sd_bus_reply_method_errorf(
+			message, "org.freedesktop.DBus.Error.FileNotFound", "no such file");
+	return sd_bus_reply_method_return(message, "s", "static");
+}
+
 struct login {
 	char id[8];
 	char owner[8];
@@ -242,6 +249,8 @@ static int answer(
 		has_subscriber = true;
 	if (strcmp(method, "StartUnit") == 0 || strcmp(method, "StopUnit") == 0)
 		return run_job(message);
+	if (strcmp(method, "GetUnitFileState") == 0)
+		return describe_unit_file(message);
 	if (strcmp(method, "ListSessions") == 0)
 		return list_logins(message);
 	if (strcmp(method, "GetAll") == 0)

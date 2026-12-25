@@ -9,4 +9,7 @@
 // Milliseconds on a clock that never goes back.
 int64_t poop_now_ms(void);
 
+// The time left until then, as poll() takes it.
+int poop_ms_until(int64_t deadline_ms);
+
 #endif

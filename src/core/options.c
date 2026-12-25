@@ -74,6 +74,10 @@ bool poop_session_options_parse(int argc, char *const argv[],
 			out->version = true;
 			continue;
 		}
+		if (i == 1 && strcmp(argv[i], "check") == 0) {
+			out->check = true;
+			continue;
+		}
 		bool is_path = strcmp(argv[i], "--compositor") == 0;
 		if (!is_path && strcmp(argv[i], "--ready-timeout") != 0)
 			return false;

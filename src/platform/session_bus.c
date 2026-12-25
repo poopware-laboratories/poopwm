@@ -7,6 +7,7 @@
 #include "poopwm/platform/bus.h"
 #include "poopwm/platform/clock.h"
 #include "poopwm/platform/probe.h"
+#include "poopwm/platform/program_path.h"
 #include "poopwm/platform/spawn.h"
 
 #include <errno.h>
@@ -27,6 +28,8 @@ enum { ANSWER_TIMEOUT_MS = 2000 };
 
 #define VARIABLE "DBUS_SESSION_BUS_ADDRESS"
 #define DAEMON "dbus-daemon"
+
+enum { PATH_SIZE = 4096 };
 
 static void go_on_without(const char *reason) {
 	(void)fprintf(stderr, "poopwm-session: %s; going on without it\n", reason);
@@ -73,23 +76,34 @@ static int start_daemon(struct poop_session_bus *bus, const char *address) {
 	return 0;
 }
 
-void poop_session_bus_begin(struct poop_session_bus *bus) {
-	*bus = (struct poop_session_bus){.address_fd = -1};
-	bus->deadline_ms = POOP_NEVER;
+enum poop_bus_choice poop_session_bus_choose(char *address, size_t size) {
 	struct sockaddr_un usual;
 	const char *folder = getenv("XDG_RUNTIME_DIR");
 	int length = snprintf(usual.sun_path, sizeof(usual.sun_path), "%s/bus",
 		folder != NULL ? folder : "");
 	bool fits = length > 0 && (size_t)length < sizeof(usual.sun_path);
-	enum poop_bus_choice choice = poop_bus_choose(
+	if (!fits || !poop_bus_format_address(usual.sun_path, address, size))
+		address[0] = '\0';
+	return poop_bus_choose(
 		getenv(VARIABLE), fits && poop_socket_answers(usual.sun_path));
+}
+
+bool poop_session_bus_can_start(void) {
+	char path[PATH_SIZE];
+	return poop_program_find(DAEMON, path, sizeof(path));
+}
+
+void poop_session_bus_begin(struct poop_session_bus *bus) {
+	*bus = (struct poop_session_bus){.address_fd = -1};
+	bus->deadline_ms = POOP_NEVER;
+	char address[sizeof(bus->address)];
+	enum poop_bus_choice choice =
+		poop_session_bus_choose(address, sizeof(address));
 	if (choice == POOP_BUS_USE_ADDRESS) {
 		connect_to_address(bus);
 		return;
 	}
-	char address[sizeof(bus->address)];
-	if (!fits ||
-		!poop_bus_format_address(usual.sun_path, address, sizeof(address))) {
+	if (address[0] == '\0') {
 		go_on_without("there is no place for a message bus");
 		return;
 	}

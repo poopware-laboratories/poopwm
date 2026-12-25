@@ -5,6 +5,7 @@
 #include "poopwm/core/error.h"
 #include "poopwm/core/exit_status.h"
 #include "poopwm/core/options.h"
+#include "poopwm/platform/system_check.h"
 
 #include <fcntl.h>
 #include <stdbool.h>
@@ -40,9 +41,12 @@ int main(int argc, char *argv[]) {
 		printf("poopwm-session %s\n", POOP_VERSION_FULL);
 		return EXIT_SUCCESS;
 	}
+	const char *compositor =
+		options.compositor != NULL ? options.compositor : POOP_COMPOSITOR;
+	if (options.check)
+		return poop_system_check(compositor) ? EXIT_SUCCESS : EXIT_FAILURE;
 	const struct poop_session_config config = {
-		.compositor =
-			options.compositor != NULL ? options.compositor : POOP_COMPOSITOR,
+		.compositor = compositor,
 		.ready_timeout_ms = options.ready_timeout_s * 1000,
 	};
 	enum poop_error error = poop_session_run(&config);
