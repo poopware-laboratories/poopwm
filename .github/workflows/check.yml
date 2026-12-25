@@ -4,6 +4,8 @@ on:
   pull_request:
     # "edited" because the title becomes the message of the merge commit.
     types: [opened, synchronize, reopened, edited]
+  # The merge queue waits for the checks of a pull request merged into main.
+  merge_group:
   push:
     branches: [main]
 
@@ -86,7 +88,8 @@ jobs:
       - name: Download the subprojects
         if: matrix.name != 'commits' && steps.subprojects.outputs.cache-hit != 'true'
         run: meson subprojects download
-      # After a merge, main has nothing left to replay: the pull request did it.
+      # Only a pull request has something to replay. The merge queue and main get
+      # commits that went through one.
       - name: Run tools/dev
         if: matrix.name != 'tdd' || github.event_name == 'pull_request'
         env:

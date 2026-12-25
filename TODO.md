@@ -4,12 +4,11 @@ What is done, what is planned and what you can take. The order is a plan, not a 
 
 ## Take a task
 
-1. **Check that it is free.** If somebody is working on it, it is among the
-   [open drafts](https://github.com/poopware-laboratories/poopwm/pulls?q=is%3Apr+is%3Aopen+draft%3Atrue).
-2. **Open a draft pull request** as soon as you have a first commit. That claims the
-   task.
-3. **Finish it there.** Once everything is done, tick the box here in the same pull
-   request and mark it ready for review.
+1. **Check that it is free:** look through the
+   [open pull requests](https://github.com/poopware-laboratories/poopwm/pulls).
+2. **Do it,** and tick its box here.
+3. **Open a pull request** when it is done. If it will take you long, you can open a draft
+   earlier, so that nobody else starts on it.
 
 The line under a task names the skills it takes, what has to be done first, and the
 design behind it. No design yet? Propose one in an

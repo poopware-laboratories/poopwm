@@ -93,16 +93,13 @@ LLVM style, enforced by `tools/dev lint`, with these points settled for us:
 - Versions and tags follow [SemVer 2.0](docs/decisions/0008-semantic-versioning.md),
   below 1.0 for now. Mark a commit that breaks the public API defined there with `!`.
 - Sign every commit and tag. Never use `--no-gpg-sign` or `--no-verify`.
-- Update a branch by merging `main` into it. Resolve conflicts in the merge commit,
-  and change nothing else there.
-- Open every pull request as a draft, with the first commit. That claims the work, so
-  that nobody does it twice. Do the rest in the same pull request, and tick the box in
-  [TODO.md](TODO.md) if it has one.
-- Once everything in it is done, as defined below, run `gh pr ready` and then
-  `gh pr merge --auto --merge`. Don't ask first, and don't do it earlier: nobody has to
-  approve it, so GitHub merges it as soon as CI passes.
-- That is only for your own pull requests. Leave those of others to the maintainer, and
-  never merge past a failing check.
+- When the work is done, as defined below, open a regular pull request and run
+  `gh pr merge --auto`. Don't ask first, and don't open it earlier: nobody has to approve
+  it, so it merges as soon as CI passes. Tick its box in [TODO.md](TODO.md), if it has one.
+- The merge queue tests it together with the newest `main`, so don't update a branch just
+  because `main` moved. Only if there is a conflict, merge `main` into the branch. Resolve
+  it in the merge commit, and change nothing else there.
+- Do this for your own pull requests only, and never merge past a failing check.
 
 ## Done means
 
