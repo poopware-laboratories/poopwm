@@ -181,6 +181,7 @@ and devices. All of it takes C and wlroots.
 - [x] `xdg-activation-v1`: an app asks for the focus, for example after a click on a link
 - [x] `xdg-foreign-unstable-v1` and `-v2`: a dialog that belongs to another app's window,
   such as the file chooser of a sandboxed app
+- [x] `xdg-dialog-v1`: dialogs that block their window. A click on it goes to the dialog
 
 ### First: what a terminal needs
 
@@ -195,7 +196,6 @@ and devices. All of it takes C and wlroots.
 
 ### Windows
 
-- [ ] `xdg-dialog-v1`: dialogs that block their window
 - [ ] `xdg-toplevel-icon-v1`: icons
 - [ ] `xdg-toplevel-tag-v1`: names for windows that stay the same, for rules
 - [ ] `xdg-system-bell-v1`: the bell, which also has to be visible

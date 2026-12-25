@@ -233,6 +233,9 @@ does any other window after Super+Shift+Space.
   full size on a larger monitor.
 - **Dialogs of other apps** count, too: an app can share its window with another one, such
   as the program that shows the file chooser of a sandboxed app.
+- **Dialogs that block their window** get the focus if the user clicks on that window, so
+  that they see what waits for an answer. The app still learns of the click and ignores it.
+  Shortcuts can go to the blocked window, so an app can't lock the user in.
 - **The size** is up to the app. We only tell it how large it can be. If the user changes
   it, the app hears that and may still draw another size. The border follows what it draws,
   but not before it has seen our last message: a picture that was on its way in the old
