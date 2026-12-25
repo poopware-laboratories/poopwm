@@ -3,7 +3,8 @@
 // line with the method and everything passed to it.
 //   $SERVICES_SILENT   a method that gets no answer, or "all"
 //   $SERVICES_REFUSE   a method that fails
-//   $SERVICES_TARGET   the state of every unit, or inactive
+//   $SERVICES_TARGET   the state of graphical-session.target, or inactive
+//   $SERVICES_LEFT     set if poopwm-session.target is active
 //   $SERVICES_NO_UNIT  set if it knows no unit
 // The job of a unit is over a moment after its start. It notes that, too,
 // unless "JobRemoved" is silent, and tells those who have subscribed. With
@@ -112,6 +113,36 @@ static int start_unit(sd_bus_message *message) {
 	return has_subscriber ? send_job_removed(bus, unit) : 1;
 }
 
+static const char *unit_state(const char *unit) {
+	const char *state = NULL;
+	if (strcmp(unit, "graphical-session.target") == 0)
+		state = getenv("SERVICES_TARGET");
+	else if (strcmp(unit, "poopwm-session.target") == 0)
+		state = getenv("SERVICES_LEFT") != NULL ? "active" : NULL;
+	return state != NULL ? state : "inactive";
+}
+
+static int list_units(sd_bus_message *message) {
+	sd_bus_message *list = NULL;
+	int result = sd_bus_message_rewind(message, 1);
+	if (result >= 0)
+		result = sd_bus_message_enter_container(message, 'a', "s");
+	if (result >= 0)
+		result = sd_bus_message_new_method_return(message, &list);
+	if (result >= 0)
+		result = sd_bus_message_open_container(list, 'a', "(ssssssouso)");
+	const char *unit = NULL;
+	while (result >= 0 && sd_bus_message_read(message, "s", &unit) > 0)
+		result = sd_bus_message_append(list, "(ssssssouso)", unit, "", "loaded",
+			unit_state(unit), "", "", "/", (uint32_t)0, "", "/");
+	if (result >= 0)
+		result = sd_bus_message_close_container(list);
+	if (result >= 0)
+		result = sd_bus_send(NULL, list, NULL);
+	sd_bus_message_unref(list);
+	return result;
+}
+
 static int answer(
 	sd_bus_message *message, void *data, sd_bus_error *returned_error) {
 	(void)data;
@@ -133,10 +164,7 @@ static int answer(
 		return start_unit(message);
 	if (strcmp(method, "ListUnitsByNames") != 0)
 		return sd_bus_reply_method_return(message, NULL);
-	const char *state = getenv("SERVICES_TARGET");
-	return sd_bus_reply_method_return(message, "a(ssssssouso)", 1,
-		"graphical-session.target", "", "loaded",
-		state != NULL ? state : "inactive", "", "", "/", (uint32_t)0, "", "/");
+	return list_units(message);
 }
 
 int main(int argc, char *argv[]) {

@@ -97,6 +97,20 @@ POOP_TEST(services, edge, another_session_keeps_its_own) {
 	poop_desktop_stop(&desktop);
 }
 
+// Its target stays active, but no compositor answers any more.
+POOP_TEST(services, edge, take_over_from_a_killed_session) {
+	setenv("SERVICES_LEFT", "1", 1);
+	struct poop_desktop desktop =
+		start_desktop_with("SERVICES_TARGET", "active");
+	unsetenv("SERVICES_LEFT");
+	struct poop_process session = poop_start_alone("run");
+	assert_true(poop_services_wait_for(STARTED, 1));
+	assert_int_equal(poop_services_count(ANNOUNCED), 1);
+	poop_log_out(&session, "");
+	assert_int_equal(poop_services_count(STOPPED), 1);
+	poop_desktop_stop(&desktop);
+}
+
 POOP_TEST(services, failure, missing_units_name_the_way_out) {
 	struct poop_desktop desktop = start_desktop_with("SERVICES_NO_UNIT", "1");
 	struct poop_process session = poop_start_alone("run");
@@ -143,6 +157,7 @@ int main(void) {
 		POOP_CASE(services, edge, start_again_after_a_crash),
 		POOP_CASE(services, edge, stop_if_the_compositor_leaves),
 		POOP_CASE(services, edge, another_session_keeps_its_own),
+		POOP_CASE(services, edge, take_over_from_a_killed_session),
 		POOP_CASE(services, failure, missing_units_name_the_way_out),
 		POOP_CASE(services, failure, a_silent_systemd_is_still_told_to_stop),
 		POOP_CASE(services, failure, logout_does_not_wait_forever),
