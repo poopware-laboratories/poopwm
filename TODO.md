@@ -64,7 +64,12 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
 - [x] **App windows:** show, tile, focus and close them, also with shortcuts that a 60 %
   keyboard has\
   [design](docs/architecture.md#windows)
-- [ ] **Floating and fullscreen windows**\
+- [x] **Floating windows:** dialogs and windows with a fixed size float over the others, and
+  a shortcut lets any window do so\
+  [design](docs/architecture.md#floating-windows)
+- [ ] **Move and resize floating windows with the mouse,** also if the app asks for it\
+  C, wlroots
+- [ ] **Fullscreen windows**\
   C, wlroots · needs app windows
 - [ ] **Workspaces**\
   C · needs the layout tree

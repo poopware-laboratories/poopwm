@@ -24,3 +24,10 @@ struct poop_frame poop_frame_divide(struct poop_rect place, int border) {
 		inside.x + inside.width, inside.y, border, inside.height};
 	return frame;
 }
+
+int poop_frame_length(int inside, int border) {
+	static const int end = 1000000;
+	if (inside < 1)
+		inside = 1;
+	return (inside < end ? inside : end) + 2 * border;
+}

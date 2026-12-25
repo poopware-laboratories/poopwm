@@ -7,17 +7,29 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+// A window that is not in the layout.
+struct floating {
+	struct floating *next; // the one above it
+	poop_window window;
+	poop_window owner; // stays below it, or 0
+	struct poop_rect wish; // may not fit on the monitor
+	uint64_t focus_time;
+};
+
 // The windows of one monitor.
 struct space {
 	struct space *next;
 	poop_monitor monitor; // 0 while its windows wait for one
 	struct poop_rect place;
 	struct poop_layout *layout;
+	uint64_t focus_time; // of the layout
+	struct floating *lowest; // or NULL
 };
 
 struct poop_desk {
 	struct space *first; // never NULL
 	struct space *current; // has the focus, never NULL
+	uint64_t time; // counts how often the focus has moved
 };
 
 static struct space *add_space(struct poop_desk *desk) {
@@ -39,6 +51,11 @@ static void remove_space(struct poop_desk *desk, struct space *space) {
 	while (*link != NULL && *link != space)
 		link = &(*link)->next;
 	*link = space->next;
+	struct floating *next = NULL;
+	for (struct floating *each = space->lowest; each != NULL; each = next) {
+		next = each->next;
+		free(each);
+	}
 	poop_layout_destroy(space->layout);
 	free(space);
 }
@@ -52,13 +69,143 @@ static struct space *find_space(
 	return space;
 }
 
+static struct floating *find_floating(
+	const struct space *space, poop_window window) {
+	struct floating *each = space->lowest;
+	while (each != NULL && each->window != window)
+		each = each->next;
+	return each;
+}
+
 static struct space *space_of(
 	const struct poop_desk *desk, poop_window window) {
 	struct poop_rect place = {0, 0, 0, 0};
 	struct space *space = desk->first;
-	while (space != NULL && !poop_layout_find(space->layout, window, &place))
+	while (space != NULL && find_floating(space, window) == NULL &&
+		!poop_layout_find(space->layout, window, &place))
 		space = space->next;
 	return space;
+}
+
+// Takes it out of the list, but does not free it.
+static void detach(struct space *space, const struct floating *floating) {
+	struct floating **link = &space->lowest;
+	while (*link != floating)
+		link = &(*link)->next;
+	*link = floating->next;
+}
+
+// Puts it above the others.
+static void attach(struct space *space, struct floating *floating) {
+	struct floating **link = &space->lowest;
+	while (*link != NULL)
+		link = &(*link)->next;
+	*link = floating;
+	floating->next = NULL;
+}
+
+// Puts it above the others, and what belongs to it above that. Call this for
+// each one that arrives, so that nobody is ever below the owner.
+static void bring_to_front(struct space *space, struct floating *floating) {
+	struct space raised = {.lowest = NULL};
+	detach(space, floating);
+	attach(&raised, floating);
+	struct floating *next = NULL;
+	for (struct floating *each = space->lowest; each != NULL; each = next) {
+		next = each->next;
+		if (find_floating(&raised, each->owner) == NULL)
+			continue;
+		detach(space, each);
+		attach(&raised, each);
+	}
+	struct floating **link = &space->lowest;
+	while (*link != NULL)
+		link = &(*link)->next;
+	*link = raised.lowest;
+}
+
+// The floating window that had the focus last, or NULL.
+static struct floating *last_floating(const struct space *space) {
+	struct floating *last = NULL;
+	for (struct floating *each = space->lowest; each != NULL; each = each->next)
+		if (last == NULL || each->focus_time > last->focus_time)
+			last = each;
+	return last;
+}
+
+// The floating window with the focus. NULL if the layout has it.
+static struct floating *focused_floating(const struct space *space) {
+	struct floating *last = last_floating(space);
+	if (last != NULL && poop_layout_count(space->layout) > 0 &&
+		space->focus_time > last->focus_time)
+		return NULL;
+	return last;
+}
+
+static poop_window focused_in(const struct space *space) {
+	const struct floating *floating = focused_floating(space);
+	return floating != NULL ? floating->window
+							: poop_layout_focused(space->layout);
+}
+
+static void focus_layout(struct poop_desk *desk, struct space *space) {
+	desk->current = space;
+	space->focus_time = ++desk->time;
+}
+
+static void focus_floating(
+	struct poop_desk *desk, struct space *space, struct floating *floating) {
+	desk->current = space;
+	floating->focus_time = ++desk->time;
+	bring_to_front(space, floating);
+}
+
+// Moves one of two lengths so that it is within the other, and shortens it if
+// it can't be.
+static void fit_length(int *start, int *length, int outer_start, int outer) {
+	if (*length > outer)
+		*length = outer;
+	if (*start > outer_start + outer - *length)
+		*start = outer_start + outer - *length;
+	if (*start < outer_start)
+		*start = outer_start;
+}
+
+static struct poop_rect fit(
+	struct poop_rect wish, const struct poop_rect *place) {
+	fit_length(&wish.x, &wish.width, place->x, place->width);
+	fit_length(&wish.y, &wish.height, place->y, place->height);
+	return wish;
+}
+
+static struct poop_rect center(
+	const struct poop_rect *around, int width, int height) {
+	return (struct poop_rect){
+		.x = around->x + (around->width - width) / 2,
+		.y = around->y + (around->height - height) / 2,
+		.width = width,
+		.height = height,
+	};
+}
+
+// Where the middle of something goes when what is around it changes. It was at
+// start, with this length.
+static int follow(
+	int start, int length, int from_start, int from, int to_start, int to) {
+	// Twice the distance, so that there are no halves.
+	int64_t middle = ((int64_t)start - from_start) * 2 + length;
+	middle = from > 0 ? middle * to / from : to;
+	return to_start + (int)((middle - length) / 2);
+}
+
+// Puts what floats at the same spot of another place.
+static void move_along(struct floating *floating, const struct poop_rect *from,
+	const struct poop_rect *to) {
+	struct poop_rect *wish = &floating->wish;
+	wish->x =
+		follow(wish->x, wish->width, from->x, from->width, to->x, to->width);
+	wish->y =
+		follow(wish->y, wish->height, from->y, from->height, to->y, to->height);
 }
 
 struct poop_desk *poop_desk_create(void) {
@@ -81,18 +228,36 @@ void poop_desk_destroy(struct poop_desk *desk) {
 	free(desk);
 }
 
+// Gives the focus to a window in this space.
+static void focus_in(
+	struct poop_desk *desk, struct space *space, poop_window window) {
+	struct floating *floating = find_floating(space, window);
+	if (floating != NULL)
+		focus_floating(desk, space, floating);
+	else if (poop_layout_focus(space->layout, window))
+		focus_layout(desk, space);
+}
+
 // Gives all windows of space to heir, and the focus if it is there. Without
 // memory, the windows stay and wait.
 static void hand_over(
 	struct poop_desk *desk, struct space *space, struct space *heir) {
-	poop_window focused = poop_layout_focused(space->layout);
-	bool has_focus = space == desk->current;
-	if (has_focus)
+	struct space *current = desk->current;
+	if (space == current)
 		desk->current = heir;
+	poop_window focused = focused_in(space == current ? space : heir);
 	if (!poop_layout_merge(heir->layout, space->layout))
 		return;
-	if (has_focus)
-		(void)poop_layout_focus(heir->layout, focused);
+	while (space->lowest != NULL) {
+		struct floating *floating = space->lowest;
+		detach(space, floating);
+		move_along(floating, &space->place, &heir->place);
+		attach(heir, floating);
+		bring_to_front(heir, floating);
+	}
+	current = desk->current;
+	focus_in(desk, heir, focused);
+	desk->current = current;
 	remove_space(desk, space);
 }
 
@@ -108,6 +273,8 @@ bool poop_desk_set_monitor(
 	if (space == NULL)
 		return false;
 	space->monitor = monitor;
+	for (struct floating *each = space->lowest; each != NULL; each = each->next)
+		move_along(each, &space->place, &place);
 	space->place = place;
 	(void)poop_layout_arrange(space->layout, place, NULL, 0);
 	// Others wait only if memory was short before.
@@ -152,8 +319,30 @@ void poop_desk_remove_monitor(struct poop_desk *desk, poop_monitor monitor) {
 }
 
 bool poop_desk_open(struct poop_desk *desk, poop_window window) {
-	return space_of(desk, window) == NULL &&
-		poop_layout_open(desk->current->layout, window);
+	if (space_of(desk, window) != NULL ||
+		!poop_layout_open(desk->current->layout, window))
+		return false;
+	focus_layout(desk, desk->current);
+	return true;
+}
+
+bool poop_desk_open_floating(struct poop_desk *desk, poop_window window,
+	poop_window owner, int width, int height) {
+	if (window == 0 || space_of(desk, window) != NULL)
+		return false;
+	struct floating *floating = calloc(1, sizeof(*floating));
+	if (floating == NULL)
+		return false;
+	struct poop_rect around = desk->current->place;
+	struct space *space = desk->current;
+	if (poop_desk_find(desk, owner, &around))
+		space = space_of(desk, owner);
+	floating->window = window;
+	floating->owner = owner;
+	floating->wish = center(&around, width, height);
+	attach(space, floating);
+	focus_floating(desk, space, floating);
+	return true;
 }
 
 struct poop_rect poop_desk_next_place(const struct poop_desk *desk) {
@@ -162,28 +351,131 @@ struct poop_rect poop_desk_next_place(const struct poop_desk *desk) {
 	return poop_layout_next_place(desk->current->layout);
 }
 
+// Windows that belong to this one now belong to nobody.
+static void disown(const struct poop_desk *desk, poop_window owner) {
+	for (const struct space *space = desk->first; space != NULL;
+		space = space->next)
+		for (struct floating *each = space->lowest; each != NULL;
+			each = each->next)
+			if (each->owner == owner)
+				each->owner = 0;
+}
+
 bool poop_desk_close(struct poop_desk *desk, poop_window window) {
-	const struct space *space = space_of(desk, window);
-	return space != NULL && poop_layout_remove(space->layout, window);
+	struct space *space = space_of(desk, window);
+	if (space == NULL)
+		return false;
+	disown(desk, window);
+	struct floating *floating = find_floating(space, window);
+	if (floating == NULL)
+		return poop_layout_remove(space->layout, window);
+	detach(space, floating);
+	free(floating);
+	return true;
 }
 
 bool poop_desk_find(
 	const struct poop_desk *desk, poop_window window, struct poop_rect *place) {
 	const struct space *space = space_of(desk, window);
-	return space != NULL && space->monitor != 0 &&
-		poop_layout_find(space->layout, window, place);
+	if (space == NULL || space->monitor == 0)
+		return false;
+	const struct floating *floating = find_floating(space, window);
+	if (floating == NULL)
+		return poop_layout_find(space->layout, window, place);
+	*place = fit(floating->wish, &space->place);
+	return true;
+}
+
+bool poop_desk_floats(const struct poop_desk *desk, poop_window window) {
+	const struct space *space = space_of(desk, window);
+	return space != NULL && find_floating(space, window) != NULL;
+}
+
+poop_window poop_desk_next_floating(
+	const struct poop_desk *desk, poop_window window) {
+	const struct space *space = desk->first;
+	if (window != 0) {
+		space = space_of(desk, window);
+		const struct floating *floating =
+			space != NULL ? find_floating(space, window) : NULL;
+		if (floating == NULL)
+			return 0;
+		if (floating->next != NULL)
+			return floating->next->window;
+		space = space->next;
+	}
+	while (space != NULL && space->lowest == NULL)
+		space = space->next;
+	return space != NULL ? space->lowest->window : 0;
+}
+
+bool poop_desk_toggle_floating(struct poop_desk *desk) {
+	struct space *space = desk->current;
+	poop_window window = focused_in(space);
+	if (window == 0 || space->monitor == 0)
+		return false;
+	struct floating *floating = focused_floating(space);
+	if (floating != NULL) {
+		if (!poop_layout_open(space->layout, window))
+			return false;
+		detach(space, floating);
+		free(floating);
+		focus_layout(desk, space);
+		return true;
+	}
+	floating = calloc(1, sizeof(*floating));
+	if (floating == NULL)
+		return false;
+	const struct poop_rect *place = &space->place;
+	floating->window = window;
+	floating->wish = center(place, place->width / 2, place->height * 3 / 4);
+	(void)poop_layout_remove(space->layout, window);
+	attach(space, floating);
+	focus_floating(desk, space, floating);
+	return true;
+}
+
+bool poop_desk_resize(
+	struct poop_desk *desk, poop_window window, int width, int height) {
+	const struct space *space = space_of(desk, window);
+	struct floating *floating =
+		space != NULL ? find_floating(space, window) : NULL;
+	if (floating == NULL)
+		return false;
+	struct poop_rect *wish = &floating->wish;
+	if (wish->width == width && wish->height == height)
+		return true;
+	*wish = fit(*wish, &space->place);
+	wish->width = width;
+	wish->height = height;
+	return true;
 }
 
 poop_window poop_desk_focused(const struct poop_desk *desk) {
-	return poop_layout_focused(desk->current->layout);
+	return focused_in(desk->current);
 }
 
 bool poop_desk_focus(struct poop_desk *desk, poop_window window) {
 	struct space *space = space_of(desk, window);
 	if (space == NULL || space->monitor == 0)
 		return false;
-	desk->current = space;
-	return poop_layout_focus(space->layout, window);
+	focus_in(desk, space, window);
+	return true;
+}
+
+bool poop_desk_switch_focus(struct poop_desk *desk) {
+	struct space *space = desk->current;
+	if (focused_floating(space) != NULL) {
+		if (poop_layout_count(space->layout) == 0)
+			return false;
+		focus_layout(desk, space);
+		return true;
+	}
+	struct floating *last = last_floating(space);
+	if (last == NULL)
+		return false;
+	focus_floating(desk, space, last);
+	return true;
 }
 
 bool poop_desk_focus_monitor(struct poop_desk *desk, poop_monitor monitor) {
@@ -246,19 +538,113 @@ static enum poop_direction opposite_of(enum poop_direction direction) {
 	return opposite[direction];
 }
 
+// Whether other is further in that direction, as seen from the middle of place.
+static bool is_beyond(const struct poop_rect *place,
+	const struct poop_rect *other, enum poop_direction direction) {
+	int x = (other->x - place->x) * 2 + other->width - place->width;
+	int y = (other->y - place->y) * 2 + other->height - place->height;
+	switch (direction) {
+	case POOP_DIRECTION_LEFT:
+		return x < 0;
+	case POOP_DIRECTION_RIGHT:
+		return x > 0;
+	case POOP_DIRECTION_UP:
+		return y < 0;
+	case POOP_DIRECTION_DOWN:
+		return y > 0;
+	}
+	return false;
+}
+
+// The closest one to floating in that direction, or NULL.
+static struct floating *find_floating_beside(const struct space *space,
+	const struct floating *floating, enum poop_direction direction) {
+	struct poop_rect from = fit(floating->wish, &space->place);
+	struct floating *best = NULL;
+	int64_t shortest = 0;
+	for (struct floating *each = space->lowest; each != NULL;
+		each = each->next) {
+		struct poop_rect to = fit(each->wish, &space->place);
+		int64_t distance = distance_between(&from, &to);
+		if (!is_beyond(&from, &to, direction) ||
+			(best != NULL && distance >= shortest))
+			continue;
+		best = each;
+		shortest = distance;
+	}
+	return best;
+}
+
+static bool focus_beside(
+	struct poop_desk *desk, enum poop_direction direction) {
+	struct space *space = desk->current;
+	const struct floating *floating = focused_floating(space);
+	if (floating == NULL)
+		return poop_layout_focus_direction(space->layout, direction);
+	struct floating *beside = find_floating_beside(space, floating, direction);
+	if (beside == NULL)
+		return false;
+	focus_floating(desk, space, beside);
+	return true;
+}
+
 bool poop_desk_focus_direction(
 	struct poop_desk *desk, enum poop_direction direction) {
-	if (poop_layout_focus_direction(desk->current->layout, direction))
+	if (focus_beside(desk, direction))
 		return true;
 	struct space *space = find_beside(desk, direction);
 	if (space == NULL)
 		return false;
-	(void)poop_layout_focus_side(space->layout, opposite_of(direction));
 	desk->current = space;
+	if (poop_layout_focus_side(space->layout, opposite_of(direction)))
+		focus_layout(desk, space);
 	return true;
 }
 
-bool poop_desk_move(struct poop_desk *desk, enum poop_direction direction) {
+static void shift(
+	struct poop_rect *place, enum poop_direction direction, int pixels) {
+	switch (direction) {
+	case POOP_DIRECTION_LEFT:
+		place->x -= pixels;
+		break;
+	case POOP_DIRECTION_RIGHT:
+		place->x += pixels;
+		break;
+	case POOP_DIRECTION_UP:
+		place->y -= pixels;
+		break;
+	case POOP_DIRECTION_DOWN:
+		place->y += pixels;
+		break;
+	}
+}
+
+static bool move_floating(struct poop_desk *desk, struct floating *floating,
+	enum poop_direction direction, int pixels) {
+	struct space *from = desk->current;
+	const struct poop_rect before = fit(floating->wish, &from->place);
+	struct poop_rect after = before;
+	shift(&after, direction, pixels);
+	after = fit(after, &from->place);
+	bool has_moved = after.x != before.x || after.y != before.y;
+	// It enters the next monitor at the closest side.
+	struct space *to = has_moved ? from : find_beside(desk, direction);
+	if (to == NULL)
+		return false;
+	// Its size stays, even if only a part fits here.
+	floating->wish.x = after.x;
+	floating->wish.y = after.y;
+	detach(from, floating);
+	attach(to, floating);
+	focus_floating(desk, to, floating);
+	return true;
+}
+
+bool poop_desk_move(
+	struct poop_desk *desk, enum poop_direction direction, int pixels) {
+	struct floating *floating = focused_floating(desk->current);
+	if (floating != NULL)
+		return move_floating(desk, floating, direction, pixels);
 	struct poop_layout *from = desk->current->layout;
 	if (poop_layout_move(from, direction))
 		return true;
@@ -268,15 +654,48 @@ bool poop_desk_move(struct poop_desk *desk, enum poop_direction direction) {
 		!poop_layout_enter(space->layout, window, opposite_of(direction)))
 		return false;
 	(void)poop_layout_remove(from, window);
-	desk->current = space;
+	focus_layout(desk, space);
 	return true;
+}
+
+// The length after a change by so many pixels.
+static int push_length(int length, int pixels, int outer) {
+	int least = outer / 20 > 0 ? outer / 20 : 1;
+	int result = length + pixels;
+	if (result < least)
+		result = least;
+	return result < outer ? result : outer;
+}
+
+static bool push_floating(const struct space *space, struct floating *floating,
+	enum poop_direction direction, int pixels) {
+	if (space->monitor == 0)
+		return false;
+	const struct poop_rect *place = &space->place;
+	const struct poop_rect before = fit(floating->wish, place);
+	struct poop_rect *wish = &floating->wish;
+	if (direction == POOP_DIRECTION_LEFT || direction == POOP_DIRECTION_UP)
+		pixels = -pixels;
+	if (direction == POOP_DIRECTION_LEFT || direction == POOP_DIRECTION_RIGHT) {
+		wish->x = before.x;
+		wish->width = push_length(before.width, pixels, place->width);
+		return wish->width != before.width;
+	}
+	wish->y = before.y;
+	wish->height = push_length(before.height, pixels, place->height);
+	return wish->height != before.height;
 }
 
 bool poop_desk_push(
 	struct poop_desk *desk, enum poop_direction direction, int pixels) {
-	return poop_layout_push(desk->current->layout, direction, pixels);
+	const struct space *space = desk->current;
+	struct floating *floating = focused_floating(space);
+	if (floating != NULL)
+		return push_floating(space, floating, direction, pixels);
+	return poop_layout_push(space->layout, direction, pixels);
 }
 
 bool poop_desk_split(struct poop_desk *desk, enum poop_split split) {
-	return poop_layout_split(desk->current->layout, split);
+	return focused_floating(desk->current) == NULL &&
+		poop_layout_split(desk->current->layout, split);
 }

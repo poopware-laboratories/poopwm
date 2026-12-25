@@ -51,6 +51,16 @@ POOP_TEST(shortcut_find, normal, chooses_where_the_next_window_goes) {
 		poop_shortcut_find('v', POOP_MODIFIER_LOGO), POOP_SHORTCUT_SPLIT_BELOW);
 }
 
+// Those of i3 and Sway.
+POOP_TEST(shortcut_find, normal, space_is_about_floating_windows) {
+	assert_int_equal(poop_shortcut_find(' ', POOP_MODIFIER_LOGO),
+		POOP_SHORTCUT_SWITCH_FOCUS);
+	assert_int_equal(
+		poop_shortcut_find(' ', POOP_MODIFIER_LOGO | POOP_MODIFIER_SHIFT),
+		POOP_SHORTCUT_TOGGLE_FLOATING);
+	assert_int_equal(poop_shortcut_find(' ', 0), POOP_SHORTCUT_NONE);
+}
+
 // For those who have them.
 POOP_TEST(shortcut_find, edge, arrows_do_the_same) {
 	expect_directions(arrows, 0, POOP_SHORTCUT_FOCUS_LEFT);
@@ -102,6 +112,11 @@ POOP_TEST(shortcut_find, edge, a_small_keyboard_can_arrange_windows) {
 		assert_true(is_within_reach((enum poop_shortcut)i));
 }
 
+POOP_TEST(shortcut_find, edge, a_small_keyboard_can_let_windows_float) {
+	assert_true(is_within_reach(POOP_SHORTCUT_TOGGLE_FLOATING));
+	assert_true(is_within_reach(POOP_SHORTCUT_SWITCH_FOCUS));
+}
+
 // Without Super, they belong to Vim and the like.
 POOP_TEST(shortcut_find, failure, leaves_letters_and_arrows_to_apps) {
 	expect_directions(letters, 0, POOP_SHORTCUT_FOCUS_LEFT);
@@ -137,10 +152,12 @@ int main(void) {
 		POOP_CASE(shortcut_find, normal, knows_the_default_ones),
 		POOP_CASE(shortcut_find, normal, letters_are_directions),
 		POOP_CASE(shortcut_find, normal, chooses_where_the_next_window_goes),
+		POOP_CASE(shortcut_find, normal, space_is_about_floating_windows),
 		POOP_CASE(shortcut_find, edge, arrows_do_the_same),
 		POOP_CASE(shortcut_find, edge, one_modifier_more_is_another_one),
 		POOP_CASE(shortcut_find, edge, a_small_keyboard_is_enough),
 		POOP_CASE(shortcut_find, edge, a_small_keyboard_can_arrange_windows),
+		POOP_CASE(shortcut_find, edge, a_small_keyboard_can_let_windows_float),
 		POOP_CASE(shortcut_find, failure, leaves_letters_and_arrows_to_apps),
 		POOP_CASE(shortcut_find, failure, leaves_other_keys_to_apps),
 	};

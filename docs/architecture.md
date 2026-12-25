@@ -204,12 +204,12 @@ Three parts work together:
 | Part | Knows |
 |---|---|
 | `src/platform/windows.c` | The apps' windows. It asks the desk what to do and draws the answer |
-| `src/core/desk.c` | Which window is on which monitor, and which one has the focus |
+| `src/core/desk.c` | Which window is on which monitor, which ones float, and which one has the focus |
 | `src/core/layout.c` | How the windows of one monitor share it |
 
 - **What apps can draw with** is in `src/platform/surfaces.c`: pictures in shared memory or
   on the GPU, in any size, areas of one color, and transparency.
-- **Each window** has a tile. A border of 2 pixels goes around it on the inside, and the app
+- **Each window** has a tile, or [floats](#floating-windows). A border of 2 pixels goes around it on the inside, and the app
   fills the rest. What it draws beyond that, such as a shadow, is cut off. If it draws
   less, a dark background shows.
 - **Title bars:** we tell apps that we draw them, and then draw none. Some draw one anyway,
@@ -218,14 +218,34 @@ Three parts work together:
   to, but stays in its tile until there are fullscreen windows.
 - **Scale:** each window and menu learns the scale of its monitor before it draws the first
   time, so that it is sharp from the start. Later, `wlr_scene` tells it when that changes.
-- **Menus** are above all tiles, and may cover a neighbor. They move or flip to stay on the
+- **Menus** are above all windows, and may cover a neighbor. They move or flip to stay on the
   monitor. A click elsewhere closes them, and so does a new focus.
 - **When a monitor goes,** its windows move to the closest one. Without any, they wait.
 - **Without memory for a window,** that app is disconnected. The others go on.
 
+### Floating windows
+
+Dialogs, and windows that can't be resized in some direction, float above the tiles. So
+does any other window after Super+Shift+Space.
+
+- **The place** is the middle of the window they belong to, or of the monitor. They never
+  leave the monitor. The desk remembers what they would like, so one that was cut gets its
+  full size on a larger monitor.
+- **The size** is up to the app. We only tell it how large it can be. If the user changes
+  it, the app hears that and may still draw another size. The border follows what it draws,
+  but not before it has seen our last message: a picture that was on its way in the old
+  size would undo what the user did.
+- **The order:** the one with the focus is on top, but below its own dialogs. Otherwise it
+  would hide what it asks.
+- **The focus** goes back to where it was when a floating window closes. In a direction, it
+  goes to the closest one whose middle is on that side, and then to the next monitor.
+- **Moving and resizing** work by 50 pixels. Resizing moves the right or the lower border.
+- **Without a dark background:** what is below shows where the app draws nothing, such as in
+  round corners.
+
 ### Layout
 
-The windows of a monitor form a tree in `src/core/layout.c`, as in i3. Leaves hold
+The windows of a monitor that don't float form a tree in `src/core/layout.c`, as in i3. Leaves hold
 windows, and containers split their space horizontally or vertically.
 
 - **A new window** takes half of the focused one: beside it if that is wide, below it if it

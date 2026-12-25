@@ -39,10 +39,13 @@ work on a 60 % keyboard.
 | Super+Shift with these | Move the window there |
 | Super+Ctrl with these | Resize it, by moving a border that way |
 | Super+B, Super+V | Open the next window beside this one, or below it. Otherwise, it takes half of the longer side |
+| Super+Shift+Space | Let the window float above the others, or put it back |
+| Super+Space | Focus the floating windows, or go back to the others |
 | Super+Q | Close the window |
 | Super+Shift+Q | Log out |
 
 A click also focuses a window, and the app gets it, too. Moving the mouse alone doesn't.
+Dialogs, and windows that can't be resized, float from the start.
 
 The environment decides about the rest, for example in `~/.profile`:
 

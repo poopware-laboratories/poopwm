@@ -78,6 +78,8 @@ struct poop_app_window {
 	int width; // what the compositor wants
 	int height;
 	int configures; // how often it has said so
+	int bounds_width; // the most that makes sense, or 0
+	int bounds_height;
 	bool is_active;
 	bool is_tiled;
 	bool is_asked_to_close;
@@ -118,6 +120,16 @@ void poop_app_prepare(struct poop_app *app, struct poop_app_window *window);
 // Creates a window, and draws it in the size that the compositor wants.
 void poop_app_open(
 	struct poop_app *app, struct poop_app_window *window, uint32_t color);
+
+// Creates a window that belongs to another one of the app, or to none if owner
+// is NULL. If the compositor leaves the size to the app, it draws it in this
+// one.
+void poop_app_open_dialog(struct poop_app *app, struct poop_app_window *owner,
+	struct poop_app_window *dialog, uint32_t color, int width, int height);
+
+// Creates a window that can't be resized. A length of 0 is free.
+void poop_app_open_fixed(struct poop_app *app, struct poop_app_window *window,
+	uint32_t color, int width, int height);
 
 // Creates a menu of this size below the point at x and y of its parent. grab
 // means that it closes with a click elsewhere. If the compositor does not say

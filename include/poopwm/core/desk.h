@@ -12,6 +12,9 @@ typedef uint64_t poop_monitor;
 // Where windows are on all monitors together, and which one has the focus. Each
 // monitor has a layout of its own. Without any monitor, windows wait for the
 // next one.
+//
+// Some windows float above the layout of their monitor, such as dialogs. They
+// have a size of their own, but never leave the monitor.
 struct poop_desk;
 
 // Creates a desk without monitors. NULL on failure.
@@ -32,16 +35,40 @@ void poop_desk_remove_monitor(struct poop_desk *desk, poop_monitor monitor);
 // Adds a window on the monitor with the focus, like poop_layout_open().
 bool poop_desk_open(struct poop_desk *desk, poop_window window);
 
+// Adds a window that floats in this size over the middle of its owner, or of
+// the monitor with the focus if the owner is not visible. When its owner gets
+// the focus, it stays above that. False as for poop_desk_open().
+bool poop_desk_open_floating(struct poop_desk *desk, poop_window window,
+	poop_window owner, int width, int height);
+
 // Where poop_desk_open() would put a window now. Without a monitor, that is
 // empty.
 struct poop_rect poop_desk_next_place(const struct poop_desk *desk);
 
-// Forgets a window. False if it is not there.
+// Forgets a window. If one that floats had the focus, that goes back to where
+// it was before on this monitor. False if the window is not there.
 bool poop_desk_close(struct poop_desk *desk, poop_window window);
 
 // Where a window is. False if it is not there, or waits for a monitor.
 bool poop_desk_find(
 	const struct poop_desk *desk, poop_window window, struct poop_rect *place);
+
+// Whether it is a floating window.
+bool poop_desk_floats(const struct poop_desk *desk, poop_window window);
+
+// The floating window above this one, or the lowest one if window is 0. 0 if
+// there is none. They come monitor by monitor.
+poop_window poop_desk_next_floating(
+	const struct poop_desk *desk, poop_window window);
+
+// Lets the focused window float, or puts it back into the layout. False if
+// there is none, without a monitor or without memory, and nothing has changed.
+bool poop_desk_toggle_floating(struct poop_desk *desk);
+
+// Gives a floating window another size. Its upper left corner stays, unless the
+// window would leave the monitor. False if it does not float.
+bool poop_desk_resize(
+	struct poop_desk *desk, poop_window window, int width, int height);
 
 // The window with the focus. 0 if the monitor with the focus is empty.
 poop_window poop_desk_focused(const struct poop_desk *desk);
@@ -54,21 +81,30 @@ bool poop_desk_focus(struct poop_desk *desk, poop_window window);
 // False if there is no such monitor.
 bool poop_desk_focus_monitor(struct poop_desk *desk, poop_monitor monitor);
 
+// Moves the focus from the floating windows of a monitor to the others, or
+// back, to the one that had it last. False if there is none.
+bool poop_desk_switch_focus(struct poop_desk *desk);
+
 // Moves the focus in that direction, also to the next monitor, even if that is
-// empty. False if there is nothing.
+// empty. From a floating window, it goes to the closest one of those first.
+// False if there is nothing.
 bool poop_desk_focus_direction(
 	struct poop_desk *desk, enum poop_direction direction);
 
-// Moves the focused window in that direction, like poop_layout_move(). If it
-// has all of that side already, it goes to the next monitor. False if there is
-// none, or without memory, and nothing has changed.
-bool poop_desk_move(struct poop_desk *desk, enum poop_direction direction);
+// Moves the focused window in that direction, like poop_layout_move(), or by so
+// many pixels if it floats. If it is at that side already, it goes to the next
+// monitor. False if there is none, or without memory, and nothing has changed.
+bool poop_desk_move(
+	struct poop_desk *desk, enum poop_direction direction, int pixels);
 
-// Pushes a border of the focused window, like poop_layout_push().
+// Pushes a border of the focused window, like poop_layout_push(). If it floats,
+// that is the right or the lower one. It gets no smaller than a twentieth of
+// the monitor, and no larger than that.
 bool poop_desk_push(
 	struct poop_desk *desk, enum poop_direction direction, int pixels);
 
-// Chooses where the next window goes, like poop_layout_split().
+// Chooses where the next window goes, like poop_layout_split(). False if the
+// focused window floats.
 bool poop_desk_split(struct poop_desk *desk, enum poop_split split);
 
 #endif

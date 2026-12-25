@@ -13,4 +13,8 @@ struct poop_frame {
 // nothing left for the window.
 struct poop_frame poop_frame_divide(struct poop_rect place, int border);
 
+// How long a window with its border is, if it is that long without one. Apps
+// can ask for any length, so there is an end to it, far beyond all monitors.
+int poop_frame_length(int inside, int border);
+
 #endif
