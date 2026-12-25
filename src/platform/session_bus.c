@@ -173,14 +173,18 @@ void poop_session_bus_process(struct poop_session_bus *bus) {
 }
 
 static void note_announced(void *data, const char *problem) {
-	(void)data;
+	struct poop_session_bus *bus = data;
+	if (bus->told == POOP_TOLD_TELLING)
+		bus->told = POOP_TOLD_ALL;
+	bus->systemd_knows =
+		problem == NULL && poop_bus_has_systemd(bus->connection);
 	if (problem != NULL)
 		(void)fprintf(stderr,
 			"poopwm-session: could not announce the session: %s\n", problem);
 }
 
 static void tell_all(struct poop_session_bus *bus) {
-	bus->told = POOP_TOLD_ALL;
+	bus->told = POOP_TOLD_TELLING;
 	poop_bus_announce(bus->connection, &bus->announcement, note_announced, bus);
 }
 
@@ -226,6 +230,15 @@ void poop_session_bus_announce(struct poop_session_bus *bus,
 	poop_bus_find_systemd(bus->connection, note_systemd, bus);
 }
 
+bool poop_session_bus_has_announced(const struct poop_session_bus *bus) {
+	return bus->connection == NULL ||
+		(bus->told != POOP_TOLD_ASKING && bus->told != POOP_TOLD_TELLING);
+}
+
+struct poop_bus *poop_session_bus_systemd(const struct poop_session_bus *bus) {
+	return bus->systemd_knows ? bus->connection : NULL;
+}
+
 static void note_taken_back(void *data, const char *problem) {
 	struct poop_session_bus *bus = data;
 	bus->told = POOP_TOLD_OVER;
@@ -237,7 +250,9 @@ static void note_taken_back(void *data, const char *problem) {
 }
 
 void poop_session_bus_take_back(struct poop_session_bus *bus, bool others) {
-	if (bus->told != POOP_TOLD_ALL || bus->connection == NULL) {
+	bool was_told =
+		bus->told == POOP_TOLD_TELLING || bus->told == POOP_TOLD_ALL;
+	if (!was_told || bus->connection == NULL) {
 		bus->told = POOP_TOLD_OVER;
 		return;
 	}

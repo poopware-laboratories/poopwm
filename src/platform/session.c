@@ -12,6 +12,7 @@
 #include "poopwm/platform/listen_socket.h"
 #include "poopwm/platform/priority.h"
 #include "poopwm/platform/probe.h"
+#include "poopwm/platform/services.h"
 #include "poopwm/platform/session_bus.h"
 #include "poopwm/platform/spawn.h"
 
@@ -43,7 +44,8 @@ enum phase {
 	PHASE_WAITING, // until the deadline, to start the compositor
 	PHASE_STARTING, // the compositor has not announced itself yet
 	PHASE_RUNNING,
-	PHASE_STOPPING, // the user logs out
+	PHASE_STOPPING_SERVICES, // the session ends
+	PHASE_STOPPING, // the compositor
 	PHASE_TAKING_BACK, // what we told others about the session
 	PHASE_STOPPING_BUS, // our own one, as the last program
 	PHASE_ENDED,
@@ -57,6 +59,8 @@ struct session {
 	int parent_fd; // for the compositor to notice that we are gone
 	struct poop_session_bus bus;
 	struct poop_priority priority; // of the compositor
+	struct poop_services services;
+	bool services_are_due; // since the compositor was ready
 	enum phase phase;
 	int64_t started; // when the compositor was
 	int64_t starting_ms; // until it announced itself or failed
@@ -124,8 +128,15 @@ static bool has_neighbor(const struct session *session) {
 		poop_other_display_answers(runtime_dir, session->listener->name);
 }
 
+// While the compositor still runs, if it does.
 static void end(struct session *session, enum poop_error result) {
 	session->result = result;
+	poop_services_stop(
+		&session->services, poop_session_bus_systemd(&session->bus));
+	enter(session, PHASE_STOPPING_SERVICES, STOP_TIMEOUT_MS);
+}
+
+static void take_back(struct session *session) {
 	poop_priority_end(&session->priority);
 	poop_session_bus_take_back(&session->bus, has_neighbor(session));
 	enter(session, PHASE_TAKING_BACK, STOP_TIMEOUT_MS);
@@ -215,9 +226,20 @@ static void handle_ready(struct session *session) {
 		return;
 	session->starting_ms = poop_now_ms() - session->started;
 	enter(session, PHASE_RUNNING, -1);
+	session->services_are_due = true;
 	announce(session);
 	if (session->message.wants_priority)
 		poop_priority_ask(&session->priority, session->compositor);
+}
+
+// Only when they can find the display.
+static void start_services(struct session *session) {
+	if (session->phase != PHASE_RUNNING || !session->services_are_due ||
+		!poop_session_bus_has_announced(&session->bus))
+		return;
+	session->services_are_due = false;
+	poop_services_start(
+		&session->services, poop_session_bus_systemd(&session->bus));
 }
 
 // The message ends with an empty line. The end of the file without one means
@@ -238,9 +260,9 @@ static void read_ready_message(struct session *session) {
 		close_ready_fd(session);
 }
 
-static void log_out(struct session *session) {
+static void stop_compositor(struct session *session) {
 	if (session->compositor == 0) {
-		end(session, POOP_OK);
+		take_back(session);
 		return;
 	}
 	(void)kill(session->compositor, SIGTERM);
@@ -261,9 +283,13 @@ static void reap_compositor(struct session *session) {
 	session->compositor = 0;
 	close_ready_fd(session);
 
+	if (session->phase == PHASE_STOPPING_SERVICES)
+		return; // it would have been next
+
 	char what[64];
-	if (session->phase == PHASE_STOPPING ||
-		(WIFEXITED(status) && WEXITSTATUS(status) == EXIT_SUCCESS)) {
+	if (session->phase == PHASE_STOPPING) {
+		take_back(session);
+	} else if (WIFEXITED(status) && WEXITSTATUS(status) == EXIT_SUCCESS) {
 		end(session, POOP_OK);
 	} else if (WIFEXITED(status) && is_final(WEXITSTATUS(status))) {
 		(void)fprintf(stderr,
@@ -286,6 +312,12 @@ static void stop_bus(struct session *session) {
 static void handle_deadline(struct session *session) {
 	if (session->phase == PHASE_WAITING) {
 		start_compositor(session);
+		return;
+	}
+	if (session->phase == PHASE_STOPPING_SERVICES) {
+		(void)fputs(
+			"poopwm-session: the services did not stop in time\n", stderr);
+		stop_compositor(session);
 		return;
 	}
 	if (session->phase == PHASE_TAKING_BACK) {
@@ -352,9 +384,13 @@ static enum poop_error run(const struct poop_session_config *config,
 		poop_session_bus_process(&session.bus);
 		poop_priority_process(&session.priority);
 		read_ready_message(&session);
-		if (logout_requested != 0 && session.phase < PHASE_STOPPING)
-			log_out(&session);
+		start_services(&session);
+		if (logout_requested != 0 && session.phase < PHASE_STOPPING_SERVICES)
+			end(&session, POOP_OK);
 		reap_compositor(&session);
+		if (session.phase == PHASE_STOPPING_SERVICES &&
+			!poop_services_are_stopping(&session.services))
+			stop_compositor(&session);
 		if (session.phase == PHASE_TAKING_BACK &&
 			!poop_session_bus_is_taking_back(&session.bus))
 			stop_bus(&session);

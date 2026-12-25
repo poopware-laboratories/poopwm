@@ -63,6 +63,25 @@ void poop_bus_withdraw(struct poop_bus *bus,
 	done(data, poop_error_string(POOP_ERR_NO_DBUS));
 }
 
+bool poop_bus_has_systemd(const struct poop_bus *bus) {
+	(void)bus;
+	return false;
+}
+
+void poop_bus_start_unit(struct poop_bus *bus, const char *unit,
+	poop_bus_unit_answered answered, void *data) {
+	(void)bus;
+	(void)unit;
+	answered(data, POOP_UNIT_REFUSED, poop_error_string(POOP_ERR_NO_DBUS));
+}
+
+void poop_bus_run_unit(
+	struct poop_bus *bus, const char *unit, poop_bus_done done, void *data) {
+	(void)bus;
+	(void)unit;
+	done(data, poop_error_string(POOP_ERR_NO_DBUS));
+}
+
 void poop_bus_request_priority(
 	struct poop_bus *system, pid_t pid, poop_bus_done done, void *data) {
 	(void)system;
