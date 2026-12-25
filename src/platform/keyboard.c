@@ -3,6 +3,7 @@
 #include "poopwm/core/error.h"
 #include "poopwm/core/shortcut.h"
 #include "poopwm/platform/input.h"
+#include "poopwm/platform/press.h"
 #include "poopwm/platform/seat.h"
 
 #include <wayland-server-core.h>
@@ -31,6 +32,7 @@ enum {
 
 struct poop_keyboards {
 	struct wlr_seat *seat;
+	struct poop_press *press;
 	struct poop_input_handler handler;
 	struct xkb_keymap *keymap;
 	struct wlr_keyboard_group *group; // what the seat takes for the keyboard
@@ -118,7 +120,9 @@ static void handle_key(struct wl_listener *listener, void *data) {
 		wl_container_of(listener, keyboards, key);
 	const struct wlr_keyboard_key_event *event = data;
 	struct wlr_keyboard *keyboard = &keyboards->group->keyboard;
-	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+	bool is_press = event->state == WL_KEYBOARD_KEY_STATE_PRESSED;
+	if (is_press) {
+		poop_press_begin(keyboards->press);
 		enum poop_shortcut shortcut = find_shortcut(keyboard, event->keycode);
 		if (shortcut != POOP_SHORTCUT_NONE && hide(keyboards, event->keycode)) {
 			keyboards->handler.shortcut(keyboards->handler.data, shortcut);
@@ -135,6 +139,9 @@ static void handle_key(struct wl_listener *listener, void *data) {
 	}
 	wlr_seat_keyboard_notify_key(
 		keyboards->seat, event->time_msec, event->keycode, event->state);
+	if (is_press)
+		poop_press_give(
+			keyboards->press, keyboards->seat->keyboard_state.focused_client);
 }
 
 static void handle_modifiers(struct wl_listener *listener, void *data) {
@@ -231,12 +238,14 @@ static enum poop_error init(struct poop_keyboards *keyboards) {
 }
 
 enum poop_error poop_keyboards_create(struct poop_keyboards **out,
-	struct wlr_seat *seat, const struct poop_input_handler *handler) {
+	struct wlr_seat *seat, struct poop_press *press,
+	const struct poop_input_handler *handler) {
 	*out = NULL;
 	struct poop_keyboards *keyboards = calloc(1, sizeof(*keyboards));
 	if (keyboards == NULL)
 		return POOP_ERR_MEMORY;
 	keyboards->seat = seat;
+	keyboards->press = press;
 	keyboards->handler = *handler;
 	wl_list_init(&keyboards->members);
 	enum poop_error error = init(keyboards);

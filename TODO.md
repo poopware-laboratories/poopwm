@@ -173,11 +173,11 @@ and devices. All of it takes C and wlroots.
 - [x] `alpha-modifier-v1`: transparency
 - [x] `xdg-output-unstable-v1`: position and size of monitors
 - [x] `wl_fixes`: small additions to Wayland itself
+- [x] `xdg-activation-v1`: an app asks for the focus, for example after a click on a link
 
 ### First: what a terminal needs
 
 - [ ] `linux-dmabuf-v1`: pictures on the GPU. Works, but has no tests: they have no GPU
-- [ ] `xdg-activation-v1`: an app asks for the focus, for example after a click on a link
 
 ### First: what wlroots does almost alone
 

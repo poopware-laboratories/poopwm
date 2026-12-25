@@ -5,6 +5,7 @@
 
 struct poop_drags;
 struct poop_input_handler;
+struct poop_press;
 struct wlr_output_layout;
 struct wlr_pointer;
 struct wlr_scene;
@@ -17,10 +18,11 @@ struct poop_pointers;
 // The cursor moves on the monitors in layout. The app below it in scene learns
 // what it does, and may change how it looks. Elsewhere, that comes from the
 // environment: $XCURSOR_THEME, and $XCURSOR_SIZE in pixels at scale 1. handler
-// learns about clicks, and drags where the cursor is. On error, *out is NULL.
+// learns about clicks, press about each button, and drags where the cursor is.
+// On error, *out is NULL.
 enum poop_error poop_pointers_create(struct poop_pointers **out,
 	struct wlr_seat *seat, struct wlr_output_layout *layout,
-	struct wlr_scene *scene, struct poop_drags *drags,
+	struct wlr_scene *scene, struct poop_drags *drags, struct poop_press *press,
 	const struct poop_input_handler *handler);
 
 // Uses this one, too, until it is unplugged.

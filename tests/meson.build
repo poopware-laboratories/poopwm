@@ -113,11 +113,6 @@ endforeach
 
 # What the apps in these tests use to talk to the compositor. wlroots has the code of these
 # protocols already, but only the headers for a compositor.
-protocol_dir = dependency('wayland-protocols').get_variable('pkgdatadir')
-scanner = find_program(
-	dependency('wayland-scanner', native: true).get_variable('wayland_scanner'),
-	native: true,
-)
 app_headers = []
 foreach name, folder : {
 	'alpha-modifier-v1': 'staging/alpha-modifier',
@@ -127,6 +122,7 @@ foreach name, folder : {
 	'primary-selection-unstable-v1': 'unstable/primary-selection',
 	'single-pixel-buffer-v1': 'staging/single-pixel-buffer',
 	'viewporter': 'stable/viewporter',
+	'xdg-activation-v1': 'staging/xdg-activation',
 	'xdg-decoration-unstable-v1': 'unstable/xdg-decoration',
 	'xdg-output-unstable-v1': 'unstable/xdg-output',
 	'xdg-shell': 'stable/xdg-shell',
@@ -221,6 +217,26 @@ foreach name : ['app_input', 'exchange', 'scaling', 'surfaces', 'windows']
 		protocol: 'tap',
 	)
 endforeach
+
+test(
+	'activation',
+	executable(
+		'activation_test',
+		'headless/activation_test.c',
+		'support/app.c',
+		'support/devices.c',
+		'support/exchange.c',
+		'support/extras.c',
+		'support/scaling.c',
+		'support/stage.c',
+		c_args: test_c_args,
+		include_directories: test_support_inc,
+		dependencies: [platform_dep, mimalloc_dep, cmocka_dep, app_dep],
+		link_args: ['-Wl,--wrap=calloc', '-Wl,--wrap=read'],
+	),
+	env: test_env,
+	protocol: 'tap',
+)
 
 test(
 	'listen_socket',

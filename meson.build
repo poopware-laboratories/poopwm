@@ -108,6 +108,13 @@ sd_bus_dep = sd_bus_dep.as_system()
 
 cmocka_dep = dependency('cmocka', version: '>=2.0').as_system()
 
+# For the headers of Wayland protocols.
+protocol_dir = dependency('wayland-protocols').get_variable('pkgdatadir')
+scanner = find_program(
+	dependency('wayland-scanner', native: true).get_variable('wayland_scanner'),
+	native: true,
+)
+
 poopwm_inc = include_directories('include')
 
 subdir('src')

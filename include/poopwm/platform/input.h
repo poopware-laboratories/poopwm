@@ -4,6 +4,7 @@
 #include "poopwm/core/error.h"
 #include "poopwm/core/shortcut.h"
 
+struct poop_press;
 struct wl_display;
 struct wlr_backend;
 struct wlr_output_layout;
@@ -34,6 +35,9 @@ enum poop_error poop_input_create(struct poop_input **out,
 
 // What apps get their input from.
 struct wlr_seat *poop_input_seat(const struct poop_input *input);
+
+// The last key or mouse button that the user pressed.
+const struct poop_press *poop_input_press(const struct poop_input *input);
 
 // Gives the keys to an app, or to nobody if surface is NULL. Menus that are
 // open elsewhere close. While something is dragged, the app has to wait. Call

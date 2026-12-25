@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <viewporter-client-protocol.h>
+#include <xdg-activation-v1-client-protocol.h>
 #include <xdg-output-unstable-v1-client-protocol.h>
 
 static void handle_clock(
@@ -46,6 +47,9 @@ void poop_extras_bind(struct poop_extras *extras, struct wl_registry *registry,
 	if (strcmp(interface, "wl_fixes") == 0)
 		extras->fixes =
 			wl_registry_bind(registry, name, &wl_fixes_interface, 1);
+	if (strcmp(interface, "xdg_activation_v1") == 0)
+		extras->activation =
+			wl_registry_bind(registry, name, &xdg_activation_v1_interface, 1);
 	if (strcmp(interface, "wl_output") == 0 && extras->monitor_count < 4)
 		extras->monitors[extras->monitor_count++] =
 			wl_registry_bind(registry, name, &wl_output_interface, 4);
@@ -54,6 +58,8 @@ void poop_extras_bind(struct poop_extras *extras, struct wl_registry *registry,
 void poop_extras_finish(struct poop_extras *extras) {
 	for (int i = 0; i < extras->monitor_count; i++)
 		wl_output_release(extras->monitors[i]);
+	if (extras->activation != NULL)
+		xdg_activation_v1_destroy(extras->activation);
 	if (extras->fixes != NULL)
 		wl_fixes_destroy(extras->fixes);
 	if (extras->places != NULL)
@@ -204,4 +210,38 @@ void poop_app_find_monitor(
 void poop_app_forget_monitor(struct poop_place *place) {
 	zxdg_output_v1_destroy(place->watch);
 	*place = (struct poop_place){0};
+}
+
+static void handle_token(
+	void *data, struct xdg_activation_token_v1 *request, const char *token) {
+	(void)request;
+	assert_true(strlen(token) < POOP_TOKEN_SIZE);
+	(void)snprintf(data, POOP_TOKEN_SIZE, "%s", token);
+}
+
+static const struct xdg_activation_token_v1_listener token_listener = {
+	.done = handle_token,
+};
+
+void poop_app_ask_for_token(
+	struct poop_app *app, uint32_t serial, char *token) {
+	token[0] = '\0';
+	struct xdg_activation_token_v1 *request =
+		xdg_activation_v1_get_activation_token(app->extras.activation);
+	assert_non_null(request);
+	(void)xdg_activation_token_v1_add_listener(request, &token_listener, token);
+	if (serial != 0)
+		xdg_activation_token_v1_set_serial(request, serial, app->seat);
+	if (app->windows != NULL)
+		xdg_activation_token_v1_set_surface(request, app->windows->surface);
+	xdg_activation_token_v1_set_app_id(request, "test");
+	xdg_activation_token_v1_commit(request);
+	poop_app_sync(app);
+	assert_true(app->is_broken || token[0] != '\0');
+	xdg_activation_token_v1_destroy(request);
+}
+
+void poop_app_ask_for_focus(struct poop_app_window *window, const char *token) {
+	xdg_activation_v1_activate(
+		window->app->extras.activation, token, window->surface);
 }
