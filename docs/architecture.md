@@ -121,7 +121,7 @@ So apps are still there after a crash of `poopwm`, if their toolkit can connect 
 they end at logout. A program that can't be found costs one line. If systemd finds it but
 can't run it, only the journal says so.
 
-Nothing in `poopwm` sends such a message yet. The keyboard shortcuts will.
+Super+Return sends such a message for `poopterm`. Without a session, it only logs that.
 
 ### Priority
 
@@ -140,6 +140,24 @@ at its own scale. On every frame the scene is committed, and clients are told th
 their frame is done. A monitor that cannot be set up costs one line, and the
 others still work. A monitor that arrives later is added, and one that goes away
 is forgotten.
+
+### Input
+
+One seat gets the input of all devices, `src/platform/input.c`. Touchscreens, tablets and
+lid switches are ignored so far.
+
+- **Keyboards** act as one: Shift on one of them also counts for a key on another. The
+  layout comes from `XKB_DEFAULT_LAYOUT` and its relatives. If it makes no sense, it is the
+  American one, so that a typing error locks nobody out. Without any layout, `poopwm` does
+  not start.
+- **Shortcuts** are a table in `src/core/shortcut.c`. They go by the letter on the key, not
+  by its place. If the active layout has no Latin letter there, the next one that has decides.
+  Apps see neither the press nor the release of the key. Until there is a config file, a test
+  makes sure that a 60 % keyboard has the keys for all of them.
+- **Pointers** move one cursor across all monitors. It is hidden while there is none.
+
+When a device is unplugged, its keys and buttons are released. wlroots forgets modifiers
+there and does not end the frame of the buttons, so we do both.
 
 ### Layout
 

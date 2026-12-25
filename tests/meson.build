@@ -21,6 +21,17 @@ elif get_option('b_pgo') == 'use'
 	test_c_args += '-fno-profile-use'
 endif
 
+# Every test uses both.
+cmocka_dep = declare_dependency(
+	link_with: static_library(
+		'poop-test',
+		'support/poop_test.c',
+		c_args: test_c_args,
+		dependencies: cmocka_dep,
+	),
+	dependencies: cmocka_dep,
+)
+
 # No GPU and no real display: tests must run anywhere, including CI.
 test_env = environment(
 	{
@@ -62,6 +73,7 @@ foreach name : [
 	'service_restart',
 	'session_env',
 	'shared',
+	'shortcut',
 	'sync',
 	'unit_name',
 ]
@@ -108,6 +120,7 @@ server_faults = [
 	'wlr_backend_start',
 	'poop_sync_supported',
 	'wlr_linux_drm_syncobj_manager_v1_create',
+	'xkb_keymap_new_from_names',
 ]
 server_fault_args = []
 foreach name : server_faults
@@ -123,6 +136,20 @@ test(
 		include_directories: test_support_inc,
 		dependencies: [platform_dep, mimalloc_dep, cmocka_dep, test_client_dep],
 		link_args: server_fault_args,
+	),
+	env: test_env,
+	protocol: 'tap',
+)
+
+test(
+	'input',
+	executable(
+		'input_test',
+		'headless/input_test.c',
+		c_args: test_c_args,
+		include_directories: test_support_inc,
+		dependencies: [platform_dep, mimalloc_dep, cmocka_dep],
+		link_args: ['-Wl,--wrap=calloc', '-Wl,--wrap=xkb_keymap_new_from_names'],
 	),
 	env: test_env,
 	protocol: 'tap',
@@ -206,48 +233,60 @@ test(
 	protocol: 'tap',
 )
 
+# Tests of a session mostly wait, for example until a program that ignores SIGTERM gets
+# killed. So the long ones run in parts at the same time, see POOP_RUN.
 fake_compositor = executable('fake-compositor', 'support/fake_compositor.c', c_args: test_c_args)
 session_env = test_env
 session_env.set('POOPWM_BINARY', poopwm_exe.full_path())
 session_env.set('POOPWM_SESSION_BINARY', session_exe.full_path())
 session_env.set('FAKE_COMPOSITOR', fake_compositor.full_path())
-test(
-	'session',
-	executable(
-		'session_test',
-		'headless/session_test.c',
-		'support/process.c',
-		'support/session.c',
-		c_args: test_c_args,
-		include_directories: test_support_inc,
-		dependencies: [cmocka_dep, test_client_dep],
-	),
-	env: session_env,
-	depends: [poopwm_exe, session_exe, fake_compositor],
-	protocol: 'tap',
+session_test = executable(
+	'session_test',
+	'headless/session_test.c',
+	'support/process.c',
+	'support/session.c',
+	c_args: test_c_args,
+	include_directories: test_support_inc,
+	dependencies: [cmocka_dep, test_client_dep],
 )
+foreach part : range(8)
+	part_env = session_env
+	part_env.set('POOP_PART', '@0@/8'.format(part))
+	test(
+		'session @0@'.format(part),
+		session_test,
+		env: part_env,
+		depends: [poopwm_exe, session_exe, fake_compositor],
+		protocol: 'tap',
+	)
+endforeach
 
 fake_service = executable('fake-service', 'support/fake_service.c', c_args: test_c_args)
 supervisor_env = session_env
 supervisor_env.set('FAKE_SERVICE', fake_service.full_path())
-test(
-	'supervisor',
-	executable(
-		'supervisor_test',
-		'headless/supervisor_test.c',
-		'support/autostart.c',
-		'support/process.c',
-		'support/services.c',
-		'support/session.c',
-		c_args: test_c_args,
-		include_directories: test_support_inc,
-		dependencies: [cmocka_dep, test_client_dep],
-	),
-	env: supervisor_env,
-	depends: [session_exe, fake_compositor, fake_service],
-	protocol: 'tap',
-	timeout: 90,
+supervisor_test = executable(
+	'supervisor_test',
+	'headless/supervisor_test.c',
+	'support/autostart.c',
+	'support/process.c',
+	'support/services.c',
+	'support/session.c',
+	c_args: test_c_args,
+	include_directories: test_support_inc,
+	dependencies: [cmocka_dep, test_client_dep],
 )
+foreach part : range(13)
+	part_env = supervisor_env
+	part_env.set('POOP_PART', '@0@/13'.format(part))
+	test(
+		'supervisor @0@'.format(part),
+		supervisor_test,
+		env: part_env,
+		depends: [session_exe, fake_compositor, fake_service],
+		protocol: 'tap',
+		timeout: 90,
+	)
+endforeach
 
 test(
 	'launcher',
@@ -299,25 +338,30 @@ if sd_bus_dep.found()
 	announce_env = session_env
 	announce_env.set('FAKE_SERVICES', fake_services.full_path())
 	announce_env.set('FAKE_SERVICE', fake_service.full_path())
-	test(
-		'session announcement',
-		executable(
-			'session_announce_test',
-			'headless/session_announce_test.c',
-			'support/bus.c',
-			'support/desktop.c',
-			'support/process.c',
-			'support/services.c',
-			'support/session.c',
-			c_args: test_c_args,
-			include_directories: test_support_inc,
-			dependencies: [cmocka_dep, test_client_dep],
-		),
-		env: announce_env,
-		depends: [session_exe, fake_compositor, fake_services],
-		protocol: 'tap',
-		timeout: 60,
+	session_announcement_test = executable(
+		'session_announce_test',
+		'headless/session_announce_test.c',
+		'support/bus.c',
+		'support/desktop.c',
+		'support/process.c',
+		'support/services.c',
+		'support/session.c',
+		c_args: test_c_args,
+		include_directories: test_support_inc,
+		dependencies: [cmocka_dep, test_client_dep],
 	)
+	foreach part : range(7)
+		part_env = announce_env
+		part_env.set('POOP_PART', '@0@/7'.format(part))
+		test(
+			'session announcement @0@'.format(part),
+			session_announcement_test,
+			env: part_env,
+			depends: [session_exe, fake_compositor, fake_services],
+			protocol: 'tap',
+			timeout: 60,
+		)
+	endforeach
 	test(
 		'session priority',
 		executable(
@@ -336,24 +380,29 @@ if sd_bus_dep.found()
 		protocol: 'tap',
 		timeout: 60,
 	)
-	test(
-		'session services',
-		executable(
-			'session_services_test',
-			'headless/session_services_test.c',
-			'support/autostart.c',
-			'support/bus.c',
-			'support/desktop.c',
-			'support/process.c',
-			'support/services.c',
-			'support/session.c',
-			c_args: test_c_args,
-			include_directories: test_support_inc,
-			dependencies: [cmocka_dep, test_client_dep],
-		),
-		env: announce_env,
-		depends: [session_exe, fake_compositor, fake_services, fake_service],
-		protocol: 'tap',
-		timeout: 60,
+	session_services_test = executable(
+		'session_services_test',
+		'headless/session_services_test.c',
+		'support/autostart.c',
+		'support/bus.c',
+		'support/desktop.c',
+		'support/process.c',
+		'support/services.c',
+		'support/session.c',
+		c_args: test_c_args,
+		include_directories: test_support_inc,
+		dependencies: [cmocka_dep, test_client_dep],
 	)
+	foreach part : range(13)
+		part_env = announce_env
+		part_env.set('POOP_PART', '@0@/13'.format(part))
+		test(
+			'session services @0@'.format(part),
+			session_services_test,
+			env: part_env,
+			depends: [session_exe, fake_compositor, fake_services, fake_service],
+			protocol: 'tap',
+			timeout: 60,
+		)
+	endforeach
 endif

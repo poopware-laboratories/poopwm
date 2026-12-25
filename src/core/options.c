@@ -1,6 +1,7 @@
 #include "poopwm/core/options.h"
 
-#include <errno.h>
+#include "poopwm/core/number.h"
+
 #include <limits.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -11,19 +12,6 @@ enum {
 	READY_TIMEOUT_S = 30,
 	MAX_READY_TIMEOUT_S = 3600,
 };
-
-static bool parse_number(const char *text, long min, long max, int *number) {
-	// strtol would accept leading spaces and signs.
-	if (text[0] < '0' || text[0] > '9')
-		return false;
-	char *end = NULL;
-	errno = 0;
-	long value = strtol(text, &end, 10);
-	if (errno != 0 || *end != '\0' || value < min || value > max)
-		return false;
-	*number = (int)value;
-	return true;
-}
 
 // One descriptor cannot do two jobs: whichever ends first would close it.
 static bool has_shared_fd(const struct poop_options *options) {
@@ -68,7 +56,7 @@ bool poop_options_parse(
 		if (++i == argc)
 			return false;
 		*bad = argv[i];
-		if (!parse_number(argv[i], FIRST_FD, INT_MAX, fd))
+		if (!poop_number_parse(argv[i], FIRST_FD, INT_MAX, fd))
 			return false;
 		last_fd = argv[i];
 	}
@@ -97,7 +85,7 @@ bool poop_session_options_parse(int argc, char *const argv[],
 		int *timeout = &out->ready_timeout_s;
 		if (is_path)
 			out->compositor = argv[i];
-		else if (!parse_number(argv[i], 1, MAX_READY_TIMEOUT_S, timeout))
+		else if (!poop_number_parse(argv[i], 1, MAX_READY_TIMEOUT_S, timeout))
 			return false;
 	}
 	*bad = NULL;

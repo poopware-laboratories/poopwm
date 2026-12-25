@@ -11,10 +11,13 @@ behavior, or whether a change to the checks weakens them. It prints those files
 as "review:", because only a reviewer can judge them.
 """
 
+import contextlib
 import os
 import re
 import subprocess
 import tempfile
+import threading
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
 import commits as messages
@@ -148,11 +151,12 @@ def _missing_kinds(tests):
     ]
 
 
-def check_history(repo, base, run):
+def check_history(repo, base, run, workers=1):
     """Checks every commit in base..HEAD and returns the problems found.
 
     run(tree) builds the checked-out tree and returns parse_tap() results. It
-    raises BuildError when the tree does not build.
+    raises BuildError when the tree does not build. As many workers call it at once,
+    each with a tree of its own.
     """
     commits = _lines(repo, "rev-list", "--reverse", "--first-parent", f"{base}..HEAD")
     if _git(repo, "cat-file", "-e", f"{base}:{VERIFIER}", check=False).returncode != 0:
@@ -166,17 +170,66 @@ def check_history(repo, base, run):
     if not commits:
         return []
 
+    to_run = _to_run(repo, base, commits)
+    workers = max(1, min(workers, len(to_run)))
     _git(repo, "worktree", "prune")
     with tempfile.TemporaryDirectory(prefix="poopwm-tdd-") as scratch:
-        tree = Path(scratch) / "tree"
-        _git(repo, "worktree", "add", "--detach", str(tree), f"{commits[0]}^")
+        trees = [Path(scratch) / str(number) / "tree" for number in range(workers + 1)]
         try:
-            return _replay(repo, base, run, tree, commits)
+            for tree in trees:
+                _git(repo, "worktree", "add", "--detach", str(tree), f"{commits[0]}^")
+            with _running(run, trees[1:], to_run) as outcome:
+                return _replay(repo, base, outcome, trees[0], commits)
         finally:
-            _git(repo, "worktree", "remove", "--force", str(tree))
+            for tree in trees:
+                _git(repo, "worktree", "remove", "--force", str(tree), check=False)
 
 
-def _replay(repo, base, run, tree, commits):
+def _parents(repo, sha):
+    return _lines(repo, "log", "-1", "--format=%P", sha)[0].split()
+
+
+def _to_run(repo, base, commits):
+    """All but merges without a conflict, because their commits were run already."""
+
+    def is_needed(sha):
+        parents = _parents(repo, sha)
+        return len(parents) < 2 or bool(_check_merge(repo, base, parents, sha)[1])
+
+    return [sha for sha in commits if is_needed(sha)]
+
+
+@contextlib.contextmanager
+def _running(run, trees, commits):
+    """Runs the commits at the same time, and gives a function that waits for one.
+
+    Each tree gets neighbors, because then only what differs between them is built.
+    """
+    results = {sha: Future() for sha in commits}
+    is_over = threading.Event()
+
+    def work(tree, shas):
+        for sha in shas:
+            if is_over.is_set():
+                return
+            try:
+                _git(tree, "checkout", "--quiet", "--detach", sha)
+                results[sha].set_result(run(tree))
+            # Also an interruption, or whoever asks for the result would wait forever.
+            except BaseException as error:
+                results[sha].set_exception(error)
+
+    with ThreadPoolExecutor(len(trees)) as pool:
+        for number, tree in enumerate(trees):
+            first, end = (n * len(commits) // len(trees) for n in (number, number + 1))
+            pool.submit(work, tree, commits[first:end])
+        try:
+            yield lambda sha: results[sha].result()
+        finally:
+            is_over.set()
+
+
+def _replay(repo, base, outcome, tree, commits):
     problems = []
     before = declared_tests(tree)
     red = None  # the label of a red commit still waiting for its green commit
@@ -197,11 +250,11 @@ def _replay(repo, base, run, tree, commits):
             report(label, [str(error)], [])
             continue
 
-        parents = _lines(repo, "log", "-1", "--format=%P", sha)[0].split()
+        parents = _parents(repo, sha)
         if len(parents) > 1:
             found, resolved = _check_merge(repo, base, parents, sha)
             if resolved and not red:
-                found += _run_green(run, tree, tests)
+                found += _run_green(outcome, sha, tests)
             report(label, found, resolved)
             before = tests
             continue
@@ -240,9 +293,9 @@ def _replay(repo, base, run, tree, commits):
             found += _missing_kinds(tests)
 
         if kind == "test" and new:
-            found += _run_red(run, tree, tests, new)
+            found += _run_red(outcome, sha, tests, new)
         else:
-            found += _run_green(run, tree, tests)
+            found += _run_green(outcome, sha, tests)
 
         driven = kind in ("feat", "fix") or (kind == "test" and new)
         review = [path for path, status in changes.items() if _needs_review(path, status, driven)]
@@ -264,15 +317,15 @@ def _needs_review(path, status, driven):
     return path.startswith(CHECKS)
 
 
-def _run_red(run, tree, tests, new):
+def _run_red(outcome, sha, tests, new):
     try:
-        return _check_red(run(tree), new, tests - new)
+        return _check_red(outcome(sha), new, tests - new)
     except BuildError as error:
         return [f"does not build:\n{error}"]
 
 
-def _run_green(run, tree, tests):
+def _run_green(outcome, sha, tests):
     try:
-        return _not_passing(run(tree), tests)
+        return _not_passing(outcome(sha), tests)
     except BuildError as error:
         return [f"does not build:\n{error}"]

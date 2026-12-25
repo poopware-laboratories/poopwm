@@ -48,12 +48,12 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 ### Input
 
-- [ ] **Keyboard:** layouts, repeat, and several keyboards at once\
-  C, wlroots, xkbcommon
-- [ ] **Pointer:** mice, touchpads and cursor themes\
-  C, wlroots
-- [ ] **Shortcuts:** a useful default set, until there is a config file\
-  C · needs the keyboard
+- [x] **Keyboard:** layouts, repeat, and several keyboards at once\
+  [design](docs/architecture.md#input)
+- [x] **Pointer:** mice, touchpads and cursor themes\
+  [design](docs/architecture.md#input)
+- [x] **Shortcuts:** a terminal and logging out. Those for windows come with them\
+  [design](docs/architecture.md#input)
 
 ### Windows
 
@@ -62,7 +62,8 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
   C · [design](docs/decisions/0004-core-platform-split.md)
 - [x] **Monitors:** draw on each one, at its own scale\
   C, wlroots
-- [ ] **App windows:** show, tile, focus and close them\
+- [ ] **App windows:** show, tile, focus and close them, also with shortcuts that a 60 %
+  keyboard has\
   C, wlroots · needs the layout tree, monitors, keyboard and pointer
 - [ ] **Floating and fullscreen windows**\
   C, wlroots · needs app windows

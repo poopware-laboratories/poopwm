@@ -26,6 +26,7 @@ static enum poop_error serve(
 		error = poop_server_watch_parent(*server, options->parent_fd);
 	if (error != POOP_OK)
 		return error;
+	poop_server_set_launch_fd(*server, options->launch_fd);
 	error = poop_server_start(*server, options->socket_fd);
 	if (error != POOP_OK)
 		return error;

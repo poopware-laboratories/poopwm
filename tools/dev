@@ -24,6 +24,7 @@ import wrap
 from building import (
     DEBUG,
     JOBS,
+    POLITELY,
     ROOT,
     SANITIZER_GROUPS,
     SANITIZERS,
@@ -115,7 +116,7 @@ def cmd_test(args):
 def cmd_tdd(args):
     configure("debug", DEBUG)  # downloads the subprojects that the replay shares
     try:
-        problems = tdd.check_history(ROOT, args.base, replay_run)
+        problems = tdd.check_history(ROOT, args.base, replay_run, workers=JOBS)
     except RuntimeError as error:
         raise CommandFailed(str(error)) from None
     for problem in problems:
@@ -207,7 +208,7 @@ def cmd_lint(_args):
 
     def attempt(*command):
         try:
-            run(*command, quiet=True)
+            run(*POLITELY, *command, quiet=True)
         except CommandFailed as failure:
             return str(failure)
         return None
@@ -267,12 +268,16 @@ def cmd_check(args):
     compile_all(configure("debug", DEBUG), quiet=True)
     base = ["--base", args.base]
     steps = {"commits": base, "lint": [], "test": [], "sanitize": [], "tdd": base}
-    env = build_env(POOP_JOBS=str(max(1, JOBS // 3)))
 
     def attempt(step):
         command = [sys.executable, str(Path(__file__).resolve()), step, *steps[step]]
         return step, subprocess.run(
-            command, env=env, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+            command,
+            env=build_env(),
+            cwd=ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
         )
 
     with ThreadPoolExecutor(len(steps)) as pool:

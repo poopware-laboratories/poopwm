@@ -10,9 +10,9 @@ files. You need the packages in [CONTRIBUTING.md](../CONTRIBUTING.md#set-up).
 
 The build is tuned for the CPU it runs on and may not start on another one.
 
-**You can't log in to it yet.** PoopWM has no input handling, so it refuses to start on a
-real screen, and the login manager shows its login screen again at once. Its log has the
-reason. To try an installed session, log in to a TTY and run
+**You can't log in to it yet.** PoopWM can't switch to another TTY, so it refuses to start
+on a real screen, and the login manager shows its login screen again at once. Its log has
+the reason. To try an installed session, log in to a TTY and run
 `WLR_BACKENDS=headless poopwm-session`. It draws nothing, and Ctrl+C ends it.
 
 ## What goes where

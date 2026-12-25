@@ -9,10 +9,6 @@ POOP_TEST(error_string, normal, describes_every_error) {
 		enum poop_error error;
 		const char *text;
 	} expected[] = {
-		{POOP_ERR_NO_HOST,
-			"refusing to start on a bare TTY: input is not supported yet; run "
-			"inside a "
-			"Wayland or X11 session, or set WLR_BACKENDS"},
 		{POOP_ERR_MEMORY, "out of memory"},
 		{POOP_ERR_DISPLAY, "could not create the Wayland display"},
 		{POOP_ERR_SIGNAL, "could not install signal handlers"},
@@ -30,6 +26,12 @@ POOP_TEST(error_string, normal, describes_every_error) {
 	}
 }
 
+POOP_TEST(error_string, normal, describes_a_bare_tty) {
+	assert_string_equal(poop_error_string(POOP_ERR_NO_HOST),
+		"refusing to start on a bare TTY: real screens are not supported yet; "
+		"run inside a Wayland or X11 session, or set WLR_BACKENDS");
+}
+
 POOP_TEST(error_string, normal, describes_a_lost_backend) {
 	assert_string_equal(poop_error_string(POOP_ERR_BACKEND_LOST),
 		"the backend went away; did the parent session end?");
@@ -38,6 +40,11 @@ POOP_TEST(error_string, normal, describes_a_lost_backend) {
 POOP_TEST(error_string, normal, describes_an_unusable_socket) {
 	assert_string_equal(poop_error_string(POOP_ERR_SOCKET_FD),
 		"the socket from --socket-fd is not usable");
+}
+
+POOP_TEST(error_string, normal, describes_a_missing_keyboard_layout) {
+	assert_string_equal(poop_error_string(POOP_ERR_KEYMAP),
+		"could not load a keyboard layout; is xkeyboard-config installed?");
 }
 
 POOP_TEST(error_string, normal, describes_a_missing_bus) {
@@ -69,8 +76,10 @@ POOP_TEST(error_string, failure, unknown_value) {
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(error_string, normal, describes_every_error),
+		POOP_CASE(error_string, normal, describes_a_bare_tty),
 		POOP_CASE(error_string, normal, describes_a_lost_backend),
 		POOP_CASE(error_string, normal, describes_an_unusable_socket),
+		POOP_CASE(error_string, normal, describes_a_missing_keyboard_layout),
 		POOP_CASE(error_string, normal, describes_a_missing_bus),
 		POOP_CASE(error_string, normal, describes_a_build_without_dbus),
 		POOP_CASE(error_string, normal, describes_a_broken_desktop_entry),
