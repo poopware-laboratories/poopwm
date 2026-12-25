@@ -401,3 +401,24 @@ size_t poop_layout_arrange(struct poop_layout *layout, struct poop_rect root,
 	}
 	return count;
 }
+
+bool poop_layout_open(struct poop_layout *layout, poop_window window) {
+	(void)layout;
+	(void)window;
+	return false;
+}
+
+bool poop_layout_move(
+	struct poop_layout *layout, enum poop_direction direction) {
+	(void)layout;
+	(void)direction;
+	return false;
+}
+
+bool poop_layout_push(
+	struct poop_layout *layout, enum poop_direction direction, int pixels) {
+	(void)layout;
+	(void)direction;
+	(void)pixels;
+	return false;
+}

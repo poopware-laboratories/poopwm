@@ -66,6 +66,7 @@ foreach name : [
 	'environment',
 	'error',
 	'exec_line',
+	'frame',
 	'host',
 	'launch',
 	'options',

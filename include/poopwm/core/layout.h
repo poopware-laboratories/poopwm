@@ -51,6 +51,12 @@ void poop_layout_destroy(struct poop_layout *layout);
 // failure, and the layout is unchanged.
 bool poop_layout_add(struct poop_layout *layout, poop_window window);
 
+// Adds a window like poop_layout_add(), but it takes half of the focused one:
+// beside that if it is wide, below it if it is tall. After a
+// poop_layout_split(), it goes where that says, once. When it closes, the
+// others are as before. If memory is short, it may only join the container.
+bool poop_layout_open(struct poop_layout *layout, poop_window window);
+
 // Removes window. The others in its container get its space, in proportion to
 // theirs, and the one that had the focus last gets it back. A container that is
 // left with one child goes too. False if window is not there.
@@ -81,11 +87,24 @@ bool poop_layout_focus_direction(
 // orientation or without memory, and the layout is unchanged.
 bool poop_layout_split(struct poop_layout *layout, enum poop_split split);
 
+// Moves the focused window in that direction. It changes places with the one
+// that would get the focus there. If there is none, it takes all of that side.
+// False if it has that already, nothing was arranged, or without memory, and
+// the layout is unchanged.
+bool poop_layout_move(
+	struct poop_layout *layout, enum poop_direction direction);
+
 // Moves the border of the focused window in that direction by so many pixels.
 // Positive ones make the window larger. Neither side gets smaller than a
 // twentieth of the container. False if the border can't move, or nothing was
 // arranged.
 bool poop_layout_resize(
+	struct poop_layout *layout, enum poop_direction direction, int pixels);
+
+// Pushes a border of the focused window in that direction, for a user with four
+// keys: the border on that side, or the opposite one if that side is an edge of
+// the layout. False as for a resize.
+bool poop_layout_push(
 	struct poop_layout *layout, enum poop_direction direction, int pixels);
 
 // Fills out with the rectangle of each window inside root, in tree order, and

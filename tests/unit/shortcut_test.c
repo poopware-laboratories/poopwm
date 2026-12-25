@@ -11,6 +11,10 @@ enum {
 	TAB = 0xff09,
 	RETURN = 0xff0d,
 	ESCAPE = 0xff1b,
+	LEFT = 0xff51,
+	UP = 0xff52,
+	RIGHT = 0xff53,
+	DOWN = 0xff54,
 };
 
 POOP_TEST(shortcut_find, normal, knows_the_default_ones) {
@@ -21,6 +25,37 @@ POOP_TEST(shortcut_find, normal, knows_the_default_ones) {
 	assert_int_equal(
 		poop_shortcut_find('q', POOP_MODIFIER_LOGO | POOP_MODIFIER_SHIFT),
 		POOP_SHORTCUT_QUIT);
+}
+
+// What these keys do together with Super and more: left, down, up, right.
+static void expect_directions(
+	const uint32_t keys[4], unsigned more, enum poop_shortcut first) {
+	for (int i = 0; i < 4; i++)
+		assert_int_equal(poop_shortcut_find(keys[i], POOP_MODIFIER_LOGO | more),
+			(int)first + i);
+}
+
+static const uint32_t letters[4] = {'h', 'j', 'k', 'l'};
+static const uint32_t arrows[4] = {LEFT, DOWN, UP, RIGHT};
+
+POOP_TEST(shortcut_find, normal, letters_are_directions) {
+	expect_directions(letters, 0, POOP_SHORTCUT_FOCUS_LEFT);
+	expect_directions(letters, POOP_MODIFIER_SHIFT, POOP_SHORTCUT_MOVE_LEFT);
+	expect_directions(letters, POOP_MODIFIER_CTRL, POOP_SHORTCUT_PUSH_LEFT);
+}
+
+POOP_TEST(shortcut_find, normal, chooses_where_the_next_window_goes) {
+	assert_int_equal(poop_shortcut_find('b', POOP_MODIFIER_LOGO),
+		POOP_SHORTCUT_SPLIT_BESIDE);
+	assert_int_equal(
+		poop_shortcut_find('v', POOP_MODIFIER_LOGO), POOP_SHORTCUT_SPLIT_BELOW);
+}
+
+// For those who have them.
+POOP_TEST(shortcut_find, edge, arrows_do_the_same) {
+	expect_directions(arrows, 0, POOP_SHORTCUT_FOCUS_LEFT);
+	expect_directions(arrows, POOP_MODIFIER_SHIFT, POOP_SHORTCUT_MOVE_LEFT);
+	expect_directions(arrows, POOP_MODIFIER_CTRL, POOP_SHORTCUT_PUSH_LEFT);
 }
 
 // Apps have shortcuts, too. And nobody should log out by accident.
@@ -62,6 +97,27 @@ POOP_TEST(shortcut_find, edge, a_small_keyboard_is_enough) {
 		assert_true(is_within_reach((enum poop_shortcut)i));
 }
 
+POOP_TEST(shortcut_find, edge, a_small_keyboard_can_arrange_windows) {
+	for (int i = POOP_SHORTCUT_QUIT + 1; i <= POOP_SHORTCUT_SPLIT_BELOW; i++)
+		assert_true(is_within_reach((enum poop_shortcut)i));
+}
+
+// Without Super, they belong to Vim and the like.
+POOP_TEST(shortcut_find, failure, leaves_letters_and_arrows_to_apps) {
+	expect_directions(letters, 0, POOP_SHORTCUT_FOCUS_LEFT);
+	static const unsigned others[] = {0, POOP_MODIFIER_SHIFT,
+		POOP_MODIFIER_CTRL, POOP_MODIFIER_ALT,
+		POOP_MODIFIER_LOGO | POOP_MODIFIER_ALT,
+		POOP_MODIFIER_LOGO | POOP_MODIFIER_CTRL | POOP_MODIFIER_SHIFT};
+	for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++)
+		for (int key = 0; key < 4; key++) {
+			assert_int_equal(poop_shortcut_find(letters[key], others[i]),
+				POOP_SHORTCUT_NONE);
+			assert_int_equal(
+				poop_shortcut_find(arrows[key], others[i]), POOP_SHORTCUT_NONE);
+		}
+}
+
 POOP_TEST(shortcut_find, failure, leaves_other_keys_to_apps) {
 	assert_int_equal(
 		poop_shortcut_find(RETURN, POOP_MODIFIER_LOGO), POOP_SHORTCUT_TERMINAL);
@@ -79,8 +135,13 @@ POOP_TEST(shortcut_find, failure, leaves_other_keys_to_apps) {
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(shortcut_find, normal, knows_the_default_ones),
+		POOP_CASE(shortcut_find, normal, letters_are_directions),
+		POOP_CASE(shortcut_find, normal, chooses_where_the_next_window_goes),
+		POOP_CASE(shortcut_find, edge, arrows_do_the_same),
 		POOP_CASE(shortcut_find, edge, one_modifier_more_is_another_one),
 		POOP_CASE(shortcut_find, edge, a_small_keyboard_is_enough),
+		POOP_CASE(shortcut_find, edge, a_small_keyboard_can_arrange_windows),
+		POOP_CASE(shortcut_find, failure, leaves_letters_and_arrows_to_apps),
 		POOP_CASE(shortcut_find, failure, leaves_other_keys_to_apps),
 	};
 	return POOP_RUN(cases);

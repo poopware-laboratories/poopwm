@@ -481,6 +481,264 @@ POOP_TEST(layout_split, failure, refuses_an_unknown_orientation) {
 	poop_layout_destroy(layout);
 }
 
+// Opens a window after the others were arranged, as a compositor does.
+static void open_in(
+	struct poop_layout *layout, poop_window window, struct poop_rect root) {
+	(void)poop_layout_arrange(layout, root, NULL, 0);
+	assert_true(poop_layout_open(layout, window));
+	assert_int_equal(poop_layout_focused(layout), window);
+}
+
+POOP_TEST(layout_open, normal, halves_the_longer_side) {
+	const struct poop_rect root = area(0, 0, 160, 100);
+	struct poop_layout *layout = create_layout();
+	open_in(layout, 1, root);
+	open_in(layout, 2, root); // the first one is wide
+	open_in(layout, 3, root); // the second one is tall
+	open_in(layout, 4, root); // the third one is wide again
+	expect_rects(layout, root,
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 80, 100}},
+			{.window = 2, .rect = {80, 0, 80, 50}},
+			{.window = 3, .rect = {80, 50, 40, 50}},
+			{.window = 4, .rect = {120, 50, 40, 50}}},
+		4);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_open, edge, a_split_decides_once) {
+	const struct poop_rect root = area(0, 0, 200, 100);
+	struct poop_layout *layout = create_layout();
+	open_in(layout, 1, root);
+	assert_true(poop_layout_split(layout, POOP_SPLIT_VERTICAL));
+	open_in(layout, 2, root);
+	open_in(layout, 3, root);
+	expect_rects(layout, root,
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 200, 50}},
+			{.window = 2, .rect = {0, 50, 100, 50}},
+			{.window = 3, .rect = {100, 50, 100, 50}}},
+		3);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_open, edge, a_split_before_the_first_window_counts) {
+	const struct poop_rect root = area(0, 0, 200, 100);
+	struct poop_layout *layout = create_layout();
+	assert_true(poop_layout_split(layout, POOP_SPLIT_VERTICAL));
+	open_in(layout, 1, root);
+	open_in(layout, 2, root);
+	expect_rects(layout, root,
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 200, 50}},
+			{.window = 2, .rect = {0, 50, 200, 50}}},
+		2);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_open, edge, a_short_visit_changes_nothing) {
+	const struct poop_rect root = area(0, 0, 200, 100);
+	struct poop_layout *layout = create_layout();
+	open_in(layout, 1, root);
+	open_in(layout, 2, root);
+	(void)poop_layout_arrange(layout, root, NULL, 0);
+	assert_true(poop_layout_resize(layout, POOP_DIRECTION_LEFT, 40));
+	open_in(layout, 3, root);
+	open_in(layout, 4, root);
+	assert_true(poop_layout_remove(layout, 3));
+	assert_true(poop_layout_remove(layout, 4));
+	assert_int_equal(poop_layout_focused(layout), 2);
+	expect_rects(layout, root,
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 60, 100}},
+			{.window = 2, .rect = {60, 0, 140, 100}}},
+		2);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_open, failure, refuses_a_window_that_is_already_there) {
+	const struct poop_rect root = area(0, 0, 200, 100);
+	struct poop_layout *layout = create_layout();
+	open_in(layout, 1, root);
+	assert_false(poop_layout_open(layout, 1));
+	assert_false(poop_layout_open(layout, 0));
+	assert_int_equal(poop_layout_count(layout), 1);
+	poop_layout_destroy(layout);
+}
+
+// A window that nobody sees would be worse than one in the wrong place.
+POOP_TEST(layout_open, failure, a_shortage_costs_only_the_split) {
+	const struct poop_rect root = area(0, 0, 160, 100);
+	struct poop_layout *layout = create_layout();
+	open_in(layout, 1, root);
+	open_in(layout, 2, root);
+	(void)poop_layout_arrange(layout, root, NULL, 0);
+	fail_calloc = true;
+	assert_true(poop_layout_open(layout, 3));
+	assert_false(fail_calloc);
+	assert_int_equal(poop_layout_count(layout), 3);
+	poop_layout_destroy(layout);
+}
+
+// 1 on the left, and 2 above 3 on the right. 3 has the focus.
+static struct poop_layout *create_three(struct poop_rect root) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	assert_true(poop_layout_split(layout, POOP_SPLIT_VERTICAL));
+	add(layout, 3);
+	(void)poop_layout_arrange(layout, root, NULL, 0);
+	return layout;
+}
+
+POOP_TEST(layout_move, normal, changes_places_with_the_neighbor) {
+	const struct poop_rect root = area(0, 0, 200, 100);
+	struct poop_layout *layout = create_three(root);
+	assert_true(poop_layout_move(layout, POOP_DIRECTION_UP));
+	assert_int_equal(poop_layout_focused(layout), 3);
+	assert_true(poop_layout_move(layout, POOP_DIRECTION_LEFT));
+	assert_int_equal(poop_layout_focused(layout), 3);
+	expect_rects(layout, root,
+		(const struct poop_window_rect[]){
+			{.window = 3, .rect = {0, 0, 100, 100}},
+			{.window = 1, .rect = {100, 0, 100, 50}},
+			{.window = 2, .rect = {100, 50, 100, 50}}},
+		3);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_move, edge, takes_the_whole_side_at_the_edge) {
+	const struct poop_rect root = area(0, 0, 200, 100);
+	struct poop_layout *layout = create_three(root);
+	assert_true(poop_layout_move(layout, POOP_DIRECTION_DOWN));
+	assert_int_equal(poop_layout_focused(layout), 3);
+	expect_rects(layout, root,
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 100, 50}},
+			{.window = 2, .rect = {100, 0, 100, 50}},
+			{.window = 3, .rect = {0, 50, 200, 50}}},
+		3);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_move, edge, joins_the_others_at_the_edge) {
+	const struct poop_rect root = area(0, 0, 300, 100);
+	struct poop_layout *layout = create_three(root);
+	assert_true(poop_layout_move(layout, POOP_DIRECTION_RIGHT));
+	expect_rects(layout, root,
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 100, 100}},
+			{.window = 2, .rect = {100, 0, 100, 100}},
+			{.window = 3, .rect = {200, 0, 100, 100}}},
+		3);
+	poop_layout_destroy(layout);
+}
+
+// The one that it left has to get the focus back, not some other one.
+POOP_TEST(layout_move, edge, keeps_who_had_the_focus_before) {
+	const struct poop_rect root = area(0, 0, 200, 100);
+	struct poop_layout *layout = create_three(root);
+	assert_true(poop_layout_focus(layout, 1));
+	assert_true(poop_layout_focus(layout, 3));
+	assert_true(poop_layout_move(layout, POOP_DIRECTION_LEFT));
+	assert_true(poop_layout_focus_direction(layout, POOP_DIRECTION_RIGHT));
+	assert_int_equal(poop_layout_focused(layout), 1);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_move, failure, refuses_where_it_can_not_go) {
+	const struct poop_rect root = area(0, 0, 200, 100);
+	struct poop_layout *layout = create_layout();
+	assert_false(poop_layout_move(layout, POOP_DIRECTION_LEFT));
+	add(layout, 1);
+	assert_false(poop_layout_move(layout, POOP_DIRECTION_LEFT));
+	(void)poop_layout_arrange(layout, root, NULL, 0);
+	assert_false(poop_layout_move(layout, POOP_DIRECTION_LEFT));
+	assert_false(poop_layout_move(layout, POOP_DIRECTION_DOWN));
+	add(layout, 2);
+	(void)poop_layout_arrange(layout, root, NULL, 0);
+	assert_false(poop_layout_move(layout, POOP_DIRECTION_RIGHT));
+	assert_true(poop_layout_move(layout, POOP_DIRECTION_DOWN));
+	(void)poop_layout_arrange(layout, root, NULL, 0);
+	assert_false(poop_layout_move(layout, POOP_DIRECTION_DOWN));
+	assert_int_equal(poop_layout_count(layout), 2);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_move, failure, keeps_the_tree_when_memory_runs_out) {
+	const struct poop_rect root = area(0, 0, 200, 100);
+	struct poop_layout *layout = create_three(root);
+	fail_calloc = true;
+	assert_false(poop_layout_move(layout, POOP_DIRECTION_DOWN));
+	assert_false(fail_calloc);
+	expect_rects(layout, root,
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 100, 100}},
+			{.window = 2, .rect = {100, 0, 100, 50}},
+			{.window = 3, .rect = {100, 50, 100, 50}}},
+		3);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_push, normal, moves_the_border_on_that_side) {
+	const struct poop_rect root = area(0, 0, 200, 100);
+	struct poop_layout *layout = create_three(root);
+	assert_true(poop_layout_push(layout, POOP_DIRECTION_LEFT, 10));
+	assert_true(poop_layout_push(layout, POOP_DIRECTION_UP, 5));
+	expect_rects(layout, root,
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 90, 100}},
+			{.window = 2, .rect = {90, 0, 110, 45}},
+			{.window = 3, .rect = {90, 45, 110, 55}}},
+		3);
+	poop_layout_destroy(layout);
+}
+
+// So the same key always moves things to the same side.
+POOP_TEST(layout_push, edge, takes_the_other_border_at_the_edge) {
+	const struct poop_rect root = area(0, 0, 200, 100);
+	struct poop_layout *layout = create_three(root);
+	assert_true(poop_layout_push(layout, POOP_DIRECTION_RIGHT, 10));
+	assert_true(poop_layout_push(layout, POOP_DIRECTION_DOWN, 5));
+	expect_rects(layout, root,
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 110, 100}},
+			{.window = 2, .rect = {110, 0, 90, 55}},
+			{.window = 3, .rect = {110, 55, 90, 45}}},
+		3);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_push, edge, does_not_turn_round_at_the_limit) {
+	const struct poop_rect root = area(0, 0, 300, 100);
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	add(layout, 3);
+	assert_true(poop_layout_focus(layout, 2));
+	(void)poop_layout_arrange(layout, root, NULL, 0);
+	assert_true(poop_layout_push(layout, POOP_DIRECTION_RIGHT, 1000));
+	assert_int_equal(rect_of(layout, 2, root).x, 100);
+	assert_int_equal(rect_of(layout, 2, root).width, 185);
+	assert_false(poop_layout_push(layout, POOP_DIRECTION_RIGHT, 10));
+	assert_int_equal(rect_of(layout, 2, root).x, 100);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_push, failure, needs_a_neighbor) {
+	const struct poop_rect root = area(0, 0, 200, 100);
+	struct poop_layout *layout = create_layout();
+	assert_false(poop_layout_push(layout, POOP_DIRECTION_LEFT, 10));
+	add(layout, 1);
+	(void)poop_layout_arrange(layout, root, NULL, 0);
+	assert_false(poop_layout_push(layout, POOP_DIRECTION_LEFT, 10));
+	add(layout, 2);
+	(void)poop_layout_arrange(layout, root, NULL, 0);
+	assert_false(poop_layout_push(layout, POOP_DIRECTION_UP, 10));
+	assert_true(poop_layout_push(layout, POOP_DIRECTION_LEFT, 10));
+	poop_layout_destroy(layout);
+}
+
 POOP_TEST(layout_resize, normal, moves_the_boundary) {
 	struct poop_layout *layout = create_layout();
 	add(layout, 1);
@@ -715,6 +973,22 @@ int main(void) {
 		POOP_CASE(layout_split, edge, before_the_first_window_sets_the_root),
 		POOP_CASE(layout_split, edge, a_window_alone_needs_no_new_container),
 		POOP_CASE(layout_split, failure, refuses_an_unknown_orientation),
+		POOP_CASE(layout_open, normal, halves_the_longer_side),
+		POOP_CASE(layout_open, edge, a_split_decides_once),
+		POOP_CASE(layout_open, edge, a_split_before_the_first_window_counts),
+		POOP_CASE(layout_open, edge, a_short_visit_changes_nothing),
+		POOP_CASE(layout_open, failure, refuses_a_window_that_is_already_there),
+		POOP_CASE(layout_open, failure, a_shortage_costs_only_the_split),
+		POOP_CASE(layout_move, normal, changes_places_with_the_neighbor),
+		POOP_CASE(layout_move, edge, takes_the_whole_side_at_the_edge),
+		POOP_CASE(layout_move, edge, joins_the_others_at_the_edge),
+		POOP_CASE(layout_move, edge, keeps_who_had_the_focus_before),
+		POOP_CASE(layout_move, failure, refuses_where_it_can_not_go),
+		POOP_CASE(layout_move, failure, keeps_the_tree_when_memory_runs_out),
+		POOP_CASE(layout_push, normal, moves_the_border_on_that_side),
+		POOP_CASE(layout_push, edge, takes_the_other_border_at_the_edge),
+		POOP_CASE(layout_push, edge, does_not_turn_round_at_the_limit),
+		POOP_CASE(layout_push, failure, needs_a_neighbor),
 		POOP_CASE(layout_resize, normal, moves_the_boundary),
 		POOP_CASE(layout_resize, edge, stops_at_the_minimum),
 		POOP_CASE(layout_resize, edge, keeps_a_twentieth_of_the_container),

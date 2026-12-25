@@ -14,7 +14,24 @@ enum poop_shortcut {
 	POOP_SHORTCUT_NONE,
 	POOP_SHORTCUT_TERMINAL, // Super+Return
 	POOP_SHORTCUT_CLOSE, // Super+Q, the focused window
-	POOP_SHORTCUT_QUIT, // Super+Shift+Q, logs out. Keep this one last
+	POOP_SHORTCUT_QUIT, // Super+Shift+Q, logs out
+	// Super and H, J, K or L, as in Vim, or an arrow: where the focus goes
+	POOP_SHORTCUT_FOCUS_LEFT,
+	POOP_SHORTCUT_FOCUS_DOWN,
+	POOP_SHORTCUT_FOCUS_UP,
+	POOP_SHORTCUT_FOCUS_RIGHT,
+	// The same with Shift: where the window goes
+	POOP_SHORTCUT_MOVE_LEFT,
+	POOP_SHORTCUT_MOVE_DOWN,
+	POOP_SHORTCUT_MOVE_UP,
+	POOP_SHORTCUT_MOVE_RIGHT,
+	// The same with Ctrl: where a border of the window goes
+	POOP_SHORTCUT_PUSH_LEFT,
+	POOP_SHORTCUT_PUSH_DOWN,
+	POOP_SHORTCUT_PUSH_UP,
+	POOP_SHORTCUT_PUSH_RIGHT,
+	POOP_SHORTCUT_SPLIT_BESIDE, // Super+B, for the next window
+	POOP_SHORTCUT_SPLIT_BELOW, // Super+V. Keep this one last
 };
 
 // Finds what a key does while these modifiers are held. They must match
