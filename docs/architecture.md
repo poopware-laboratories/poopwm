@@ -71,24 +71,37 @@ X11 desktop if a PoopWM was killed before it started.
 
 ### Services
 
-Autostart apps, portals and other programs of the session run under systemd, if it knows
-our display. It gives each one a cgroup and a log of its own.
+Autostart apps, portals and other programs of the session start once `poopwm` is ready,
+and stop at logout before it, so that apps can still save their work.
 
-- **Start:** once `poopwm` is ready and systemd has our variables, the session starts
-  `poopwm-session.target`. That brings up `graphical-session.target` and the autostart
-  apps.
-- **After a crash,** it does so again, because most apps end with their display. It waits
-  for two seconds first: systemd ignores a start of what still runs. In safe mode, it
-  starts nothing, because an app may be what crashes `poopwm`.
-- **Stop:** before `poopwm` gets SIGTERM, so that apps can still save their work. The
-  session starts `poopwm-session-shutdown.target`, which conflicts with our targets. Its
-  start is over when they have stopped, and with them everything that is ordered after
-  `graphical-session.target`, such as all autostart apps. After five seconds, the logout
-  goes on without them.
-- **Next to a session that began later,** nothing is started again, and a logout stops
-  only our own target. The other one keeps its services.
-- **Without systemd,** without our units, or next to an earlier session, nothing starts
-  these programs yet, and the session says so.
+| | With systemd | Without |
+|---|---|---|
+| Runs autostart apps | systemd, each with a cgroup and a log of its own | The session, as its children |
+| Runs portals | systemd | The message bus, when an app needs one |
+| An app crashes | It stays closed | It starts again after 1, 2, 4 and 8 seconds. The fifth crash within a minute is the last |
+| At logout | Stops what is ordered after `graphical-session.target` | SIGTERM to every program of the session, also detached ones. SIGKILL after five seconds |
+
+After five seconds, the logout goes on either way. For both:
+
+- **After a crash of `poopwm`,** all that have ended start again, two seconds later: some
+  need a moment to notice, and what still runs is not started twice. Without systemd, an
+  app counts as ended once its first process has, so one that detaches can run twice.
+- **In safe mode,** nothing starts, because an app may be what crashes `poopwm`.
+- **If another session shares our bus,** nothing starts, because its apps run there
+  already. This includes the session around a `poopwm` in a window. If one begins later,
+  apps that systemd runs don't start again, and a logout stops only our own target.
+
+**With systemd,** the session starts `poopwm-session.target`, which brings up
+`graphical-session.target` and the autostart apps. To stop them, it starts
+`poopwm-session-shutdown.target`, which conflicts with our targets. Its start is over when
+they have stopped. If the bus gets lost, the apps go on under systemd, and we don't start
+them a second time.
+
+**Without systemd,** the session reads the
+[autostart entries](https://specifications.freedesktop.org/autostart-spec/latest/) itself.
+As a subreaper, it becomes the parent of every program that detaches, so it finds them
+all. An app gets our environment, no input and none of our open files. An entry that
+can't be used costs one line, and the others still start.
 
 ### Priority
 

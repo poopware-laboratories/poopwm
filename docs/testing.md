@@ -41,7 +41,8 @@ rejected, because a crash doesn't show what was expected.
 `DBUS_SESSION_BUS_ADDRESS`, `DBUS_SYSTEM_BUS_ADDRESS` and the `XDG_CONFIG_*` variables
 nowhere. Otherwise a session under test would talk to your systemd and start your
 autostart apps. `poop_process_start` refuses to work without that. A test that needs a
-message bus starts its own with `tests/support/bus.c`.
+message bus starts its own with `tests/support/bus.c`, and one that needs autostart apps
+adds entries with `tests/support/autostart.c`.
 
 ## Testing failures
 
