@@ -47,6 +47,7 @@ int main(int argc, char *argv[]) {
 		return poop_system_check(compositor) ? EXIT_SUCCESS : EXIT_FAILURE;
 	const struct poop_session_config config = {
 		.compositor = compositor,
+		.version = POOP_VERSION_FULL,
 		.ready_timeout_ms = options.ready_timeout_s * 1000,
 	};
 	enum poop_error error = poop_session_run(&config);

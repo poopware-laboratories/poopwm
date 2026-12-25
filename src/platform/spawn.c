@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -67,13 +68,16 @@ static int spawn_with(const posix_spawn_file_actions_t *actions,
 }
 
 int poop_spawn_program(const char *program, char *const argv[], const int *keep,
-	size_t count, pid_t *pid) {
+	size_t count, int messages_fd, pid_t *pid) {
 	extern char **environ;
 	posix_spawn_file_actions_t actions;
 	int error = posix_spawn_file_actions_init(&actions);
 	if (error != 0)
 		return error;
 	error = keep_open(&actions, keep, count);
+	if (error == 0 && messages_fd >= 0)
+		error = posix_spawn_file_actions_adddup2(
+			&actions, messages_fd, STDERR_FILENO);
 	if (error == 0)
 		error = spawn_with(&actions, program, argv, environ, false, pid);
 	posix_spawn_file_actions_destroy(&actions);
@@ -130,10 +134,19 @@ bool poop_spawn_is_clean_end(int status) {
 		number == SIGPIPE;
 }
 
+bool poop_spawn_has_dumped(int status) {
+	// WCOREDUMP() is not in POSIX 2008, but has the same meaning everywhere.
+	const unsigned dumped = 0x80;
+	return WIFSIGNALED(status) && ((unsigned)status & dumped) != 0;
+}
+
 void poop_spawn_describe_end(int status, char *text, size_t size) {
-	(void)snprintf(text, size, "%s %d",
-		WIFEXITED(status) ? "failed with status" : "was ended by signal",
-		WIFEXITED(status) ? WEXITSTATUS(status) : WTERMSIG(status));
+	if (WIFEXITED(status))
+		(void)snprintf(
+			text, size, "failed with status %d", WEXITSTATUS(status));
+	else
+		(void)snprintf(text, size, "was ended by signal %d (%s)",
+			WTERMSIG(status), strsignal(WTERMSIG(status)));
 }
 
 void poop_spawn_hide_inherited(void) {
@@ -141,7 +154,8 @@ void poop_spawn_hide_inherited(void) {
 		(void)fcntl(fd, F_SETFD, FD_CLOEXEC); // most of them are not open
 }
 
-static int start(const struct poop_spawn *spawn, int ready_fd, pid_t *pid) {
+static int start(
+	const struct poop_spawn *spawn, int ready_fd, int log_fd, pid_t *pid) {
 	const int fds[] = {
 		spawn->socket_fd, ready_fd, spawn->parent_fd, spawn->launch_fd};
 	enum { COUNT = sizeof(fds) / sizeof(fds[0]) };
@@ -153,25 +167,45 @@ static int start(const struct poop_spawn *spawn, int ready_fd, pid_t *pid) {
 		(char *)"--ready-fd", numbers[1], (char *)"--parent-fd", numbers[2],
 		(char *)"--launch-fd", numbers[3],
 		spawn->safe ? (char *)"--safe" : NULL, NULL};
-	return poop_spawn_program(spawn->path, argv, fds, COUNT, pid);
+	return poop_spawn_program(spawn->path, argv, fds, COUNT, log_fd, pid);
+}
+
+// We read without waiting, and no other program inherits it.
+static int open_pipe(int ends[2]) {
+	if (pipe(ends) != 0)
+		return errno;
+	if (fcntl(ends[0], F_SETFD, FD_CLOEXEC) == 0 &&
+		fcntl(ends[1], F_SETFD, FD_CLOEXEC) == 0 &&
+		fcntl(ends[0], F_SETFL, O_NONBLOCK) == 0)
+		return 0;
+	int error = errno;
+	close(ends[0]);
+	close(ends[1]);
+	return error;
 }
 
 int poop_spawn_compositor(
 	const struct poop_spawn *spawn, struct poop_spawned *out) {
-	int ends[2];
-	if (pipe(ends) != 0)
-		return errno;
-	int error = 0;
-	if (fcntl(ends[0], F_SETFD, FD_CLOEXEC) != 0 ||
-		fcntl(ends[1], F_SETFD, FD_CLOEXEC) != 0 ||
-		fcntl(ends[0], F_SETFL, O_NONBLOCK) != 0)
-		error = errno;
-	if (error == 0)
-		error = start(spawn, ends[1], &out->pid);
-	close(ends[1]);
+	int ready[2];
+	int log[2];
+	int error = open_pipe(ready);
 	if (error != 0)
-		close(ends[0]);
-	else
-		out->ready_fd = ends[0];
-	return error;
+		return error;
+	error = open_pipe(log);
+	if (error != 0) {
+		close(ready[0]);
+		close(ready[1]);
+		return error;
+	}
+	error = start(spawn, ready[1], log[1], &out->pid);
+	close(ready[1]);
+	close(log[1]);
+	if (error != 0) {
+		close(ready[0]);
+		close(log[0]);
+		return error;
+	}
+	out->ready_fd = ready[0];
+	out->log_fd = log[0];
+	return 0;
 }

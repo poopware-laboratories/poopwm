@@ -5,6 +5,7 @@
 
 struct poop_session_config {
 	const char *compositor; // path to poopwm
+	const char *version; // ours
 	int ready_timeout_ms;
 };
 

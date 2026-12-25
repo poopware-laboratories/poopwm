@@ -4,6 +4,7 @@
 #include "poopwm/core/exit_status.h"
 #include "poopwm/core/host.h"
 #include "poopwm/core/options.h"
+#include "poopwm/platform/core_dump.h"
 #include "poopwm/platform/ready.h"
 #include "poopwm/platform/realtime.h"
 #include "poopwm/platform/server.h"
@@ -70,6 +71,7 @@ int main(int argc, char *argv[]) {
 		printf("poopwm %s\n", POOP_VERSION_FULL);
 		return EXIT_SUCCESS;
 	}
+	poop_core_dump_protect(POOP_CORE_DUMP_FILTER);
 	if (!claim(options.socket_fd) || !claim(options.ready_fd) ||
 		!claim(options.parent_fd) || !claim(options.launch_fd))
 		return POOP_EXIT_BAD_ARGUMENTS;

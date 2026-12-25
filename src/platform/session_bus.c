@@ -65,7 +65,7 @@ static int start_daemon(struct poop_session_bus *bus, const char *address) {
 	char *argv[] = {(char *)DAEMON, (char *)"--session", (char *)"--nofork",
 		(char *)"--nopidfile", (char *)"--nosyslog", print, listen, NULL};
 	if (error == 0)
-		error = poop_spawn_program(DAEMON, argv, &ends[1], 1, &bus->daemon);
+		error = poop_spawn_program(DAEMON, argv, &ends[1], 1, -1, &bus->daemon);
 	close(ends[1]);
 	if (error != 0) {
 		close(ends[0]);

@@ -4,7 +4,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <time.h>
+
+struct tm;
 
 enum {
 	POOP_CRASH_RECORD_NAME_SIZE = 48,
