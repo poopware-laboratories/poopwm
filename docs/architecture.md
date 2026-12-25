@@ -180,6 +180,24 @@ lid switches are ignored so far.
 When a device is unplugged, its keys and buttons are released. wlroots forgets modifiers
 there and does not end the frame of the buttons, so we do both.
 
+### Programs that type and click
+
+Programs such as `wtype` and remote control such as `wayvnc` bring a keyboard and a mouse of
+their own, `src/platform/virtual_input.c`, through `virtual-keyboard-unstable-v1` and
+`wlr-virtual-pointer-unstable-v1`. What they do counts as if the user did it: shortcuts work,
+a click moves the focus, and a key lights dark monitors. Apps in a sandbox don't get these
+protocols.
+
+- **Each such keyboard has its own layout and modifiers,** so it can type letters that ours
+  lacks, and Shift on the real one doesn't change them. Apps know one keyboard only. At each
+  key, they get the layout of the one that was used, if that is another one than before.
+- **Their mice move the same cursor.** If a program ties one to a monitor, its positions are
+  about that one. When the monitor goes, they are about all of them.
+- **A program that ends or crashes lets go of everything,** and the real layout is back.
+
+A program tells the size of its layout. wlroots believed that, and one that was wrong ended
+`poopwm`. That is one of [our patches](building.md#patches).
+
 ### Nobody there
 
 Programs such as `swayidle` lock the screen or switch it off when nobody has used the
