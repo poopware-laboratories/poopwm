@@ -1,0 +1,153 @@
+// How poopwm-session starts and stops autostart apps and portals.
+#include "desktop.h"
+#include "poop_test.h"
+#include "process.h"
+#include "services.h"
+#include "session.h"
+
+#include <signal.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/types.h>
+
+#define ANNOUNCED "UnsetAndSetEnvironment "
+#define TAKEN_BACK "UnsetEnvironment "
+#define STARTED "StartUnit poopwm-session.target replace\n"
+#define STOPPED \
+	"StartUnit poopwm-session-shutdown.target replace-irreversibly\n"
+#define ALL_STOPPED "JobRemoved poopwm-session-shutdown.target\n"
+#define NONE_START "autostart apps will not start in this session"
+
+// Starts a stand-in for systemd with this in its environment.
+static struct poop_desktop start_desktop_with(
+	const char *variable, const char *value) {
+	setenv(variable, value, 1);
+	struct poop_desktop desktop = poop_desktop_start();
+	unsetenv(variable);
+	return desktop;
+}
+
+// Otherwise, they would open on another display or none.
+POOP_TEST(services, normal, start_after_the_announcement) {
+	struct poop_desktop desktop = poop_desktop_start();
+	struct poop_process session = poop_start_alone("run");
+	assert_true(poop_services_wait_for(STARTED, 1));
+	assert_int_in_range(
+		poop_services_line(ANNOUNCED), 1, poop_services_line(STARTED) - 1);
+	assert_int_equal(poop_services_count(STOPPED), 0);
+	poop_log_out(&session, "");
+	assert_int_equal(poop_services_count(STARTED), 1);
+	poop_desktop_stop(&desktop);
+}
+
+// So that they can save their work while they still have a display.
+POOP_TEST(services, normal, stop_before_the_compositor) {
+	struct poop_desktop desktop = poop_desktop_start();
+	struct poop_process session = poop_start_alone("run");
+	assert_true(poop_services_wait_for(STARTED, 1));
+	int64_t start = poop_test_now_ms();
+	poop_log_out(&session, "");
+	// Not only because the time was over.
+	assert_true(poop_test_now_ms() - start < 3000);
+	assert_int_equal(poop_services_count(STOPPED), 1);
+	int stopped = poop_services_line(ALL_STOPPED);
+	int ended = poop_services_line("ended\n");
+	assert_int_in_range(stopped, poop_services_line(STOPPED) + 1, ended - 1);
+	assert_true(ended < poop_services_line(TAKEN_BACK));
+	poop_desktop_stop(&desktop);
+}
+
+static pid_t running_compositor(void) {
+	char line[64];
+	poop_services_read_last("ready ", line, sizeof(line));
+	long pid = strtol(line + strlen("ready "), NULL, 10);
+	assert_true(pid > 1);
+	return (pid_t)pid;
+}
+
+// They lost their display with it.
+POOP_TEST(services, edge, start_again_after_a_crash) {
+	struct poop_desktop desktop = poop_desktop_start();
+	struct poop_process session = poop_start_alone("run");
+	assert_true(poop_services_wait_for(STARTED, 1));
+	assert_int_equal(kill(running_compositor(), SIGKILL), 0);
+	assert_true(poop_services_wait_for(STARTED, 2));
+	poop_log_out(&session, "");
+	assert_int_equal(poop_services_count(STOPPED), 1);
+	poop_desktop_stop(&desktop);
+}
+
+POOP_TEST(services, edge, stop_if_the_compositor_leaves) {
+	struct poop_desktop desktop = poop_desktop_start();
+	struct poop_process session = poop_start_alone("leave");
+	poop_expect_end(&session, 0, "");
+	assert_int_equal(poop_services_count(STARTED), 1);
+	assert_int_equal(poop_services_count(ALL_STOPPED), 1);
+	poop_desktop_stop(&desktop);
+}
+
+POOP_TEST(services, edge, another_session_keeps_its_own) {
+	struct poop_desktop desktop =
+		start_desktop_with("SERVICES_TARGET", "active");
+	struct poop_process session = poop_start_alone("run");
+	poop_expect_message(&session, NONE_START);
+	poop_log_out(&session, "");
+	assert_int_equal(poop_services_count("StartUnit "), 0);
+	poop_desktop_stop(&desktop);
+}
+
+POOP_TEST(services, failure, missing_units_name_the_way_out) {
+	struct poop_desktop desktop = start_desktop_with("SERVICES_NO_UNIT", "1");
+	struct poop_process session = poop_start_alone("run");
+	poop_expect_message(&session, "make install");
+	poop_expect_message(&session, NONE_START);
+	int64_t start = poop_test_now_ms();
+	poop_log_out(&session, "");
+	assert_true(poop_test_now_ms() - start < 1000);
+	poop_desktop_stop(&desktop);
+}
+
+// It may start them all the same, so it has to stop them.
+POOP_TEST(services, failure, a_silent_systemd_is_still_told_to_stop) {
+	struct poop_desktop desktop =
+		start_desktop_with("SERVICES_SILENT", "StartUnit");
+	struct poop_process session = poop_start_alone("run");
+	poop_expect_message(&session, "systemd did not start the services: ");
+	int64_t start = poop_test_now_ms();
+	poop_log_out(&session, "");
+	assert_true(poop_test_now_ms() - start < 4000);
+	assert_int_equal(poop_services_count(STOPPED), 1);
+	poop_desktop_stop(&desktop);
+}
+
+POOP_TEST(services, failure, logout_does_not_wait_forever) {
+	struct poop_desktop desktop =
+		start_desktop_with("SERVICES_SILENT", "JobRemoved");
+	struct poop_process session = poop_start_alone("run");
+	assert_true(poop_services_wait_for(STARTED, 1));
+	int64_t start = poop_test_now_ms();
+	poop_log_out(&session, "the services did not stop in time");
+	int64_t elapsed = poop_test_now_ms() - start;
+	assert_true(elapsed >= 4900 && elapsed < 7000);
+	assert_int_equal(poop_services_count("ended\n"), 1);
+	poop_desktop_stop(&desktop);
+}
+
+int main(void) {
+	if (!poop_session_tests_begin())
+		return EXIT_FAILURE;
+	const struct CMUnitTest cases[] = {
+		POOP_CASE(services, normal, start_after_the_announcement),
+		POOP_CASE(services, normal, stop_before_the_compositor),
+		POOP_CASE(services, edge, start_again_after_a_crash),
+		POOP_CASE(services, edge, stop_if_the_compositor_leaves),
+		POOP_CASE(services, edge, another_session_keeps_its_own),
+		POOP_CASE(services, failure, missing_units_name_the_way_out),
+		POOP_CASE(services, failure, a_silent_systemd_is_still_told_to_stop),
+		POOP_CASE(services, failure, logout_does_not_wait_forever),
+	};
+	int failed = POOP_RUN(cases);
+	poop_session_tests_end();
+	return failed;
+}

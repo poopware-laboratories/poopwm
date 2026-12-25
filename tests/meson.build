@@ -257,4 +257,23 @@ if sd_bus_dep.found()
 		protocol: 'tap',
 		timeout: 60,
 	)
+	test(
+		'session services',
+		executable(
+			'session_services_test',
+			'headless/session_services_test.c',
+			'support/bus.c',
+			'support/desktop.c',
+			'support/process.c',
+			'support/services.c',
+			'support/session.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [cmocka_dep, test_client_dep],
+		),
+		env: announce_env,
+		depends: [session_exe, fake_compositor, fake_services],
+		protocol: 'tap',
+		timeout: 60,
+	)
 endif
