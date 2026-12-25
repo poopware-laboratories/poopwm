@@ -100,6 +100,9 @@ LLVM style, enforced by `tools/dev lint`, with these points settled for us:
 - Open every pull request as a draft, with the first commit. That claims the work, so
   that nobody does it twice. Do the rest in the same pull request, and tick the box in
   [TODO.md](TODO.md) if it has one.
+- If your work needs a pull request that isn't merged yet, don't wait for it: stack
+  yours on it, as the `open-pr` skill describes. Start everything else from `main`, or it
+  has to wait for work that it doesn't need.
 - Once everything in it is done, as defined below, run `gh pr ready` and then
   `gh pr merge --auto`. Don't ask first, and don't do it earlier: nobody has to approve
   it, so it enters the merge queue as soon as CI passes.
