@@ -3,6 +3,7 @@
 #include "poopwm/core/error.h"
 #include "poopwm/core/number.h"
 #include "poopwm/platform/clock.h"
+#include "poopwm/platform/drag.h"
 #include "poopwm/platform/input.h"
 #include "poopwm/platform/seat.h"
 
@@ -31,6 +32,7 @@ enum {
 struct poop_pointers {
 	struct wlr_seat *seat;
 	struct wlr_scene *scene;
+	struct poop_drags *drags;
 	struct poop_input_handler handler;
 	double origin_x; // of the surface that has the pointer
 	double origin_y;
@@ -83,6 +85,7 @@ static void point(struct poop_pointers *pointers, uint32_t time) {
 	const struct wlr_cursor *cursor = pointers->cursor;
 	if (wl_list_empty(&pointers->members))
 		return;
+	poop_drags_move(pointers->drags, cursor->x, cursor->y);
 	if (!is_held(seat)) {
 		double x = 0;
 		double y = 0;
@@ -137,7 +140,8 @@ static void handle_button(struct wl_listener *listener, void *data) {
 	struct wlr_seat *seat = pointers->seat;
 	const struct wlr_pointer_button_event *event = data;
 	const struct wlr_cursor *cursor = pointers->cursor;
-	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && !is_held(seat)) {
+	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && !is_held(seat) &&
+		seat->drag == NULL) {
 		pointers->handler.click(pointers->handler.data, cursor->x, cursor->y);
 		// A menu may have closed, and so given the pointer back.
 		point(pointers, event->time_msec);
@@ -225,13 +229,15 @@ static struct wlr_xcursor_manager *load_theme(void) {
 
 enum poop_error poop_pointers_create(struct poop_pointers **out,
 	struct wlr_seat *seat, struct wlr_output_layout *layout,
-	struct wlr_scene *scene, const struct poop_input_handler *handler) {
+	struct wlr_scene *scene, struct poop_drags *drags,
+	const struct poop_input_handler *handler) {
 	*out = NULL;
 	struct poop_pointers *pointers = calloc(1, sizeof(*pointers));
 	if (pointers == NULL)
 		return POOP_ERR_MEMORY;
 	pointers->seat = seat;
 	pointers->scene = scene;
+	pointers->drags = drags;
 	pointers->handler = *handler;
 	wl_list_init(&pointers->members);
 	pointers->theme = load_theme();
