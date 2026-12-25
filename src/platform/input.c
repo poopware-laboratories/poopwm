@@ -58,7 +58,9 @@ static void handle_backend_destroy(struct wl_listener *listener, void *data) {
 
 enum poop_error poop_input_create(struct poop_input **out,
 	struct wl_display *display, struct wlr_backend *backend,
-	poop_on_shortcut on_shortcut, void *data) {
+	struct wlr_output_layout *layout, poop_on_shortcut on_shortcut,
+	void *data) {
+	(void)layout;
 	*out = NULL;
 	struct poop_input *input = calloc(1, sizeof(*input));
 	if (input == NULL)
