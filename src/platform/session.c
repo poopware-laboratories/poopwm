@@ -132,6 +132,12 @@ static void enter(struct session *session, enum phase phase, int timeout_ms) {
 }
 
 static bool has_neighbor(const struct session *session) {
+	// Always there, except in tests.
+	const char *x11_sockets = getenv("POOPWM_X11_SOCKETS");
+	if (x11_sockets == NULL)
+		x11_sockets = "/tmp/.X11-unix";
+	if (poop_x11_server_answers(x11_sockets, getuid()))
+		return true;
 	const char *runtime_dir = getenv("XDG_RUNTIME_DIR");
 	return runtime_dir != NULL &&
 		poop_other_display_answers(runtime_dir, session->listener->name);
