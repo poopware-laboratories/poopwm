@@ -171,6 +171,11 @@ lid switches are ignored so far.
   because windows also move without it.
 - **The focus** gets the keys. Only a click or a shortcut moves it, never the cursor alone.
   The app that was clicked learns about the click afterwards.
+- **An app that asks for the focus,** `src/platform/activation.c`, gets it only if the user's
+  last key or button press went to the app that passes it on, such as a click on a link. The
+  next press ends that, so that no window takes the keys from somebody who types. Everybody
+  else gets an orange border until the window has the focus. We handle this protocol
+  ourselves, because wlroots drops such requests without telling us.
 
 When a device is unplugged, its keys and buttons are released. wlroots forgets modifiers
 there and does not end the frame of the buttons, so we do both.
