@@ -34,6 +34,7 @@ platform_dep = declare_dependency(
 		'platform/autostart_files.c',
 		'platform/clock.c',
 		'platform/input.c',
+		'platform/keyboard.c',
 		'platform/launcher.c',
 		'platform/listen_socket.c',
 		'platform/priority.c',
