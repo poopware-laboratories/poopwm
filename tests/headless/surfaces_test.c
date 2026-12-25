@@ -84,6 +84,22 @@ POOP_TEST(color_area, edge, it_can_be_see_through) {
 	log_out();
 }
 
+// Also if it has been see-through before.
+POOP_TEST(color_area, edge, it_can_fade) {
+	log_in();
+	struct wp_alpha_modifier_surface_v1 *opacity =
+		poop_app_watch_opacity(&window);
+	poop_app_fill(&window, WIDTH, HEIGHT, GREEN, 1);
+	wp_alpha_modifier_surface_v1_set_multiplier(opacity, UINT32_MAX / 2);
+	poop_app_fill(&window, WIDTH, HEIGHT, GREEN, 1);
+	uint32_t half = look_at(100, 50);
+	assert_is_between(half, GREEN, empty);
+	poop_app_fill(&window, WIDTH, HEIGHT, GREEN, 0.5);
+	assert_is_between(look_at(100, 50), half, empty);
+	wp_alpha_modifier_surface_v1_destroy(opacity);
+	log_out();
+}
+
 POOP_TEST(color_area, failure, without_a_size_it_is_only_a_dot) {
 	log_in();
 	poop_app_fill(&window, -1, -1, GREEN, 1); // -1 stands for no size
@@ -121,6 +137,18 @@ POOP_TEST(transparency, edge, it_changes_with_the_next_picture) {
 	wp_alpha_modifier_surface_v1_destroy(opacity);
 	poop_app_draw(&window, WIDTH, HEIGHT);
 	assert_int_equal(look_at(100, 50), RED);
+	log_out();
+}
+
+// The window has the same size all the time, but no longer hides what is there.
+POOP_TEST(transparency, edge, what_is_below_appears) {
+	log_in();
+	poop_app_fill(&window, WIDTH, HEIGHT, GREEN, 0.5);
+	assert_is_between(look_at(100, 50), GREEN, empty);
+	poop_app_fill(&window, WIDTH, HEIGHT, GREEN, 1);
+	assert_int_equal(look_at(100, 50), GREEN);
+	poop_app_fill(&window, WIDTH, HEIGHT, GREEN, 0);
+	assert_int_equal(look_at(100, 50), empty);
 	log_out();
 }
 
@@ -198,9 +226,11 @@ int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(color_area, normal, it_fills_the_window),
 		POOP_CASE(color_area, edge, it_can_be_see_through),
+		POOP_CASE(color_area, edge, it_can_fade),
 		POOP_CASE(color_area, failure, without_a_size_it_is_only_a_dot),
 		POOP_CASE(transparency, normal, a_window_can_fade),
 		POOP_CASE(transparency, edge, it_changes_with_the_next_picture),
+		POOP_CASE(transparency, edge, what_is_below_appears),
 		POOP_CASE(transparency, failure, asking_twice_ends_only_the_app),
 		POOP_CASE(showing, normal, an_app_learns_when_it_was_visible),
 		POOP_CASE(showing, edge, only_the_newest_picture_counts),

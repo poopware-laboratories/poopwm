@@ -93,22 +93,30 @@ def march(native):
 
 
 def sync_subprojects(source):
-    """Meson leaves existing checkouts alone, so moved pins and edited packagefiles need a push."""
+    """Meson leaves existing checkouts alone, so moved pins, patches and edited packagefiles need
+    a push."""
+    overlays = source / "subprojects" / "packagefiles"
     for path in sorted((source / "subprojects").glob("*.wrap")):
         checkout = path.with_suffix("")
         if not checkout.is_dir():  # or an archive, whose directory has the version in its name
             continue
         wanted = wrap.revision(path.read_text())
+        patches = [overlays / name for name in wrap.patches(path.read_text())]
         # A link leads to our own checkouts, which share_subprojects found to match.
-        if checkout.is_symlink() or wrap.is_current(checkout, wanted):
+        if checkout.is_symlink() or (
+            wrap.is_current(checkout, wanted) and wrap.is_patched(checkout, patches)
+        ):
             continue
         print(f"{checkout.name}: moving to {wanted}", flush=True)
+        # It puts what has changed there into a stash, and that includes our patches.
         run("meson", "subprojects", "update", "--sourcedir", source, checkout.name, quiet=True)
         if not wrap.is_current(checkout, wanted):
             raise CommandFailed(f"{checkout} is not at {wanted}; delete it to download it again")
+        if patches:
+            run("git", "-C", checkout, "apply", *patches, quiet=True)
 
-    overlays = source / "subprojects" / "packagefiles"
-    for overlay in (path for path in overlays.rglob("*") if path.is_file()):
+    files = (path for path in overlays.rglob("*") if path.is_file())
+    for overlay in (path for path in files if path.suffix != ".patch"):
         relative = overlay.relative_to(overlays)
         target = source / "subprojects" / relative
         checkout = source / "subprojects" / relative.parts[0]

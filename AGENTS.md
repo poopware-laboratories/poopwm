@@ -79,7 +79,8 @@ LLVM style, enforced by `tools/dev lint`, with these points settled for us:
   sanitizer. Release builds zero them.
 - Check every allocation. mimalloc is fast, but it does not prevent memory errors.
 - The wlroots API is unstable. Read the pinned source in `subprojects/wlroots`;
-  don't rely on memory or on documentation for a release.
+  don't rely on memory or on documentation for a release. To fix a mistake in it,
+  add a [patch](docs/building.md#patches).
 - Never run PoopWM on the user's TTY. Use `WLR_BACKENDS=headless`.
 - Report what happened, including failures. Don't claim a result you didn't see.
 
