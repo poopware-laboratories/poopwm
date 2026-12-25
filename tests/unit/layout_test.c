@@ -1,0 +1,601 @@
+#include "poopwm/core/layout.h"
+
+#include "poop_test.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+// The linker routes calloc here, so that a test can run out of memory.
+static bool fail_calloc;
+
+// NOLINTBEGIN(bugprone-reserved-identifier): ld --wrap dictates these names
+void *__real_calloc(size_t count, size_t size);
+void *__wrap_calloc(size_t count, size_t size);
+void *__wrap_calloc(size_t count, size_t size) {
+	if (fail_calloc) {
+		fail_calloc = false;
+		return NULL;
+	}
+	return __real_calloc(count, size);
+}
+// NOLINTEND(bugprone-reserved-identifier): ld --wrap dictates these names
+
+static struct poop_rect area(int x, int y, int width, int height) {
+	return (struct poop_rect){.x = x, .y = y, .width = width, .height = height};
+}
+
+static struct poop_layout *create_layout(void) {
+	struct poop_layout *layout = poop_layout_create();
+	assert_non_null(layout);
+	return layout;
+}
+
+static void add(struct poop_layout *layout, poop_window window) {
+	assert_true(poop_layout_add(layout, window));
+}
+
+static void expect_rects(struct poop_layout *layout, struct poop_rect root,
+	const struct poop_window_rect *expected, size_t count) {
+	struct poop_window_rect rects[8];
+	size_t arranged = poop_layout_arrange(layout, root, rects, 8);
+	assert_int_equal(arranged, count);
+	for (size_t i = 0; i < count; i++) {
+		assert_int_equal(rects[i].window, expected[i].window);
+		assert_int_equal(rects[i].rect.x, expected[i].rect.x);
+		assert_int_equal(rects[i].rect.y, expected[i].rect.y);
+		assert_int_equal(rects[i].rect.width, expected[i].rect.width);
+		assert_int_equal(rects[i].rect.height, expected[i].rect.height);
+	}
+}
+
+static struct poop_rect rect_of(
+	struct poop_layout *layout, poop_window window, struct poop_rect root) {
+	struct poop_window_rect rects[8];
+	size_t count = poop_layout_arrange(layout, root, rects, 8);
+	for (size_t i = 0; i < count; i++)
+		if (rects[i].window == window)
+			return rects[i].rect;
+	fail_msg("window %llu is not in the layout", (unsigned long long)window);
+	return area(0, 0, 0, 0);
+}
+
+POOP_TEST(layout, normal, starts_empty) {
+	struct poop_layout *layout = create_layout();
+	assert_int_equal(poop_layout_focused(layout), 0);
+	assert_int_equal(poop_layout_count(layout), 0);
+	struct poop_window_rect rects[1];
+	assert_int_equal(
+		poop_layout_arrange(layout, area(0, 0, 100, 100), rects, 1), 0);
+	poop_layout_destroy(layout);
+	poop_layout_destroy(NULL);
+}
+
+POOP_TEST(layout, edge, destroy_accepts_null) {
+	struct poop_layout *layout = create_layout();
+	poop_layout_destroy(layout);
+	poop_layout_destroy(NULL);
+}
+
+POOP_TEST(layout, failure, refuses_to_be_created_without_memory) {
+	struct poop_layout *layout = create_layout();
+	poop_layout_destroy(layout);
+	fail_calloc = true;
+	assert_null(poop_layout_create());
+	fail_calloc = false;
+}
+
+POOP_TEST(layout_add, normal, the_first_window_fills_the_root) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	assert_int_equal(poop_layout_focused(layout), 1);
+	assert_int_equal(poop_layout_count(layout), 1);
+	expect_rects(layout, area(10, 20, 100, 50),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {10, 20, 100, 50}}},
+		1);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_add, normal, the_second_window_splits_side_by_side) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	assert_int_equal(poop_layout_focused(layout), 2);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 50, 100}},
+			{.window = 2, .rect = {50, 0, 50, 100}}},
+		2);
+	poop_layout_destroy(layout);
+}
+
+// A new window takes half of the space of the focused one.
+POOP_TEST(layout_add, edge, a_third_window_splits_the_focused_one) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	add(layout, 3);
+	assert_int_equal(poop_layout_focused(layout), 3);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 50, 100}},
+			{.window = 2, .rect = {50, 0, 25, 100}},
+			{.window = 3, .rect = {75, 0, 25, 100}}},
+		3);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_add, edge, a_split_puts_the_next_window_below) {
+	struct poop_layout *layout = create_layout();
+	assert_true(poop_layout_split(layout, POOP_SPLIT_VERTICAL));
+	add(layout, 1);
+	add(layout, 2);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 100, 50}},
+			{.window = 2, .rect = {0, 50, 100, 50}}},
+		2);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_add, edge, a_split_nests_inside_another) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	assert_true(poop_layout_focus(layout, 1));
+	assert_true(poop_layout_split(layout, POOP_SPLIT_VERTICAL));
+	add(layout, 3);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){{.window = 1, .rect = {0, 0, 50, 50}},
+			{.window = 3, .rect = {0, 50, 50, 50}},
+			{.window = 2, .rect = {50, 0, 50, 100}}},
+		3);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_add, failure, refuses_a_window_that_is_already_there) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	assert_false(poop_layout_add(layout, 1));
+	assert_int_equal(poop_layout_count(layout), 1);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_add, failure, keeps_the_tree_when_memory_runs_out) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	fail_calloc = true;
+	assert_false(poop_layout_add(layout, 2));
+	fail_calloc = false;
+	assert_int_equal(poop_layout_count(layout), 1);
+	assert_int_equal(poop_layout_focused(layout), 1);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_remove, normal, removes_the_focused_window) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	add(layout, 3);
+	assert_true(poop_layout_focus(layout, 2));
+	assert_true(poop_layout_remove(layout, 2));
+	assert_int_equal(poop_layout_count(layout), 2);
+	assert_int_equal(poop_layout_focused(layout), 3);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 66, 100}},
+			{.window = 3, .rect = {66, 0, 34, 100}}},
+		2);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_remove, edge, keeps_the_focus_of_another_window) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	add(layout, 3);
+	assert_true(poop_layout_remove(layout, 1));
+	assert_int_equal(poop_layout_focused(layout), 3);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){
+			{.window = 2, .rect = {0, 0, 50, 100}},
+			{.window = 3, .rect = {50, 0, 50, 100}}},
+		2);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_remove, edge, focuses_the_previous_window_at_the_end) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	add(layout, 3);
+	assert_true(poop_layout_remove(layout, 3));
+	assert_int_equal(poop_layout_focused(layout), 2);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_remove, edge, the_last_window_empties_the_layout) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	assert_true(poop_layout_remove(layout, 1));
+	assert_int_equal(poop_layout_count(layout), 0);
+	assert_int_equal(poop_layout_focused(layout), 0);
+	struct poop_window_rect rects[1];
+	assert_int_equal(
+		poop_layout_arrange(layout, area(0, 0, 100, 100), rects, 1), 0);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_remove, edge, collapses_a_container_with_one_child) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	assert_true(poop_layout_focus(layout, 1));
+	assert_true(poop_layout_split(layout, POOP_SPLIT_VERTICAL));
+	add(layout, 3);
+	assert_true(poop_layout_remove(layout, 3));
+	assert_int_equal(poop_layout_count(layout), 2);
+	assert_int_equal(poop_layout_focused(layout), 2);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 50, 100}},
+			{.window = 2, .rect = {50, 0, 50, 100}}},
+		2);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_remove, edge, drops_a_container_without_children) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	assert_true(poop_layout_focus(layout, 1));
+	assert_true(poop_layout_split(layout, POOP_SPLIT_VERTICAL));
+	assert_true(poop_layout_remove(layout, 1));
+	assert_int_equal(poop_layout_count(layout), 1);
+	assert_int_equal(poop_layout_focused(layout), 2);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){
+			{.window = 2, .rect = {0, 0, 100, 100}}},
+		1);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_remove, failure, refuses_a_window_that_is_not_there) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	assert_false(poop_layout_remove(layout, 99));
+	assert_int_equal(poop_layout_count(layout), 1);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_focus, normal, gives_the_focus_to_a_window) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	assert_true(poop_layout_focus(layout, 1));
+	assert_int_equal(poop_layout_focused(layout), 1);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_focus, edge, next_and_previous_wrap_around) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	add(layout, 3);
+	assert_true(poop_layout_focus(layout, 3));
+	assert_true(poop_layout_focus_next(layout, false));
+	assert_int_equal(poop_layout_focused(layout), 1);
+	assert_true(poop_layout_focus_next(layout, true));
+	assert_int_equal(poop_layout_focused(layout), 3);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_focus, failure, refuses_a_window_that_is_not_there) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	assert_false(poop_layout_focus(layout, 99));
+	assert_int_equal(poop_layout_focused(layout), 1);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_focus, failure, an_empty_layout_has_nothing_to_focus) {
+	struct poop_layout *layout = create_layout();
+	assert_false(poop_layout_focus_next(layout, false));
+	assert_false(poop_layout_focus_next(layout, true));
+	assert_int_equal(poop_layout_focused(layout), 0);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_focus_direction, normal, moves_to_the_window_on_the_right) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 50, 100}},
+			{.window = 2, .rect = {50, 0, 50, 100}}},
+		2);
+	assert_true(poop_layout_focus(layout, 1));
+	assert_true(poop_layout_focus_direction(layout, POOP_DIRECTION_RIGHT));
+	assert_int_equal(poop_layout_focused(layout), 2);
+	assert_false(poop_layout_focus_direction(layout, POOP_DIRECTION_RIGHT));
+	assert_int_equal(poop_layout_focused(layout), 2);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_focus_direction, edge, crosses_nested_splits) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	assert_true(poop_layout_focus(layout, 1));
+	assert_true(poop_layout_split(layout, POOP_SPLIT_VERTICAL));
+	add(layout, 3);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){{.window = 1, .rect = {0, 0, 50, 50}},
+			{.window = 3, .rect = {0, 50, 50, 50}},
+			{.window = 2, .rect = {50, 0, 50, 100}}},
+		3);
+	assert_true(poop_layout_focus(layout, 1));
+	assert_true(poop_layout_focus_direction(layout, POOP_DIRECTION_DOWN));
+	assert_int_equal(poop_layout_focused(layout), 3);
+	assert_true(poop_layout_focus_direction(layout, POOP_DIRECTION_RIGHT));
+	assert_int_equal(poop_layout_focused(layout), 2);
+	assert_true(poop_layout_focus_direction(layout, POOP_DIRECTION_LEFT));
+	assert_int_equal(poop_layout_focused(layout), 1);
+	assert_false(poop_layout_focus_direction(layout, POOP_DIRECTION_UP));
+	assert_int_equal(poop_layout_focused(layout), 1);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_focus_direction, failure, needs_an_arrangement) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	assert_false(poop_layout_focus_direction(layout, POOP_DIRECTION_LEFT));
+	assert_int_equal(poop_layout_focused(layout), 2);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_split, normal, wraps_the_focused_window) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	assert_true(poop_layout_focus(layout, 1));
+	assert_true(poop_layout_split(layout, POOP_SPLIT_VERTICAL));
+	add(layout, 3);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){{.window = 1, .rect = {0, 0, 50, 50}},
+			{.window = 3, .rect = {0, 50, 50, 50}},
+			{.window = 2, .rect = {50, 0, 50, 100}}},
+		3);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_split, edge, before_the_first_window_sets_the_root) {
+	struct poop_layout *layout = create_layout();
+	assert_true(poop_layout_split(layout, POOP_SPLIT_VERTICAL));
+	add(layout, 1);
+	add(layout, 2);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 100, 50}},
+			{.window = 2, .rect = {0, 50, 100, 50}}},
+		2);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_split, failure, refuses_an_unknown_orientation) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	// The point of this test is a value outside the enum.
+	// NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange): see above
+	enum poop_split out_of_range = (enum poop_split)99;
+	assert_false(poop_layout_split(layout, out_of_range));
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 50, 100}},
+			{.window = 2, .rect = {50, 0, 50, 100}}},
+		2);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_resize, normal, moves_the_boundary) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 50, 100}},
+			{.window = 2, .rect = {50, 0, 50, 100}}},
+		2);
+	assert_true(poop_layout_focus(layout, 1));
+	assert_true(poop_layout_resize(layout, POOP_DIRECTION_RIGHT, 10));
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 60, 100}},
+			{.window = 2, .rect = {60, 0, 40, 100}}},
+		2);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_resize, edge, stops_at_the_minimum) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 50, 100}},
+			{.window = 2, .rect = {50, 0, 50, 100}}},
+		2);
+	assert_true(poop_layout_focus(layout, 1));
+	for (int i = 0; i < 100; i++)
+		if (!poop_layout_resize(layout, POOP_DIRECTION_RIGHT, 10))
+			break;
+	assert_false(poop_layout_resize(layout, POOP_DIRECTION_RIGHT, 10));
+	struct poop_rect left = rect_of(layout, 1, area(0, 0, 100, 100));
+	struct poop_rect right = rect_of(layout, 2, area(0, 0, 100, 100));
+	assert_true(left.width > 0);
+	assert_true(right.width > 0);
+	assert_int_equal(left.width + right.width, 100);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_resize, edge, uses_the_nearest_split) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	assert_true(poop_layout_focus(layout, 1));
+	assert_true(poop_layout_split(layout, POOP_SPLIT_VERTICAL));
+	add(layout, 3);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){{.window = 1, .rect = {0, 0, 50, 50}},
+			{.window = 3, .rect = {0, 50, 50, 50}},
+			{.window = 2, .rect = {50, 0, 50, 100}}},
+		3);
+	assert_true(poop_layout_focus(layout, 3));
+	assert_true(poop_layout_resize(layout, POOP_DIRECTION_RIGHT, 10));
+	struct poop_rect grown = rect_of(layout, 3, area(0, 0, 100, 100));
+	assert_int_equal(grown.width, 60);
+	assert_true(poop_layout_resize(layout, POOP_DIRECTION_UP, 10));
+	grown = rect_of(layout, 3, area(0, 0, 100, 100));
+	assert_int_equal(grown.height, 60);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_resize, edge, grows_towards_the_next_window) {
+	struct poop_layout *layout = create_layout();
+	assert_true(poop_layout_split(layout, POOP_SPLIT_VERTICAL));
+	add(layout, 1);
+	add(layout, 2);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 100, 50}},
+			{.window = 2, .rect = {0, 50, 100, 50}}},
+		2);
+	assert_true(poop_layout_focus(layout, 1));
+	assert_true(poop_layout_resize(layout, POOP_DIRECTION_DOWN, 10));
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 100, 60}},
+			{.window = 2, .rect = {0, 60, 100, 40}}},
+		2);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_resize, failure, needs_a_neighbor) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	expect_rects(layout, area(0, 0, 100, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 100, 100}}},
+		1);
+	assert_false(poop_layout_resize(layout, POOP_DIRECTION_RIGHT, 10));
+	assert_false(poop_layout_resize(layout, POOP_DIRECTION_DOWN, 10));
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_resize, failure, needs_an_arrangement) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	assert_true(poop_layout_focus(layout, 1));
+	assert_false(poop_layout_resize(layout, POOP_DIRECTION_RIGHT, 10));
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_arrange, normal, fills_the_root) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	expect_rects(layout, area(10, 20, 100, 50),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {10, 20, 50, 50}},
+			{.window = 2, .rect = {60, 20, 50, 50}}},
+		2);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_arrange, edge, rounds_without_gaps) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	expect_rects(layout, area(0, 0, 101, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 50, 100}},
+			{.window = 2, .rect = {50, 0, 51, 100}}},
+		2);
+	add(layout, 3);
+	expect_rects(layout, area(0, 0, 101, 100),
+		(const struct poop_window_rect[]){
+			{.window = 1, .rect = {0, 0, 50, 100}},
+			{.window = 2, .rect = {50, 0, 25, 100}},
+			{.window = 3, .rect = {75, 0, 26, 100}}},
+		3);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_arrange, edge, writes_only_what_fits) {
+	struct poop_layout *layout = create_layout();
+	add(layout, 1);
+	add(layout, 2);
+	struct poop_window_rect one[1];
+	assert_int_equal(
+		poop_layout_arrange(layout, area(0, 0, 100, 100), one, 1), 2);
+	assert_int_equal(one[0].window, 1);
+	assert_int_equal(
+		poop_layout_arrange(layout, area(0, 0, 100, 100), NULL, 0), 2);
+	poop_layout_destroy(layout);
+}
+
+POOP_TEST(layout_arrange, failure, an_empty_layout_arranges_nothing) {
+	struct poop_layout *layout = create_layout();
+	assert_int_equal(
+		poop_layout_arrange(layout, area(0, 0, 100, 100), NULL, 0), 0);
+	poop_layout_destroy(layout);
+}
+
+int main(void) {
+	const struct CMUnitTest cases[] = {
+		POOP_CASE(layout, normal, starts_empty),
+		POOP_CASE(layout, edge, destroy_accepts_null),
+		POOP_CASE(layout, failure, refuses_to_be_created_without_memory),
+		POOP_CASE(layout_add, normal, the_first_window_fills_the_root),
+		POOP_CASE(layout_add, normal, the_second_window_splits_side_by_side),
+		POOP_CASE(layout_add, edge, a_third_window_splits_the_focused_one),
+		POOP_CASE(layout_add, edge, a_split_puts_the_next_window_below),
+		POOP_CASE(layout_add, edge, a_split_nests_inside_another),
+		POOP_CASE(layout_add, failure, refuses_a_window_that_is_already_there),
+		POOP_CASE(layout_add, failure, keeps_the_tree_when_memory_runs_out),
+		POOP_CASE(layout_remove, normal, removes_the_focused_window),
+		POOP_CASE(layout_remove, edge, keeps_the_focus_of_another_window),
+		POOP_CASE(layout_remove, edge, focuses_the_previous_window_at_the_end),
+		POOP_CASE(layout_remove, edge, the_last_window_empties_the_layout),
+		POOP_CASE(layout_remove, edge, collapses_a_container_with_one_child),
+		POOP_CASE(layout_remove, edge, drops_a_container_without_children),
+		POOP_CASE(layout_remove, failure, refuses_a_window_that_is_not_there),
+		POOP_CASE(layout_focus, normal, gives_the_focus_to_a_window),
+		POOP_CASE(layout_focus, edge, next_and_previous_wrap_around),
+		POOP_CASE(layout_focus, failure, refuses_a_window_that_is_not_there),
+		POOP_CASE(layout_focus, failure, an_empty_layout_has_nothing_to_focus),
+		POOP_CASE(
+			layout_focus_direction, normal, moves_to_the_window_on_the_right),
+		POOP_CASE(layout_focus_direction, edge, crosses_nested_splits),
+		POOP_CASE(layout_focus_direction, failure, needs_an_arrangement),
+		POOP_CASE(layout_split, normal, wraps_the_focused_window),
+		POOP_CASE(layout_split, edge, before_the_first_window_sets_the_root),
+		POOP_CASE(layout_split, failure, refuses_an_unknown_orientation),
+		POOP_CASE(layout_resize, normal, moves_the_boundary),
+		POOP_CASE(layout_resize, edge, stops_at_the_minimum),
+		POOP_CASE(layout_resize, edge, uses_the_nearest_split),
+		POOP_CASE(layout_resize, edge, grows_towards_the_next_window),
+		POOP_CASE(layout_resize, failure, needs_a_neighbor),
+		POOP_CASE(layout_resize, failure, needs_an_arrangement),
+		POOP_CASE(layout_arrange, normal, fills_the_root),
+		POOP_CASE(layout_arrange, edge, rounds_without_gaps),
+		POOP_CASE(layout_arrange, edge, writes_only_what_fits),
+		POOP_CASE(layout_arrange, failure, an_empty_layout_arranges_nothing),
+	};
+	return POOP_RUN(cases);
+}
