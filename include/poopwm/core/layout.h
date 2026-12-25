@@ -45,13 +45,15 @@ struct poop_layout *poop_layout_create(void);
 // Frees the layout and its nodes. NULL is allowed.
 void poop_layout_destroy(struct poop_layout *layout);
 
-// Adds window next to the focused one, or as the root when the layout is
-// empty. The new window gets the focus. A window that is already there is
-// refused. False on failure, and the layout is unchanged.
+// Adds window after the focused one, in the same container, and gives it the
+// focus. It gets as much space as the others there have on average, and they
+// keep their proportions. A window that is already there is refused. False on
+// failure, and the layout is unchanged.
 bool poop_layout_add(struct poop_layout *layout, poop_window window);
 
-// Removes window, collapses containers that are left with one child, and gives
-// the focus to the next window, or the previous one. False if it is not there.
+// Removes window. The others in its container get its space, in proportion to
+// theirs, and the one that had the focus last gets it back. A container that is
+// left with one child goes too. False if window is not there.
 bool poop_layout_remove(struct poop_layout *layout, poop_window window);
 
 // The focused window, or 0 when the layout is empty.
@@ -67,25 +69,28 @@ bool poop_layout_focus(struct poop_layout *layout, poop_window window);
 // around. False when the layout is empty.
 bool poop_layout_focus_next(struct poop_layout *layout, bool previous);
 
-// Gives the focus to the nearest window in that direction, by the rectangles
-// of the last arrangement. False if there is none or nothing was arranged.
+// Gives the focus to the window beside the focused one in that direction. Of
+// several, it is the one that had the focus last. False if there is none or
+// nothing was arranged.
 bool poop_layout_focus_direction(
 	struct poop_layout *layout, enum poop_direction direction);
 
 // Wraps the focused window in a container with that orientation, so that the
-// next window joins it there. On an empty layout it sets the orientation of
-// the first container. False for an unknown orientation.
+// next window joins it there. If it is alone in its container already, or the
+// layout is empty, this turns the container instead. False for an unknown
+// orientation or without memory, and the layout is unchanged.
 bool poop_layout_split(struct poop_layout *layout, enum poop_split split);
 
-// Moves pixels of space between the focused window and its neighbor in that
-// direction. Positive pixels grow the focused window. False when there is no
-// neighbor in that direction or nothing was arranged.
+// Moves the border of the focused window in that direction by so many pixels.
+// Positive ones make the window larger. Neither side gets smaller than a
+// twentieth of the container. False if the border can't move, or nothing was
+// arranged.
 bool poop_layout_resize(
 	struct poop_layout *layout, enum poop_direction direction, int pixels);
 
 // Fills out with the rectangle of each window inside root, in tree order, and
-// returns how many windows there are. Writes at most capacity entries.
-// Remembers root for directional focus and resize.
+// returns how many windows there are. They leave no gaps. Writes at most
+// capacity entries. Remembers root for directional focus and resize.
 size_t poop_layout_arrange(struct poop_layout *layout, struct poop_rect root,
 	struct poop_window_rect *out, size_t capacity);
 
