@@ -9,6 +9,7 @@
 #include "poopwm/core/sync.h"
 #include "poopwm/platform/launcher.h"
 
+#include <wayland-client-protocol.h>
 #include <wayland-server-core.h>
 #include <wayland-util.h>
 #include <wlr/backend.h>
@@ -708,7 +709,20 @@ POOP_TEST(server_apps, normal, a_click_moves_the_focus) {
 	stop_with_app(server, &app);
 }
 
-// The window came there after the cursor.
+static void handle_frame(
+	void *data, struct wl_callback *callback, uint32_t time) {
+	(void)callback;
+	(void)time;
+	bool *may_draw = data;
+	*may_draw = true;
+}
+
+static const struct wl_callback_listener frame_listener = {
+	.done = handle_frame,
+};
+
+// The window came there after the cursor. The app also learns that it may draw
+// again.
 POOP_TEST(server_apps, edge, each_frame_looks_below_the_cursor) {
 	struct poop_app app;
 	struct poop_app_window window;
@@ -716,8 +730,16 @@ POOP_TEST(server_apps, edge, each_frame_looks_below_the_cursor) {
 	struct wlr_output *output =
 		wlr_output_layout_output_at(last_layout, 100, 50);
 	assert_non_null(output);
+	bool may_draw = false;
+	struct wl_callback *frame = wl_surface_frame(window.surface);
+	assert_non_null(frame);
+	(void)wl_callback_add_listener(frame, &frame_listener, &may_draw);
+	poop_app_draw(&window, 196, 96);
+	assert_false(may_draw);
 	wl_signal_emit_mutable(&output->events.frame, output);
 	poop_app_sync(&app);
+	assert_true(may_draw);
+	wl_callback_destroy(frame);
 	assert_ptr_equal(app.pointed, window.surface);
 	assert_int_equal(app.x, 98);
 	assert_int_equal(app.y, 48);
