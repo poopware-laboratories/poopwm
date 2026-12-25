@@ -370,6 +370,17 @@ POOP_TEST(services, edge, logout_ends_apps_in_safe_mode) {
 	poop_desktop_stop(&desktop);
 }
 
+// A stop cancels a start of the same unit that is still waiting. systemd tells
+// about the end of that job, too, and even before it answers.
+POOP_TEST(services, edge, a_canceled_job_is_not_the_end_of_ours) {
+	struct poop_desktop desktop = start_desktop_with("SERVICES_OLD_JOB", "1");
+	struct poop_process session =
+		start_with_request("launch in safe mode", "/bin/sh");
+	const char *line = read_app();
+	expect_apps_to_end(&session, line);
+	poop_desktop_stop(&desktop);
+}
+
 // It keeps graphical-session.target, so that would not end them.
 POOP_TEST(services, edge, logout_ends_apps_next_to_a_later_session) {
 	struct poop_desktop desktop = poop_desktop_start();
@@ -479,6 +490,7 @@ int main(void) {
 		POOP_CASE(services, normal, apps_get_the_environment_of_the_session),
 		POOP_CASE(services, edge, a_relative_path_still_finds_the_app),
 		POOP_CASE(services, edge, logout_ends_apps_in_safe_mode),
+		POOP_CASE(services, edge, a_canceled_job_is_not_the_end_of_ours),
 		POOP_CASE(services, edge, logout_ends_apps_next_to_a_later_session),
 		POOP_CASE(services, failure, apps_that_are_gone_are_no_problem),
 		POOP_CASE(services, failure, a_silent_systemd_is_named_for_an_app),

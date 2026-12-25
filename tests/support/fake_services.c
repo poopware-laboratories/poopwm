@@ -7,6 +7,7 @@
 //   $SERVICES_TARGET   the state of graphical-session.target, or inactive
 //   $SERVICES_LEFT     set if poopwm-session.target is active
 //   $SERVICES_NO_UNIT  set if it knows no unit
+//   $SERVICES_OLD_JOB  set if a stop cancels an earlier job of the same unit
 // The job of a unit is over a moment after its start or stop. It notes that,
 // too, unless "JobRemoved" is silent, and tells those who have subscribed. With
 // --activate as the first argument, it asks the bus to start the service in the
@@ -94,10 +95,14 @@ static bool note(sd_bus_message *message, const char *method) {
 	return fclose(log) == 0 && noted;
 }
 
-static int send_job_removed(sd_bus *bus, const char *unit) {
+#define OUR_JOB "/org/freedesktop/systemd1/job/1"
+#define OTHER_JOB "/org/freedesktop/systemd1/job/2"
+
+static int send_job_removed(
+	sd_bus *bus, const char *job, const char *unit, const char *result) {
 	return sd_bus_emit_signal(bus, "/org/freedesktop/systemd1",
-		"org.freedesktop.systemd1.Manager", "JobRemoved", "uoss", (uint32_t)1,
-		"/org/freedesktop/systemd1/job/1", unit, "done");
+		"org.freedesktop.systemd1.Manager", "JobRemoved", "uoss",
+		(uint32_t)(job[strlen(job) - 1] - '0'), job, unit, result);
 }
 
 static int run_job(sd_bus_message *message) {
@@ -108,13 +113,15 @@ static int run_job(sd_bus_message *message) {
 	if (getenv("SERVICES_NO_UNIT") != NULL)
 		return sd_bus_reply_method_errorf(message,
 			"org.freedesktop.systemd1.NoSuchUnit", "Unit %s not found.", unit);
-	int result = sd_bus_reply_method_return(
-		message, "o", "/org/freedesktop/systemd1/job/1");
+	sd_bus *bus = sd_bus_message_get_bus(message);
+	// Like systemd, before the answer.
+	if (has_subscriber && getenv("SERVICES_OLD_JOB") != NULL)
+		(void)send_job_removed(bus, OTHER_JOB, unit, "canceled");
+	int result = sd_bus_reply_method_return(message, "o", OUR_JOB);
 	if (result < 0 || is_named("SERVICES_SILENT", "JobRemoved"))
 		return result;
-	sd_bus *bus = sd_bus_message_get_bus(message);
 	if (has_subscriber)
-		(void)send_job_removed(bus, "other.service");
+		(void)send_job_removed(bus, OTHER_JOB, "other.service", "done");
 	(void)sd_bus_flush(bus);
 	poll(NULL, 0, 150);
 	const char *path = getenv("SERVICES_LOG");
@@ -123,7 +130,7 @@ static int run_job(sd_bus_message *message) {
 		return -1;
 	(void)fprintf(log, "JobRemoved %s\n", unit);
 	(void)fclose(log);
-	return has_subscriber ? send_job_removed(bus, unit) : 1;
+	return has_subscriber ? send_job_removed(bus, OUR_JOB, unit, "done") : 1;
 }
 
 static const char *unit_state(const char *unit) {
