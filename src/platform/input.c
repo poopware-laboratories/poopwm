@@ -109,8 +109,8 @@ enum poop_error poop_input_create(struct poop_input **out,
 		error = poop_pointers_create(&input->pointers, input->seat, layout,
 			scene, input->drags, input->press, handler);
 	if (error == POOP_OK) {
-		input->programs =
-			poop_virtual_input_create(display, input->idle, input->keyboards);
+		input->programs = poop_virtual_input_create(
+			display, input->idle, input->keyboards, input->pointers);
 		if (input->programs == NULL)
 			error = POOP_ERR_MEMORY;
 	}

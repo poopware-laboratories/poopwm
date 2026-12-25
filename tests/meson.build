@@ -152,6 +152,7 @@ app_headers += [
 	wlroots_headers['wlr-gamma-control-unstable-v1'],
 	wlroots_headers['wlr-output-power-management-unstable-v1'],
 	wlroots_headers['wlr-screencopy-unstable-v1'],
+	wlroots_headers['wlr-virtual-pointer-unstable-v1'],
 ]
 app_dep = declare_dependency(
 	dependencies: dependency('wayland-client'),

@@ -1,5 +1,6 @@
-// A program such as wtype, which types for the user, and two apps with a window
-// each. Its keyboard has a layout of its own, with letters that ours lacks.
+// A program such as wtype or wlrctl, which types and clicks for the user, and
+// two apps with a window each. Its keyboard has a layout of its own, with
+// letters that ours lacks.
 #include "app.h"
 #include "devices.h"
 #include "poop_test.h"
@@ -8,6 +9,7 @@
 #include "poopwm/core/shortcut.h"
 
 #include <wayland-client-protocol.h>
+#include <wayland-util.h>
 #include <wlr/types/wlr_output.h>
 
 #include <stdbool.h>
@@ -15,6 +17,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <virtual-keyboard-unstable-v1-client-protocol.h>
+#include <wlr-virtual-pointer-unstable-v1-client-protocol.h>
 
 enum {
 	RED = 0xcc2222,
@@ -40,6 +43,8 @@ struct program {
 	struct poop_app app;
 	struct zwp_virtual_keyboard_manager_v1 *manager;
 	struct zwp_virtual_keyboard_v1 *keyboard;
+	struct zwlr_virtual_pointer_manager_v1 *mice;
+	struct zwlr_virtual_pointer_v1 *mouse; // or NULL
 };
 
 static struct poop_stage stage;
@@ -97,12 +102,17 @@ static void start_program(void) {
 		&program.app, &zwp_virtual_keyboard_manager_v1_interface, 1);
 	plug_keyboard();
 	set_layout();
+	program.mice = poop_app_bind(
+		&program.app, &zwlr_virtual_pointer_manager_v1_interface, 2);
 }
 
 static void stop_program(void) {
 	if (program.keyboard != NULL)
 		unplug_keyboard();
 	zwp_virtual_keyboard_manager_v1_destroy(program.manager);
+	if (program.mouse != NULL)
+		zwlr_virtual_pointer_v1_destroy(program.mouse);
+	zwlr_virtual_pointer_manager_v1_destroy(program.mice);
 	poop_app_stop(&program.app);
 }
 
@@ -154,6 +164,54 @@ static void hold(uint32_t modifiers) {
 static void tap_real(uint32_t key) {
 	poop_tap(0, key);
 	sync_all();
+}
+
+// NULL is all monitors.
+static void plug_mouse(struct wl_output *where) {
+	program.mouse =
+		zwlr_virtual_pointer_manager_v1_create_virtual_pointer_with_output(
+			program.mice, program.app.seat, where);
+	assert_non_null(program.mouse);
+	sync_all();
+}
+
+static void end_frame(void) {
+	zwlr_virtual_pointer_v1_frame(program.mouse);
+	sync_all();
+}
+
+// If all that it can reach were this large.
+static void point(uint32_t x, uint32_t y, uint32_t width, uint32_t height) {
+	zwlr_virtual_pointer_v1_motion_absolute(
+		program.mouse, 0, x, y, width, height);
+	end_frame();
+}
+
+static void move(int x, int y) {
+	zwlr_virtual_pointer_v1_motion(
+		program.mouse, 0, wl_fixed_from_int(x), wl_fixed_from_int(y));
+	end_frame();
+}
+
+static void press_button(void) {
+	zwlr_virtual_pointer_v1_button(
+		program.mouse, 0, BUTTON_LEFT, WL_POINTER_BUTTON_STATE_PRESSED);
+	end_frame();
+}
+
+static void release_button(void) {
+	zwlr_virtual_pointer_v1_button(
+		program.mouse, 0, BUTTON_LEFT, WL_POINTER_BUTTON_STATE_RELEASED);
+	end_frame();
+}
+
+static void make_dark(void) {
+	struct wlr_output_state state;
+	wlr_output_state_init(&state);
+	wlr_output_state_set_enabled(&state, false);
+	assert_true(wlr_output_commit_state(monitor, &state));
+	wlr_output_state_finish(&state);
+	assert_false(monitor->enabled);
 }
 
 POOP_TEST(typing, normal, the_app_with_the_focus_gets_it) {
@@ -290,12 +348,7 @@ POOP_TEST(typing, edge, no_real_keyboard_is_needed) {
 
 POOP_TEST(typing, edge, it_lights_a_dark_monitor) {
 	log_in();
-	struct wlr_output_state state;
-	wlr_output_state_init(&state);
-	wlr_output_state_set_enabled(&state, false);
-	assert_true(wlr_output_commit_state(monitor, &state));
-	wlr_output_state_finish(&state);
-	assert_false(monitor->enabled);
+	make_dark();
 	press(KEY_ACCENT);
 	assert_true(monitor->enabled);
 	log_out();
@@ -368,6 +421,137 @@ POOP_TEST(typing, failure, a_shortage_ends_at_most_the_program) {
 	log_out();
 }
 
+POOP_TEST(clicking, normal, the_window_below_gets_it) {
+	log_in();
+	plug_mouse(NULL);
+	point(52, 52, 200, 100);
+	assert_ptr_equal(app.pointed, left.surface);
+	assert_int_equal(app.x, 50);
+	assert_int_equal(app.y, 50);
+	press_button();
+	release_button();
+	assert_string_equal(app.clicks, "+272 -272 ");
+	assert_ptr_equal(app.focused, left.surface);
+	log_out();
+}
+
+POOP_TEST(clicking, normal, there_is_only_one_cursor) {
+	log_in();
+	plug_mouse(NULL);
+	poop_plug_mouse(stage.backend, 0);
+	poop_move_mouse_home(0);
+	poop_move_mouse(0, 52, 52);
+	move(100, 0);
+	assert_ptr_equal(other.pointed, right.surface);
+	assert_int_equal(other.x, 50);
+	poop_move_mouse(0, -90, 0);
+	sync_all();
+	assert_ptr_equal(app.pointed, left.surface);
+	assert_int_equal(app.x, 60);
+	log_out();
+}
+
+// For remote control that shows only one of them.
+POOP_TEST(clicking, edge, it_can_stay_on_one_monitor) {
+	log_in();
+	const struct wlr_output *second = poop_stage_add_monitor(&stage, 60, 40);
+	sync_all();
+	plug_mouse(program.app.extras.monitors[1]);
+	point(30, 20, 60, 40);
+	assert_int_not_equal(poop_stage_cursor_width(second), 0);
+	assert_null(other.pointed);
+	move(-150, 0);
+	assert_int_not_equal(poop_stage_cursor_width(second), 0);
+	assert_null(other.pointed);
+	log_out();
+}
+
+POOP_TEST(clicking, edge, that_monitor_may_go) {
+	log_in();
+	struct wlr_output *second = poop_stage_add_monitor(&stage, 60, 40);
+	sync_all();
+	plug_mouse(program.app.extras.monitors[1]);
+	wlr_output_destroy(second);
+	point(152, 52, 200, 100);
+	assert_ptr_equal(other.pointed, right.surface);
+	assert_int_equal(other.x, 50);
+	log_out();
+}
+
+POOP_TEST(clicking, edge, no_real_mouse_is_needed) {
+	log_in();
+	assert_null(other.pointer);
+	plug_mouse(NULL);
+	point(100, 0, 200, 100);
+	assert_non_null(other.pointer);
+	assert_int_not_equal(poop_stage_cursor_width(monitor), 0);
+	zwlr_virtual_pointer_v1_destroy(program.mouse);
+	program.mouse = NULL;
+	sync_all();
+	assert_null(other.pointer);
+	assert_int_equal(poop_stage_cursor_width(monitor), 0);
+	log_out();
+}
+
+POOP_TEST(clicking, edge, nonsense_does_not_lose_the_cursor) {
+	log_in();
+	plug_mouse(NULL);
+	point(UINT32_MAX, UINT32_MAX, 1, 1);
+	move(-40, -40);
+	assert_ptr_equal(other.pointed, right.surface);
+	point(1, 1, 0, 0);
+	assert_ptr_equal(other.pointed, right.surface);
+	log_out();
+}
+
+POOP_TEST(clicking, edge, it_lights_a_dark_monitor) {
+	log_in();
+	make_dark();
+	plug_mouse(NULL);
+	move(1, 1);
+	assert_false(monitor->enabled);
+	press_button();
+	assert_true(monitor->enabled);
+	log_out();
+}
+
+POOP_TEST(clicking, failure, a_crash_lets_go_of_the_buttons) {
+	log_in();
+	poop_plug_mouse(stage.backend, 0);
+	plug_mouse(NULL);
+	point(152, 52, 200, 100);
+	press_button();
+	poop_app_crash(&program.app);
+	poop_app_sync(&other);
+	assert_string_equal(other.clicks, "+272 -272 ");
+	poop_move_mouse(0, -100, 0);
+	poop_app_sync(&app);
+	assert_ptr_equal(app.pointed, left.surface);
+	log_out();
+}
+
+POOP_TEST(clicking, failure, a_shortage_ends_at_most_the_program) {
+	log_in();
+	int calls = 0;
+	bool has_worked = false;
+	while (!has_worked && calls < 100) {
+		calls_until_failure = ++calls;
+		plug_mouse(NULL);
+		has_worked = calls_until_failure > 0;
+		calls_until_failure = 0;
+		poop_app_sync(&other);
+		assert_false(other.is_broken);
+		if (!has_worked) {
+			stop_program();
+			start_program();
+		}
+	}
+	assert_int_in_range(calls, 3, 99);
+	point(152, 52, 200, 100);
+	assert_ptr_equal(other.pointed, right.surface);
+	log_out();
+}
+
 int main(void) {
 	static const struct CMUnitTest cases[] = {
 		POOP_CASE(typing, normal, the_app_with_the_focus_gets_it),
@@ -385,6 +569,15 @@ int main(void) {
 		POOP_CASE(
 			typing, failure, a_key_without_a_layout_ends_only_the_program),
 		POOP_CASE(typing, failure, a_shortage_ends_at_most_the_program),
+		POOP_CASE(clicking, normal, the_window_below_gets_it),
+		POOP_CASE(clicking, normal, there_is_only_one_cursor),
+		POOP_CASE(clicking, edge, it_can_stay_on_one_monitor),
+		POOP_CASE(clicking, edge, that_monitor_may_go),
+		POOP_CASE(clicking, edge, no_real_mouse_is_needed),
+		POOP_CASE(clicking, edge, nonsense_does_not_lose_the_cursor),
+		POOP_CASE(clicking, edge, it_lights_a_dark_monitor),
+		POOP_CASE(clicking, failure, a_crash_lets_go_of_the_buttons),
+		POOP_CASE(clicking, failure, a_shortage_ends_at_most_the_program),
 	};
 	return POOP_RUN(cases);
 }
