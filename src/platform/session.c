@@ -21,7 +21,6 @@
 
 #include <errno.h>
 #include <fcntl.h>
-#include <limits.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -30,7 +29,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -136,16 +134,8 @@ static void enter(struct session *session, enum phase phase, int timeout_ms) {
 }
 
 static bool has_neighbor(const struct session *session) {
-	// Always there, except in tests.
-	const char *x11_sockets = getenv("POOPWM_X11_SOCKETS");
-	if (x11_sockets == NULL)
-		x11_sockets = "/tmp/.X11-unix";
-	if (session->x11_search.has_found_one ||
-		poop_x11_server_answers(x11_sockets, getuid()))
-		return true;
-	const char *runtime_dir = getenv("XDG_RUNTIME_DIR");
-	return runtime_dir != NULL &&
-		poop_other_display_answers(runtime_dir, session->listener->name);
+	return session->x11_search.has_found_one ||
+		poop_neighbor_answers(session->listener->name);
 }
 
 // While the compositor still runs, if it does.
@@ -458,7 +448,6 @@ static void handle_deadline(struct session *session) {
 }
 
 static void wait_for_event(const struct session *session) {
-	int timeout = -1;
 	int64_t deadline = session->deadline;
 	const int64_t others[] = {
 		services_deadline(session),
@@ -470,12 +459,6 @@ static void wait_for_event(const struct session *session) {
 	for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++)
 		if (others[i] < deadline)
 			deadline = others[i];
-	if (deadline != POOP_NEVER) {
-		int64_t left = deadline - poop_now_ms();
-		if (left < 0)
-			left = 0;
-		timeout = left > INT_MAX ? INT_MAX : (int)left;
-	}
 	struct pollfd sources[] = {
 		{.fd = session->wake_fd, .events = POLLIN},
 		{.fd = session->ready_fd, .events = POLLIN}, // -1 is skipped
@@ -488,7 +471,8 @@ static void wait_for_event(const struct session *session) {
 		{.fd = poop_bus_fd(session->x11_search.system),
 			.events = poop_bus_events(session->x11_search.system)},
 	};
-	(void)poll(sources, sizeof(sources) / sizeof(sources[0]), timeout);
+	(void)poll(
+		sources, sizeof(sources) / sizeof(sources[0]), poop_ms_until(deadline));
 	char ignored[64];
 	while (read(session->wake_fd, ignored, sizeof(ignored)) > 0)
 		continue;
@@ -549,17 +533,6 @@ static enum poop_error run(const struct poop_session_config *config,
 	return session.result;
 }
 
-static enum poop_error check_runtime_dir(const char *path) {
-	struct stat status;
-	struct poop_dir_info info = {0};
-	if (path != NULL && stat(path, &status) == 0) {
-		info.is_directory = S_ISDIR(status.st_mode);
-		info.is_ours = status.st_uid == getuid();
-		info.mode = status.st_mode & 0777U;
-	}
-	return poop_runtime_dir_check(path, &info);
-}
-
 // WAYLAND_DISPLAY and DISPLAY stay as they are: if we run inside another
 // session, poopwm needs them to open its window there.
 static bool describe_session(
@@ -582,17 +555,15 @@ static bool describe_session(
 }
 
 enum poop_error poop_session_run(const struct poop_session_config *config) {
-	const char *runtime_dir = getenv("XDG_RUNTIME_DIR");
-	enum poop_error error = check_runtime_dir(runtime_dir);
+	enum poop_error error = poop_runtime_dir_probe();
 	if (error != POOP_OK)
 		return error;
 	if (!open_pipe(wake_ends) || !open_pipe(life_ends) || !catch_signals())
 		return POOP_ERR_SIGNAL;
 	struct poop_listen_socket listener;
-	error = poop_listen_socket_open(runtime_dir, &listener);
+	error = poop_listen_socket_open(getenv("XDG_RUNTIME_DIR"), &listener);
 	if (error != POOP_OK)
 		return error;
-	// This may invalidate runtime_dir.
 	bool inside_another = false;
 	if (describe_session(&listener, &inside_another))
 		error = run(config, &listener, inside_another);

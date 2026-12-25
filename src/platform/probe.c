@@ -1,11 +1,15 @@
 #include "poopwm/platform/probe.h"
 
+#include "poopwm/core/error.h"
+#include "poopwm/core/session_env.h"
+
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -90,4 +94,28 @@ bool poop_x11_server_answers(const char *folder, uid_t user) {
 	const struct wanted wanted = {
 		.names_a_display = names_an_x11_display, .owner = &user};
 	return any_answers(folder, &wanted);
+}
+
+bool poop_neighbor_answers(const char *own_name) {
+	// Always there, except in tests.
+	const char *x11_sockets = getenv("POOPWM_X11_SOCKETS");
+	if (x11_sockets == NULL)
+		x11_sockets = "/tmp/.X11-unix";
+	if (poop_x11_server_answers(x11_sockets, getuid()))
+		return true;
+	const char *runtime_dir = getenv("XDG_RUNTIME_DIR");
+	return runtime_dir != NULL &&
+		poop_other_display_answers(runtime_dir, own_name);
+}
+
+enum poop_error poop_runtime_dir_probe(void) {
+	const char *path = getenv("XDG_RUNTIME_DIR");
+	struct stat status;
+	struct poop_dir_info info = {0};
+	if (path != NULL && stat(path, &status) == 0) {
+		info.is_directory = S_ISDIR(status.st_mode);
+		info.is_ours = status.st_uid == getuid();
+		info.mode = status.st_mode & 0777U;
+	}
+	return poop_runtime_dir_check(path, &info);
 }

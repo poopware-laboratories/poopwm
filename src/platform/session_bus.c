@@ -73,23 +73,29 @@ static int start_daemon(struct poop_session_bus *bus, const char *address) {
 	return 0;
 }
 
-void poop_session_bus_begin(struct poop_session_bus *bus) {
-	*bus = (struct poop_session_bus){.address_fd = -1};
-	bus->deadline_ms = POOP_NEVER;
+enum poop_bus_choice poop_session_bus_choose(char *address, size_t size) {
 	struct sockaddr_un usual;
 	const char *folder = getenv("XDG_RUNTIME_DIR");
 	int length = snprintf(usual.sun_path, sizeof(usual.sun_path), "%s/bus",
 		folder != NULL ? folder : "");
 	bool fits = length > 0 && (size_t)length < sizeof(usual.sun_path);
-	enum poop_bus_choice choice = poop_bus_choose(
+	if (!fits || !poop_bus_format_address(usual.sun_path, address, size))
+		address[0] = '\0';
+	return poop_bus_choose(
 		getenv(VARIABLE), fits && poop_socket_answers(usual.sun_path));
+}
+
+void poop_session_bus_begin(struct poop_session_bus *bus) {
+	*bus = (struct poop_session_bus){.address_fd = -1};
+	bus->deadline_ms = POOP_NEVER;
+	char address[sizeof(bus->address)];
+	enum poop_bus_choice choice =
+		poop_session_bus_choose(address, sizeof(address));
 	if (choice == POOP_BUS_USE_ADDRESS) {
 		connect_to_address(bus);
 		return;
 	}
-	char address[sizeof(bus->address)];
-	if (!fits ||
-		!poop_bus_format_address(usual.sun_path, address, sizeof(address))) {
+	if (address[0] == '\0') {
 		go_on_without("there is no place for a message bus");
 		return;
 	}
