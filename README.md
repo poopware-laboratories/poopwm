@@ -4,10 +4,9 @@ A Wayland compositor in strict C11, built on the development branch of
 [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots).
 
 **Status: not usable yet.** It shows the windows of apps side by side on every monitor,
-and restarts after a crash. But it can't start from the login screen, and there is no
-copy and paste. Apps that rely on that don't work, such as those made with GTK. The first
-release, 0.1.0, will be the first that you can log in to and use. See
-[versions](docs/decisions/0008-semantic-versioning.md).
+lets you copy and drag things from one to another, and restarts after a crash. But it
+can't start from the login screen. The first release, 0.1.0, will be the first that you
+can log in to and use. See [versions](docs/decisions/0008-semantic-versioning.md).
 
 ## Try it
 

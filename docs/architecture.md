@@ -173,6 +173,23 @@ lid switches are ignored so far.
 When a device is unplugged, its keys and buttons are released. wlroots forgets modifiers
 there and does not end the frame of the buttons, so we do both.
 
+### Copy and paste
+
+Apps hand the data to each other. We only say who may offer it and who hears of it.
+
+- **Copied and selected things** are separate, `src/platform/selection.c`. The middle button
+  pastes the latter. Only the app with the focus learns what there is: it could be a
+  password. Both go when the app that offers them does.
+- **Dragging,** `src/platform/drag.c`, takes a held button on the app that asks for it.
+  Meanwhile, no app gets keys or the pointer, and a new focus has to wait. Shortcuts still
+  work. Dropping something on a window doesn't focus it, because that is not a click.
+- **A drag ends early** if its app goes, or if any app opens a menu that takes the pointer.
+  wlroots would let it go on without the pointer, and so forever.
+
+An app can also drag something that is only for itself, such as a tab. No other app hears
+of it. Of its own windows, wlroots tells it how the cursor moves there, but not which one
+that is.
+
 ### Windows
 
 Three parts work together:
