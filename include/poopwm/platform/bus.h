@@ -40,7 +40,9 @@ bool poop_bus_is_ready(const struct poop_bus *bus);
 // failure.
 
 // Looks for a systemd that runs the services of this user. If there is none, or
-// it doesn't answer, both are false.
+// it doesn't answer, both are false. A graphical session that only a PoopWM
+// started doesn't count: while that lives, its display answers, and if it was
+// killed, its target stays active.
 typedef void (*poop_bus_found_systemd)(
 	void *data, bool present, bool graphical_session_active);
 void poop_bus_find_systemd(

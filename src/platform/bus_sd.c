@@ -283,19 +283,39 @@ static void send_call(struct request *request, const struct service *service,
 	request->open++;
 }
 
-static int fill_unit_name(sd_bus_message *call, const struct request *request) {
+static int fill_unit_names(
+	sd_bus_message *call, const struct request *request) {
 	(void)request;
-	return sd_bus_message_append(call, "as", 1, "graphical-session.target");
+	return sd_bus_message_append(
+		call, "as", 2, "graphical-session.target", "poopwm-session.target");
 }
 
-static void read_unit_state(struct request *request, sd_bus_message *answer) {
-	const char *state = NULL; // the fourth of ten values
-	if (sd_bus_message_enter_container(answer, 'a', "(ssssssouso)") <= 0 ||
-		sd_bus_message_enter_container(answer, 'r', "ssssssouso") <= 0 ||
-		sd_bus_message_read(answer, "ssss", NULL, NULL, NULL, &state) <= 0)
+static bool is_active(const char *state) {
+	return strcmp(state, "active") == 0 || strcmp(state, "activating") == 0 ||
+		strcmp(state, "reloading") == 0;
+}
+
+static bool read_unit(
+	sd_bus_message *list, const char **unit, const char **state) {
+	return sd_bus_message_enter_container(list, 'r', "ssssssouso") > 0 &&
+		sd_bus_message_read(list, "ssss", unit, NULL, NULL, state) > 0 &&
+		sd_bus_message_skip(list, "ssouso") >= 0 &&
+		sd_bus_message_exit_container(list) >= 0;
+}
+
+static void read_unit_states(struct request *request, sd_bus_message *answer) {
+	bool graphical = false;
+	bool ours = false;
+	const char *unit = NULL;
+	const char *state = NULL;
+	if (sd_bus_message_enter_container(answer, 'a', "(ssssssouso)") <= 0)
 		return;
-	request->graphical_session_active = strcmp(state, "active") == 0 ||
-		strcmp(state, "activating") == 0 || strcmp(state, "reloading") == 0;
+	while (read_unit(answer, &unit, &state))
+		if (strcmp(unit, "poopwm-session.target") == 0)
+			ours = is_active(state);
+		else
+			graphical = is_active(state);
+	request->graphical_session_active = graphical && !ours;
 }
 
 static void finish_search(const struct request *request) {
@@ -313,11 +333,11 @@ void poop_bus_find_systemd(
 		found(data, false, false);
 		return;
 	}
-	request->read = read_unit_state;
+	request->read = read_unit_states;
 	request->finish = finish_search;
 	request->found = found;
 	request->data = data;
-	send_call(request, &systemd, "ListUnitsByNames", fill_unit_name);
+	send_call(request, &systemd, "ListUnitsByNames", fill_unit_names);
 	if (request->open == 0)
 		finish(request);
 }
