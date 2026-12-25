@@ -7,6 +7,7 @@
 #include "poopwm/core/shortcut.h"
 #include "poopwm/platform/capture.h"
 #include "poopwm/platform/decorations.h"
+#include "poopwm/platform/gamma.h"
 #include "poopwm/platform/input.h"
 #include "poopwm/platform/surfaces.h"
 #include "poopwm/platform/windows.h"
@@ -59,6 +60,7 @@ void poop_stage_prepare(struct poop_stage *stage) {
 	assert_true(poop_surfaces_offer(
 		stage->display, stage->backend, stage->renderer, stage->scene));
 	assert_true(poop_capture_offer(stage->display));
+	assert_true(poop_gamma_offer(stage->display, stage->scene));
 	const struct poop_input_handler handler = {
 		.shortcut = handle_shortcut, .click = handle_click, .data = stage};
 	enum poop_error error = poop_input_create(&stage->input, stage->display,
@@ -129,8 +131,10 @@ void poop_stage_scale_monitor(struct wlr_output *monitor, float scale) {
 
 void poop_stage_draw(struct poop_stage *stage) {
 	struct wlr_scene_output *output = NULL;
-	wl_list_for_each(output, &stage->scene->outputs, link)
-		assert_true(wlr_scene_output_commit(output, NULL));
+	wl_list_for_each(output, &stage->scene->outputs, link) {
+		if (output->output->enabled)
+			assert_true(wlr_scene_output_commit(output, NULL));
+	}
 	poop_input_look_again(stage->input);
 }
 

@@ -12,7 +12,8 @@ struct wlr_seat;
 struct poop_idle;
 
 // Offers both to apps. A video counts only while it can be seen in scene, on a
-// monitor in layout. NULL without memory.
+// monitor in layout. Programs can also switch these monitors off, see power.h.
+// NULL without memory.
 struct poop_idle *poop_idle_create(struct wl_display *display,
 	struct wlr_seat *seat, struct wlr_output_layout *layout,
 	struct wlr_scene *scene);

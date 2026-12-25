@@ -148,6 +148,8 @@ endforeach
 wlroots_headers = subproject('wlroots').get_variable('protocols_client_header')
 app_headers += [
 	wlroots_headers['wlr-export-dmabuf-unstable-v1'],
+	wlroots_headers['wlr-gamma-control-unstable-v1'],
+	wlroots_headers['wlr-output-power-management-unstable-v1'],
 	wlroots_headers['wlr-screencopy-unstable-v1'],
 ]
 app_dep = declare_dependency(
@@ -236,7 +238,9 @@ foreach name : [
 	'clipboard_manager',
 	'dialogs',
 	'exchange',
+	'gamma',
 	'idle',
+	'power',
 	'scaling',
 	'surfaces',
 	'windows',

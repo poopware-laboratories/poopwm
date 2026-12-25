@@ -36,6 +36,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
+#include <wlr-output-power-management-unstable-v1-client-protocol.h>
 #include <xkbcommon/xkbcommon.h>
 
 // The step that fails next, or POOP_OK. The linker routes the calls here.
@@ -759,6 +760,50 @@ POOP_TEST(server_apps, edge, each_frame_looks_below_the_cursor) {
 	stop_with_app(server, &app);
 }
 
+// Until the server has drawn something. A frame may take its time on a busy
+// computer.
+static void wait_for_a_frame(struct poop_app *app) {
+	output_commits = 0;
+	for (int i = 0; i < 100 && output_commits == 0; i++) {
+		(void)wl_event_loop_dispatch(last_loop, 100);
+		poop_app_sync(app);
+	}
+	assert_true(output_commits > 0);
+}
+
+// Meanwhile, apps have nothing to do.
+POOP_TEST(server_apps, edge, a_monitor_can_be_off_for_a_while) {
+	struct poop_app app;
+	struct poop_app_window window;
+	struct poop_server *server = start_with_app(&app, &window);
+	struct zwlr_output_power_manager_v1 *switches =
+		poop_app_bind(&app, &zwlr_output_power_manager_v1_interface, 1);
+	struct zwlr_output_power_v1 *power =
+		zwlr_output_power_manager_v1_get_output_power(
+			switches, app.extras.monitors[0]);
+	wait_for_a_frame(&app);
+	zwlr_output_power_v1_set_mode(power, ZWLR_OUTPUT_POWER_V1_MODE_OFF);
+	poop_app_sync(&app);
+	bool may_draw = false;
+	struct wl_callback *frame = wl_surface_frame(window.surface);
+	assert_non_null(frame);
+	(void)wl_callback_add_listener(frame, &frame_listener, &may_draw);
+	poop_app_draw(&window, 196, 96);
+	output_commits = 0;
+	(void)wl_event_loop_dispatch(last_loop, 50);
+	poop_app_sync(&app);
+	assert_int_equal(output_commits, 0);
+	assert_false(may_draw);
+
+	zwlr_output_power_v1_set_mode(power, ZWLR_OUTPUT_POWER_V1_MODE_ON);
+	wait_for_a_frame(&app);
+	assert_true(may_draw);
+	wl_callback_destroy(frame);
+	zwlr_output_power_v1_destroy(power);
+	zwlr_output_power_manager_v1_destroy(switches);
+	stop_with_app(server, &app);
+}
+
 POOP_TEST(server_apps, edge, windows_do_not_block_shutdown) {
 	struct poop_app app;
 	struct poop_app_window window;
@@ -983,6 +1028,7 @@ int main(void) {
 		POOP_CASE(server_apps, normal, they_get_windows_and_keys),
 		POOP_CASE(server_apps, normal, a_click_moves_the_focus),
 		POOP_CASE(server_apps, edge, each_frame_looks_below_the_cursor),
+		POOP_CASE(server_apps, edge, a_monitor_can_be_off_for_a_while),
 		POOP_CASE(server_apps, edge, windows_do_not_block_shutdown),
 		POOP_CASE(server_apps, failure, every_allocation_is_checked),
 		POOP_CASE(server_places, normal, apps_learn_where_monitors_are),

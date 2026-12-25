@@ -53,6 +53,21 @@ systemd doesn't look for units below such a prefix. Show it where they are, once
 systemctl --user link /opt/poopwm/lib/systemd/user/poopwm-session*.target
 ```
 
+## Switch the screen off
+
+PoopWM doesn't switch it off by itself yet. `swayidle` and `wlopm` can do that when nobody has
+used the computer for a while, here for ten minutes. Start them with the session, through
+`~/.config/autostart/swayidle.desktop`:
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=Screen off when nobody is there
+Exec=swayidle -w timeout 600 "wlopm --off '*'" resume "wlopm --on '*'"
+```
+
+This doesn't lock the screen. There is no lock screen for PoopWM yet.
+
 ## Share the screen
 
 Programs that take pictures of the screen themselves, such as `grim`, `wf-recorder` or OBS,
