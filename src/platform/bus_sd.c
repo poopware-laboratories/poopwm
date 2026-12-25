@@ -27,20 +27,26 @@ struct poop_bus {
 
 static const char gone[] = "the message bus is gone";
 
-// What one of our callers asked for. It takes one or two method calls.
+// What one of our callers asked for. It takes up to three calls.
 struct request {
 	struct request *next;
 	struct poop_bus *bus;
-	sd_bus_slot *calls[2];
+	sd_bus_slot *calls[3];
+	int sent;
 	int open; // calls that wait for an answer
+	bool waits_for_job; // after the last answer, too
 	char problem[128]; // the first one, or empty
 	void (*read)(struct request *request, sd_bus_message *answer); // or NULL
 	void (*finish)(const struct request *request);
 	poop_bus_done done;
 	poop_bus_found_systemd found;
+	poop_bus_unit_answered answered;
 	void *data;
 	const struct poop_announcement *what; // only while sending
 	pid_t pid;
+	const char *unit;
+	const char *mode; // of its job
+	enum poop_unit_answer answer;
 	bool is_absent; // nobody has the name that we called
 	bool graphical_session_active;
 };
@@ -82,8 +88,8 @@ static void take_out(struct request *request) {
 
 static void release(struct request *request) {
 	// Without its slot, a call can't come back to us.
-	sd_bus_slot_unref(request->calls[0]);
-	sd_bus_slot_unref(request->calls[1]);
+	for (int i = 0; i < request->sent; i++)
+		sd_bus_slot_unref(request->calls[i]);
 	free(request);
 }
 
@@ -174,6 +180,23 @@ bool poop_bus_process(struct poop_bus *bus) {
 	return false;
 }
 
+static void close_call(struct request *request) {
+	request->open--;
+	bool has_job = request->waits_for_job && request->problem[0] == '\0';
+	if (request->open == 0 && !has_job)
+		finish(request);
+}
+
+static enum poop_unit_answer read_unit_problem(const sd_bus_error *error) {
+	if (sd_bus_error_has_name(error, "org.freedesktop.systemd1.NoSuchUnit") > 0)
+		return POOP_UNIT_MISSING;
+	// These come from sd-bus or the bus, not from systemd.
+	if (sd_bus_error_has_name(error, SD_BUS_ERROR_NO_REPLY) > 0 ||
+		sd_bus_error_has_name(error, SD_BUS_ERROR_TIMEOUT) > 0)
+		return POOP_UNIT_NO_ANSWER;
+	return POOP_UNIT_REFUSED;
+}
+
 static int on_answer(
 	sd_bus_message *answer, void *data, sd_bus_error *returned_error) {
 	(void)returned_error;
@@ -185,12 +208,11 @@ static int on_answer(
 			sd_bus_error_has_name(error, SD_BUS_ERROR_NAME_HAS_NO_OWNER) > 0;
 		note_problem(
 			request, error->message != NULL ? error->message : error->name);
+		request->answer = read_unit_problem(error);
 	} else if (request->read != NULL) {
 		request->read(request, answer);
 	}
-	request->open--;
-	if (request->open == 0)
-		finish(request);
+	close_call(request);
 	return 0;
 }
 
@@ -250,28 +272,50 @@ static void send_call(struct request *request, const struct service *service,
 	if (result >= 0)
 		result = fill(call, request);
 	if (result >= 0)
-		result = sd_bus_call_async(connection, &request->calls[request->open],
+		result = sd_bus_call_async(connection, &request->calls[request->sent],
 			call, on_answer, request, ANSWER_TIMEOUT_MS * UINT64_C(1000));
 	sd_bus_message_unref(call);
-	if (result >= 0)
-		request->open++;
-	else
+	if (result < 0) {
 		note_problem(request, strerror(-result));
-}
-
-static int fill_unit_name(sd_bus_message *call, const struct request *request) {
-	(void)request;
-	return sd_bus_message_append(call, "as", 1, "graphical-session.target");
-}
-
-static void read_unit_state(struct request *request, sd_bus_message *answer) {
-	const char *state = NULL; // the fourth of ten values
-	if (sd_bus_message_enter_container(answer, 'a', "(ssssssouso)") <= 0 ||
-		sd_bus_message_enter_container(answer, 'r', "ssssssouso") <= 0 ||
-		sd_bus_message_read(answer, "ssss", NULL, NULL, NULL, &state) <= 0)
 		return;
-	request->graphical_session_active = strcmp(state, "active") == 0 ||
-		strcmp(state, "activating") == 0 || strcmp(state, "reloading") == 0;
+	}
+	request->sent++;
+	request->open++;
+}
+
+static int fill_unit_names(
+	sd_bus_message *call, const struct request *request) {
+	(void)request;
+	return sd_bus_message_append(
+		call, "as", 2, "graphical-session.target", "poopwm-session.target");
+}
+
+static bool is_active(const char *state) {
+	return strcmp(state, "active") == 0 || strcmp(state, "activating") == 0 ||
+		strcmp(state, "reloading") == 0;
+}
+
+static bool read_unit(
+	sd_bus_message *list, const char **unit, const char **state) {
+	return sd_bus_message_enter_container(list, 'r', "ssssssouso") > 0 &&
+		sd_bus_message_read(list, "ssss", unit, NULL, NULL, state) > 0 &&
+		sd_bus_message_skip(list, "ssouso") >= 0 &&
+		sd_bus_message_exit_container(list) >= 0;
+}
+
+static void read_unit_states(struct request *request, sd_bus_message *answer) {
+	bool graphical = false;
+	bool ours = false;
+	const char *unit = NULL;
+	const char *state = NULL;
+	if (sd_bus_message_enter_container(answer, 'a', "(ssssssouso)") <= 0)
+		return;
+	while (read_unit(answer, &unit, &state))
+		if (strcmp(unit, "poopwm-session.target") == 0)
+			ours = is_active(state);
+		else
+			graphical = is_active(state);
+	request->graphical_session_active = graphical && !ours;
 }
 
 static void finish_search(const struct request *request) {
@@ -289,11 +333,11 @@ void poop_bus_find_systemd(
 		found(data, false, false);
 		return;
 	}
-	request->read = read_unit_state;
+	request->read = read_unit_states;
 	request->finish = finish_search;
 	request->found = found;
 	request->data = data;
-	send_call(request, &systemd, "ListUnitsByNames", fill_unit_name);
+	send_call(request, &systemd, "ListUnitsByNames", fill_unit_names);
 	if (request->open == 0)
 		finish(request);
 }
@@ -389,6 +433,98 @@ void poop_bus_withdraw(struct poop_bus *bus,
 		send_call(request, &systemd, "UnsetEnvironment", fill_unset);
 	if (request->open == 0)
 		finish(request);
+}
+
+bool poop_bus_has_systemd(const struct poop_bus *bus) {
+	return bus->has_systemd;
+}
+
+static int fill_unit(sd_bus_message *call, const struct request *request) {
+	return sd_bus_message_append(call, "ss", request->unit, request->mode);
+}
+
+static void finish_start(const struct request *request) {
+	bool failed = request->problem[0] != '\0';
+	enum poop_unit_answer answer = request->answer;
+	if (failed && answer == POOP_UNIT_STARTS)
+		answer = POOP_UNIT_NO_ANSWER; // the bus is gone, for example
+	request->answered(request->data, answer, failed ? request->problem : NULL);
+}
+
+void poop_bus_start_unit(struct poop_bus *bus, const char *unit,
+	poop_bus_unit_answered answered, void *data) {
+	struct request *request = add_request(bus);
+	if (request == NULL) {
+		answered(data, POOP_UNIT_REFUSED, poop_error_string(POOP_ERR_MEMORY));
+		return;
+	}
+	request->finish = finish_start;
+	request->answered = answered;
+	request->data = data;
+	request->unit = unit;
+	request->mode = "replace";
+	send_call(request, &systemd, "StartUnit", fill_unit);
+	if (request->open == 0)
+		finish(request);
+}
+
+static int on_job_removed(
+	sd_bus_message *signal, void *data, sd_bus_error *returned_error) {
+	(void)returned_error;
+	struct request *request = data;
+	const char *unit = NULL;
+	if (sd_bus_message_read(signal, "uos", NULL, NULL, &unit) > 0 &&
+		strcmp(unit, request->unit) == 0)
+		finish(request);
+	return 0;
+}
+
+static int fill_nothing(sd_bus_message *call, const struct request *request) {
+	(void)call;
+	(void)request;
+	return 0;
+}
+
+// Asks the bus and systemd for a signal when a job ends.
+static void watch_jobs(struct request *request) {
+	sd_bus *connection = request->bus->connection;
+	if (connection == NULL)
+		return; // send_call notes that
+	int result = sd_bus_match_signal_async(connection,
+		&request->calls[request->sent], systemd.name, systemd.path,
+		systemd.interface, "JobRemoved", on_job_removed, NULL, request);
+	if (result < 0) {
+		note_problem(request, strerror(-result));
+		return;
+	}
+	request->sent++;
+	send_call(request, &systemd, "Subscribe", fill_nothing);
+}
+
+static void run_job(struct request *request, const char *method,
+	const char *unit, const char *mode) {
+	request->unit = unit;
+	request->mode = mode;
+	request->waits_for_job = true;
+	watch_jobs(request);
+	send_call(request, &systemd, method, fill_unit);
+	if (request->open == 0)
+		finish(request);
+}
+
+void poop_bus_run_unit(
+	struct poop_bus *bus, const char *unit, poop_bus_done done, void *data) {
+	struct request *request = add_change(bus, done, data);
+	// No app may cancel the logout.
+	if (request != NULL)
+		run_job(request, "StartUnit", unit, "replace-irreversibly");
+}
+
+void poop_bus_stop_unit(
+	struct poop_bus *bus, const char *unit, poop_bus_done done, void *data) {
+	struct request *request = add_change(bus, done, data);
+	if (request != NULL)
+		run_job(request, "StopUnit", unit, "replace");
 }
 
 static int fill_priority(sd_bus_message *call, const struct request *request) {

@@ -56,7 +56,18 @@ static void announce(int argc, char *argv[], bool wants_priority) {
 			fd, "X=1\n%s\n", wants_priority ? "PRIORITY=normal\n" : "");
 }
 
-// Until a signal comes, or the session is gone, as in poopwm.
+static const char *services_log; // or NULL
+
+static void end_on_signal(int number) {
+	(void)number;
+	int log =
+		services_log != NULL ? open(services_log, O_WRONLY | O_APPEND) : -1;
+	if (log >= 0)
+		(void)!write(log, "ended\n", 6);
+	_exit(EXIT_SUCCESS);
+}
+
+// Until SIGTERM comes, or the session is gone, as in poopwm.
 static void stay(int argc, char *argv[]) {
 	struct pollfd parent = {.fd = descriptor(argc, argv, "--parent-fd")};
 	(void)poll(&parent, 1, -1);
@@ -99,6 +110,12 @@ int main(int argc, char *argv[]) {
 		(void)signal(SIGTERM, SIG_IGN);
 		stay(argc, argv);
 	}
+	if (strcmp(action, "leave") == 0) {
+		poll(NULL, 0, 400);
+		return EXIT_SUCCESS;
+	}
+	services_log = getenv("SERVICES_LOG");
+	(void)signal(SIGTERM, end_on_signal);
 	if (strcmp(action, "run") == 0 || strcmp(action, "slow") == 0 ||
 		wants_priority)
 		stay(argc, argv);

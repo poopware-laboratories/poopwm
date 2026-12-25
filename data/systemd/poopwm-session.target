@@ -1,0 +1,9 @@
+# Runs what belongs to a session: autostart apps, and everything that is part of
+# graphical-session.target. poopwm-session starts it once systemd knows the display.
+[Unit]
+Description=PoopWM session
+Requires=basic.target
+BindsTo=graphical-session.target
+Before=graphical-session.target xdg-desktop-autostart.target
+Wants=graphical-session-pre.target xdg-desktop-autostart.target
+After=graphical-session-pre.target

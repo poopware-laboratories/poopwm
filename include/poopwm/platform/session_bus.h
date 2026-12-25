@@ -15,6 +15,7 @@ struct poop_bus;
 enum poop_told {
 	POOP_TOLD_NOBODY,
 	POOP_TOLD_ASKING, // systemd, whether another session runs
+	POOP_TOLD_TELLING,
 	POOP_TOLD_ALL,
 	POOP_TOLD_TAKING_BACK,
 	POOP_TOLD_OVER, // there is nothing left to tell
@@ -30,6 +31,7 @@ struct poop_session_bus {
 	char address[512];
 	size_t length;
 	enum poop_told told;
+	bool systemd_knows; // what we announced
 	struct poop_shared_facts facts;
 	struct poop_announcement announcement;
 };
@@ -53,6 +55,12 @@ void poop_session_bus_process(struct poop_session_bus *bus);
 void poop_session_bus_announce(struct poop_session_bus *bus,
 	const struct poop_shared_facts *facts,
 	const struct poop_announcement *what);
+
+// Whether nothing is left to find out or to announce, so that services may be
+// started. The other one returns the connection to a systemd that starts them
+// on our display, or NULL.
+bool poop_session_bus_has_announced(const struct poop_session_bus *bus);
+struct poop_bus *poop_session_bus_systemd(const struct poop_session_bus *bus);
 
 // Begins to take that back. others is whether another session runs by now. Go
 // on until it is over.

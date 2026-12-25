@@ -40,7 +40,9 @@ bool poop_bus_is_ready(const struct poop_bus *bus);
 // failure.
 
 // Looks for a systemd that runs the services of this user. If there is none, or
-// it doesn't answer, both are false.
+// it doesn't answer, both are false. A graphical session that only a PoopWM
+// started doesn't count: while that lives, its display answers, and if it was
+// killed, its target stays active.
 typedef void (*poop_bus_found_systemd)(
 	void *data, bool present, bool graphical_session_active);
 void poop_bus_find_systemd(
@@ -58,6 +60,30 @@ void poop_bus_announce(struct poop_bus *bus,
 // is only for systemd: a bus has no way to do so.
 void poop_bus_withdraw(struct poop_bus *bus,
 	const struct poop_announcement *what, poop_bus_done done, void *data);
+
+// Whether poop_bus_find_systemd has found one, even if it was too slow to say
+// more than that.
+bool poop_bus_has_systemd(const struct poop_bus *bus);
+
+enum poop_unit_answer {
+	POOP_UNIT_STARTS,
+	POOP_UNIT_MISSING,
+	POOP_UNIT_REFUSED,
+	POOP_UNIT_NO_ANSWER, // so it may start all the same
+};
+
+// Asks systemd to start a unit. problem is NULL if it does.
+typedef void (*poop_bus_unit_answered)(
+	void *data, enum poop_unit_answer answer, const char *problem);
+void poop_bus_start_unit(struct poop_bus *bus, const char *unit,
+	poop_bus_unit_answered answered, void *data);
+
+// Starts a unit that ends others, or stops one, and is done once that is over.
+// That may take as long as they like: these two calls have no time limit.
+void poop_bus_run_unit(
+	struct poop_bus *bus, const char *unit, poop_bus_done done, void *data);
+void poop_bus_stop_unit(
+	struct poop_bus *bus, const char *unit, poop_bus_done done, void *data);
 
 // Asks rtkit, on the system bus, for a higher priority for the main thread of
 // the process pid. It must belong to our user.

@@ -20,12 +20,19 @@ reason. To try an installed session, log in to a TTY and run
 | File | Place |
 |---|---|
 | `poopwm`, `poopwm-session` | `/usr/local/bin` |
+| Units that start and stop autostart apps | `/usr/local/lib/systemd/user/poopwm-session*.target` |
 | Which portal does what | `/usr/local/share/xdg-desktop-portal/poopwm-portals.conf` |
 | Entry for the login screen | `/usr/share/wayland-sessions/poopwm.desktop` |
 | List of the installed files | `/usr/local/share/poopwm/manifest` |
 
 `make install PREFIX=/opt/poopwm` replaces `/usr/local`. The login entry stays where it
 is, because login managers such as Ly look nowhere else.
+
+systemd doesn't look for units below such a prefix. Show it where they are, once:
+
+```sh
+systemctl --user link /opt/poopwm/lib/systemd/user/poopwm-session*.target
+```
 
 ## Update and remove
 

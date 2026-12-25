@@ -22,6 +22,12 @@ int poop_services_count(const char *start);
 // Copies the first noted line that starts with this. Fails if there is none.
 void poop_services_read(const char *start, char *line, size_t size);
 
+// The same with the last one.
+void poop_services_read_last(const char *start, char *line, size_t size);
+
+// The number of the first noted line that starts with this, or 0.
+int poop_services_line(const char *start);
+
 // Whether that many come within a few seconds.
 bool poop_services_wait_for(const char *start, int count);
 

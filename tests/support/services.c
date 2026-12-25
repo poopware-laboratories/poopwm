@@ -49,12 +49,42 @@ int poop_services_count(const char *start) {
 	return count;
 }
 
+int poop_services_line(const char *start) {
+	FILE *log = fopen(poop_require_env("SERVICES_LOG"), "r");
+	assert_non_null(log);
+	char line[512];
+	int number = 0;
+	bool found = false;
+	while (!found && fgets(line, sizeof(line), log) != NULL) {
+		number++;
+		found = strncmp(line, start, strlen(start)) == 0;
+	}
+	(void)fclose(log);
+	return found ? number : 0;
+}
+
 void poop_services_read(const char *start, char *line, size_t size) {
 	FILE *log = fopen(poop_require_env("SERVICES_LOG"), "r");
 	assert_non_null(log);
 	bool found = false;
 	while (!found && fgets(line, (int)size, log) != NULL)
 		found = strncmp(line, start, strlen(start)) == 0;
+	(void)fclose(log);
+	if (!found)
+		fail_msg("nobody noted \"%s\"", start);
+}
+
+void poop_services_read_last(const char *start, char *line, size_t size) {
+	FILE *log = fopen(poop_require_env("SERVICES_LOG"), "r");
+	assert_non_null(log);
+	char next[512];
+	bool found = false;
+	while (fgets(next, sizeof(next), log) != NULL) {
+		if (strncmp(next, start, strlen(start)) != 0)
+			continue;
+		found = true;
+		(void)snprintf(line, size, "%s", next);
+	}
 	(void)fclose(log);
 	if (!found)
 		fail_msg("nobody noted \"%s\"", start);

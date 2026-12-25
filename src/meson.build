@@ -28,6 +28,7 @@ platform_dep = declare_dependency(
 		'platform/probe.c',
 		'platform/ready.c',
 		'platform/server.c',
+		'platform/services.c',
 		'platform/session.c',
 		'platform/session_bus.c',
 		'platform/spawn.c',
