@@ -182,6 +182,8 @@ and devices. All of it takes C and wlroots.
 - [x] `xdg-foreign-unstable-v1` and `-v2`: a dialog that belongs to another app's window,
   such as the file chooser of a sandboxed app
 - [x] `xdg-dialog-v1`: dialogs that block their window. A click on it goes to the dialog
+- [x] `security-context-v1`: marks the connections of
+  [sandboxed apps](docs/architecture.md#sandboxed-apps)
 
 ### First: what a terminal needs
 
@@ -223,10 +225,9 @@ and devices. All of it takes C and wlroots.
 ### Powerful: hidden from sandboxed apps
 
 These can watch or control other apps. As in Sway, every program may use them, except those
-in a sandbox, such as Flatpak. Those have to ask through a portal. The first one tells us
-which those are, so it comes before the others.
+in a sandbox, such as Flatpak. Those have to ask through a portal. A new protocol is
+[hidden from them](docs/architecture.md#sandboxed-apps) by itself.
 
-- [ ] `security-context-v1`: marks the connections of sandboxed apps
 - [ ] `wlr-layer-shell-unstable-v1`: bars, launchers, notifications and wallpapers
 - [ ] `ext-session-lock-v1`: lock screens
 - [ ] `ext-idle-notify-v1`: when nobody is there

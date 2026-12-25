@@ -33,5 +33,9 @@ makes them worse.
 - Release builds use PIE, full RELRO, stack protectors and `_FORTIFY_SOURCE=3`,
   for wlroots too. System libraries are built by your distribution.
 - Dependencies built from source are pinned.
+- Apps in a sandbox that says so, such as Flatpak, don't get
+  [protocols that watch or control other apps](docs/architecture.md#sandboxed-apps).
+  One that gets past this counts as a vulnerability.
 
-PoopWM does not sandbox clients or restrict which protocols they may use.
+PoopWM does not build sandboxes itself. Every program outside of one may use all
+protocols, so only start those that you trust.
