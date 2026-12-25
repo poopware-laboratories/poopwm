@@ -375,6 +375,30 @@ if sd_bus_dep.found()
 			timeout: 60,
 		)
 	endforeach
+	login_test = executable(
+		'session_login_test',
+		'headless/session_login_test.c',
+		'support/bus.c',
+		'support/desktop.c',
+		'support/process.c',
+		'support/services.c',
+		'support/session.c',
+		c_args: test_c_args,
+		include_directories: test_support_inc,
+		dependencies: [cmocka_dep, test_client_dep],
+	)
+	foreach part : range(4)
+		part_env = announce_env
+		part_env.set('POOP_PART', '@0@/4'.format(part))
+		test(
+			'session login @0@'.format(part),
+			login_test,
+			env: part_env,
+			depends: [session_exe, fake_compositor, fake_services],
+			protocol: 'tap',
+			timeout: 60,
+		)
+	endforeach
 	test(
 		'session priority',
 		executable(

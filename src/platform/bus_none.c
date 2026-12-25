@@ -99,3 +99,11 @@ void poop_bus_request_priority(
 	(void)pid;
 	done(data, poop_error_string(POOP_ERR_NO_DBUS));
 }
+
+void poop_bus_find_x11_session(struct poop_bus *system, uid_t user,
+	const char *own_id, poop_bus_found_x11 found, void *data) {
+	(void)system;
+	(void)user;
+	(void)own_id;
+	found(data, false);
+}

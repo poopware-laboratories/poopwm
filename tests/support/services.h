@@ -11,6 +11,7 @@
 
 #define POOP_SYSTEMD "org.freedesktop.systemd1"
 #define POOP_RTKIT "org.freedesktop.RealtimeKit1"
+#define POOP_LOGIND "org.freedesktop.login1"
 
 // Starts one that takes this name on the session bus, and forgets the calls
 // that earlier ones noted.
