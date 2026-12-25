@@ -190,8 +190,32 @@ computer for a while. `src/platform/idle.c` tells them, and does nothing else by
 - **A video keeps the screen on** if its app asks for that, but only while at least a part of
   it can be seen. A covered or hidden one doesn't count, nor does any without a monitor. We
   look again after each frame, and when monitors change.
-- **A video that starts when nobody is there** counts as if somebody came back, so the screen
-  goes on again. The protocol wants it to stay off. wlroots does it this way.
+- **A video that starts when nobody is there** counts as if somebody came back, unless its
+  monitor is off already. The protocol doesn't want that. wlroots does it this way.
+
+### Monitors that are off
+
+`src/platform/power.c` lets programs such as `wlopm` switch monitors off and on, through
+`wlr-output-power-management-unstable-v1`. With `swayidle`, the screen goes dark
+[by itself](installing.md#switch-the-screen-off).
+
+- **Windows stay where they are.** Their apps aren't asked for pictures meanwhile, so they
+  rest. A video there can't be seen, so it no longer counts as somebody watching.
+- **A key or a click lights all monitors if every one is off.** Normally, the program does
+  that, but it may have crashed. The key or the click also reaches the app that has the
+  focus, or the window below the cursor.
+- **Letting go of a key and moving the mouse don't.** So a shortcut can switch the screen off,
+  and nobody lights it by bumping into the table. `swayidle` can still do that, because it
+  hears of both.
+- **A single monitor that is off stays off,** until a program changes that.
+
+### Colors at night
+
+`src/platform/gamma.c` lets programs such as `gammastep` and `wlsunset` make the light of a
+monitor warmer, through `wlr-gamma-control-unstable-v1`. The monitor's part of the GPU does
+the work, so it costs nothing, and screenshots keep the real colors. When the program ends or
+crashes, everything looks normal again. Without such hardware, for example in a window of
+another desktop, the program is told that it doesn't work.
 
 ### Screenshots and screen sharing
 

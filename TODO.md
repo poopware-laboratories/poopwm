@@ -196,6 +196,11 @@ and devices. All of it takes C and wlroots.
   `wlr-screencopy-unstable-v1`:
   [screenshots and screen sharing](docs/architecture.md#screenshots-and-screen-sharing) of a
   monitor. Hidden from sandboxed apps
+- [x] `wlr-output-power-management-unstable-v1`:
+  [switch monitors off](docs/architecture.md#monitors-that-are-off). Hidden from sandboxed
+  apps
+- [x] `wlr-gamma-control-unstable-v1`:
+  [warmer colors at night](docs/architecture.md#colors-at-night). Hidden from sandboxed apps
 
 ### First: what a terminal needs
 
@@ -247,8 +252,6 @@ in a sandbox, such as Flatpak. Those have to ask through a portal. A new protoco
   taskbars, and with `ext-image-capture-source-v1` also screenshots of a single window
 - [ ] `ext-workspace-v1`: workspaces in a bar
 - [ ] `wlr-output-management-unstable-v1`: arrange monitors
-- [ ] `wlr-output-power-management-unstable-v1`: switch monitors off
-- [ ] `wlr-gamma-control-unstable-v1`: warmer colors at night
 - [ ] `virtual-keyboard-unstable-v1` and `wlr-virtual-pointer-unstable-v1`: type and click
   for the user
 - [ ] `ext-transient-seat-v1`: a seat of its own for remote control
