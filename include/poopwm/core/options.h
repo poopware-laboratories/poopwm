@@ -10,6 +10,7 @@ struct poop_options {
 	int socket_fd; // bound Wayland socket to use, or -1
 	int ready_fd; // where to announce readiness, or -1
 	int parent_fd; // pipe that ends when the session does, or -1
+	int launch_fd; // where to ask for apps to be started, or -1
 };
 
 // Fills in out. On failure, returns false and points *bad at the argument that

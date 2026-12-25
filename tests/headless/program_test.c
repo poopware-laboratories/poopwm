@@ -310,6 +310,10 @@ POOP_TEST(program_handover, edge, notices_a_parent_that_left_early) {
 	assert_int_equal(poop_process_finish(&program), 0);
 }
 
+POOP_TEST(program_handover, failure, refuses_a_closed_launch_fd) {
+	expect_closed_is_refused("--launch-fd");
+}
+
 POOP_TEST(program_handover, failure, refuses_a_closed_parent_fd) {
 	expect_closed_is_refused("--parent-fd");
 }
@@ -342,6 +346,7 @@ int main(void) {
 		POOP_CASE(program_handover, failure, survives_if_nobody_waits),
 		POOP_CASE(program_handover, normal, logs_out_when_the_parent_is_gone),
 		POOP_CASE(program_handover, edge, notices_a_parent_that_left_early),
+		POOP_CASE(program_handover, failure, refuses_a_closed_launch_fd),
 		POOP_CASE(program_handover, failure, refuses_a_closed_parent_fd),
 		POOP_CASE(
 			program_handover, failure, refuses_descriptors_that_are_not_open),

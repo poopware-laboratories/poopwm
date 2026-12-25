@@ -87,6 +87,12 @@ void poop_bus_stop_unit(
 	poop_bus_run_unit(bus, unit, done, data);
 }
 
+void poop_bus_start_app(struct poop_bus *bus, const struct poop_bus_app *app,
+	poop_bus_app_refused refused) {
+	(void)bus;
+	refused(app->argv[0], poop_error_string(POOP_ERR_NO_DBUS));
+}
+
 void poop_bus_request_priority(
 	struct poop_bus *system, pid_t pid, poop_bus_done done, void *data) {
 	(void)system;

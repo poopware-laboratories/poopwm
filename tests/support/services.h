@@ -7,6 +7,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <sys/types.h>
 
 #define POOP_SYSTEMD "org.freedesktop.systemd1"
 #define POOP_RTKIT "org.freedesktop.RealtimeKit1"
@@ -29,6 +30,9 @@ void poop_services_read(const char *start, char *line, size_t size);
 
 // The same with the last one.
 void poop_services_read_last(const char *start, char *line, size_t size);
+
+// The process that noted the last one, if its number comes next in the line.
+pid_t poop_services_read_pid(const char *start);
 
 // The number of the first noted line that starts with this, or 0.
 int poop_services_line(const char *start);

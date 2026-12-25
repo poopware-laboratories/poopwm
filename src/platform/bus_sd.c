@@ -25,6 +25,9 @@ struct poop_bus {
 	int64_t login_deadline_ms; // sd-bus itself would wait for much longer
 };
 
+// The limit of a logout, too.
+#define APP_STOP_TIMEOUT_US UINT64_C(5000000)
+
 static const char gone[] = "the message bus is gone";
 
 // What one of our callers asked for. It takes up to three calls.
@@ -41,7 +44,10 @@ struct request {
 	poop_bus_done done;
 	poop_bus_found_systemd found;
 	poop_bus_unit_answered answered;
+	poop_bus_app_refused refused;
 	void *data;
+	char *program; // a copy, for refused
+	const struct poop_bus_app *app; // only while sending
 	const struct poop_announcement *what; // only while sending
 	pid_t pid;
 	const char *unit;
@@ -90,6 +96,7 @@ static void release(struct request *request) {
 	// Without its slot, a call can't come back to us.
 	for (int i = 0; i < request->sent; i++)
 		sd_bus_slot_unref(request->calls[i]);
+	free(request->program);
 	free(request);
 }
 
@@ -375,14 +382,18 @@ static int append_assignments(
 	return result < 0 ? result : sd_bus_message_close_container(call);
 }
 
+static int append_names(
+	sd_bus_message *call, const char *const *names, size_t count) {
+	int result = sd_bus_message_open_container(call, 'a', "s");
+	for (size_t i = 0; i < count && result >= 0; i++)
+		result = sd_bus_message_append(call, "s", names[i]);
+	return result < 0 ? result : sd_bus_message_close_container(call);
+}
+
 static int fill_unset_and_set(
 	sd_bus_message *call, const struct request *request) {
 	const struct poop_announcement *what = request->what;
-	int result = sd_bus_message_open_container(call, 'a', "s");
-	for (size_t i = 0; i < what->unset_count && result >= 0; i++)
-		result = sd_bus_message_append(call, "s", what->unset[i]);
-	if (result >= 0)
-		result = sd_bus_message_close_container(call);
+	int result = append_names(call, what->unset, what->unset_count);
 	return result < 0 ? result : append_assignments(call, what);
 }
 
@@ -468,6 +479,115 @@ void poop_bus_start_unit(struct poop_bus *bus, const char *unit,
 		finish(request);
 }
 
+static int append_strings(sd_bus_message *call, char *const *strings) {
+	int result = sd_bus_message_open_container(call, 'a', "s");
+	for (size_t i = 0; strings[i] != NULL && result >= 0; i++)
+		result = sd_bus_message_append(call, "s", strings[i]);
+	return result < 0 ? result : sd_bus_message_close_container(call);
+}
+
+// Opens a property whose value has this type. close_property ends it.
+static int open_property(
+	sd_bus_message *call, const char *name, const char *type) {
+	int result = sd_bus_message_open_container(call, 'r', "sv");
+	if (result >= 0)
+		result = sd_bus_message_append(call, "s", name);
+	return result < 0 ? result : sd_bus_message_open_container(call, 'v', type);
+}
+
+static int close_property(sd_bus_message *call) {
+	int result = sd_bus_message_close_container(call);
+	return result < 0 ? result : sd_bus_message_close_container(call);
+}
+
+// systemd would replace each "$NAME" in the arguments, without that flag.
+static int append_command(
+	sd_bus_message *call, const struct poop_bus_app *app) {
+	int result = open_property(call, "ExecStartEx", "a(sasas)");
+	if (result >= 0)
+		result = sd_bus_message_open_container(call, 'a', "(sasas)");
+	if (result >= 0)
+		result = sd_bus_message_open_container(call, 'r', "sasas");
+	if (result >= 0)
+		result = sd_bus_message_append(call, "s", app->path);
+	if (result >= 0)
+		result = append_strings(call, app->argv);
+	if (result >= 0)
+		result = sd_bus_message_append(call, "as", 1, "no-env-expand");
+	for (int i = 0; i < 2 && result >= 0; i++)
+		result = sd_bus_message_close_container(call);
+	return result < 0 ? result : close_property(call);
+}
+
+static int append_environment(
+	sd_bus_message *call, const struct poop_bus_app *app) {
+	int result = open_property(call, "UnsetEnvironment", "as");
+	if (result >= 0)
+		result = append_names(call, app->unset, app->unset_count);
+	if (result >= 0)
+		result = close_property(call);
+	if (result >= 0)
+		result = open_property(call, "Environment", "as");
+	if (result >= 0)
+		result = append_strings(call, app->environment);
+	return result < 0 ? result : close_property(call);
+}
+
+// Mostly as for the units that systemd makes from autostart entries: the first
+// process may leave while others go on. The last two are what an app gets
+// without systemd: one process that runs out of memory doesn't end the others,
+// and SIGPIPE works.
+static int fill_app(sd_bus_message *call, const struct request *request) {
+	const struct poop_bus_app *app = request->app;
+	int result = sd_bus_message_append(call, "ss", app->unit, "fail");
+	if (result >= 0)
+		result = sd_bus_message_open_container(call, 'a', "(sv)");
+	if (result >= 0)
+		result = sd_bus_message_append(call, "(sv)(sv)(sv)(sv)(sv)(sv)",
+			"Description", "s", app->argv[0], "Slice", "s", app->slice,
+			"PartOf", "as", 1, "graphical-session.target", "After", "as", 1,
+			"graphical-session.target", "CollectMode", "s",
+			"inactive-or-failed", "TimeoutStopUSec", "t", APP_STOP_TIMEOUT_US);
+	if (result >= 0)
+		result = sd_bus_message_append(call, "(sv)(sv)(sv)(sv)", "Type", "s",
+			"exec", "ExitType", "s", "cgroup", "OOMPolicy", "s", "continue",
+			"IgnoreSIGPIPE", "b", 0);
+	if (result >= 0)
+		result = append_command(call, app);
+	if (result >= 0)
+		result = append_environment(call, app);
+	if (result >= 0)
+		result = sd_bus_message_close_container(call);
+	return result < 0 ? result : sd_bus_message_append(call, "a(sa(sv))", 0);
+}
+
+static void finish_app(const struct request *request) {
+	if (request->problem[0] == '\0')
+		return;
+	request->refused(request->program,
+		request->answer == POOP_UNIT_NO_ANSWER
+			? "systemd did not answer, so it may still start"
+			: request->problem);
+}
+
+void poop_bus_start_app(struct poop_bus *bus, const struct poop_bus_app *app,
+	poop_bus_app_refused refused) {
+	char *program = strdup(app->argv[0]);
+	struct request *request = program != NULL ? add_request(bus) : NULL;
+	if (request == NULL) {
+		free(program);
+		refused(app->argv[0], poop_error_string(POOP_ERR_MEMORY));
+		return;
+	}
+	request->finish = finish_app;
+	request->refused = refused;
+	request->program = program;
+	request->app = app;
+	send_call(request, &systemd, "StartTransientUnit", fill_app);
+	if (request->open == 0)
+		finish(request);
+}
+
 static int on_job_removed(
 	sd_bus_message *signal, void *data, sd_bus_error *returned_error) {
 	(void)returned_error;
@@ -520,11 +640,19 @@ void poop_bus_run_unit(
 		run_job(request, "StartUnit", unit, "replace-irreversibly");
 }
 
+static void finish_stop(const struct request *request) {
+	bool failed =
+		request->problem[0] != '\0' && request->answer != POOP_UNIT_MISSING;
+	request->done(request->data, failed ? request->problem : NULL);
+}
+
 void poop_bus_stop_unit(
 	struct poop_bus *bus, const char *unit, poop_bus_done done, void *data) {
 	struct request *request = add_change(bus, done, data);
-	if (request != NULL)
-		run_job(request, "StopUnit", unit, "replace");
+	if (request == NULL)
+		return;
+	request->finish = finish_stop;
+	run_job(request, "StopUnit", unit, "replace");
 }
 
 static int fill_priority(sd_bus_message *call, const struct request *request) {

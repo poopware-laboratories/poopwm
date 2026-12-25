@@ -53,6 +53,7 @@ foreach name : [
 	'error',
 	'exec_line',
 	'host',
+	'launch',
 	'options',
 	'ready_message',
 	'restart',
@@ -60,6 +61,7 @@ foreach name : [
 	'session_env',
 	'shared',
 	'sync',
+	'unit_name',
 ]
 	test(
 		name,
@@ -226,6 +228,36 @@ test(
 	depends: [session_exe, fake_compositor, fake_service],
 	protocol: 'tap',
 	timeout: 90,
+)
+
+test(
+	'launcher',
+	executable(
+		'launcher_test',
+		'headless/launcher_test.c',
+		c_args: test_c_args,
+		include_directories: test_support_inc,
+		dependencies: [platform_dep, mimalloc_dep, cmocka_dep],
+	),
+	env: test_env,
+	protocol: 'tap',
+)
+test(
+	'session launch',
+	executable(
+		'session_launch_test',
+		'headless/session_launch_test.c',
+		'support/process.c',
+		'support/services.c',
+		'support/session.c',
+		c_args: test_c_args,
+		include_directories: test_support_inc,
+		dependencies: [cmocka_dep, test_client_dep],
+	),
+	env: supervisor_env,
+	depends: [session_exe, fake_compositor, fake_service],
+	protocol: 'tap',
+	timeout: 60,
 )
 
 if sd_bus_dep.found()

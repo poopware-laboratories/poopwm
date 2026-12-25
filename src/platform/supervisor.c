@@ -1,7 +1,6 @@
 #include "poopwm/platform/supervisor.h"
 
 #include "poopwm/core/announce.h"
-#include "poopwm/core/environment.h"
 #include "poopwm/core/error.h"
 #include "poopwm/core/service_restart.h"
 #include "poopwm/platform/autostart_files.h"
@@ -68,17 +67,10 @@ static void handle_failure(struct poop_supervised *service, const char *what) {
 
 static void start(
 	struct poop_supervised *service, const struct poop_announcement *changes) {
-	extern char **environ;
 	const struct poop_autostart_app *app = service->app;
-	char **environment = NULL;
 	service->due_ms = POOP_NEVER;
-	if (poop_environment_create(environ, changes, &environment) != POOP_OK) {
-		handle_failure(service, "could not be started");
-		return;
-	}
 	int error =
-		poop_spawn_app(app->argv, app->directory, environment, &service->pid);
-	free((void *)environment);
+		poop_spawn_app(app->argv, app->directory, changes, &service->pid);
 	if (error == 0)
 		return;
 	service->pid = 0;
