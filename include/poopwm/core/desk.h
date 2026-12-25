@@ -1,0 +1,74 @@
+#ifndef POOPWM_CORE_DESK_H
+#define POOPWM_CORE_DESK_H
+
+#include "poopwm/core/layout.h"
+
+#include <stdbool.h>
+#include <stdint.h>
+
+// A monitor, as the caller numbers them. Zero is no monitor.
+typedef uint64_t poop_monitor;
+
+// Where windows are on all monitors together, and which one has the focus. Each
+// monitor has a layout of its own. Without any monitor, windows wait for the
+// next one.
+struct poop_desk;
+
+// Creates a desk without monitors. NULL on failure.
+struct poop_desk *poop_desk_create(void);
+
+// NULL is allowed.
+void poop_desk_destroy(struct poop_desk *desk);
+
+// Says where a monitor is now. A new one gets the windows that wait. False if
+// memory is short. No window goes to that monitor then.
+bool poop_desk_set_monitor(
+	struct poop_desk *desk, poop_monitor monitor, struct poop_rect place);
+
+// Forgets a monitor. Its windows go to the closest one. If there is none, or
+// memory is short, they wait.
+void poop_desk_remove_monitor(struct poop_desk *desk, poop_monitor monitor);
+
+// Adds a window on the monitor with the focus, like poop_layout_open().
+bool poop_desk_open(struct poop_desk *desk, poop_window window);
+
+// Where poop_desk_open() would put a window now. Without a monitor, that is
+// empty.
+struct poop_rect poop_desk_next_place(const struct poop_desk *desk);
+
+// Forgets a window. False if it is not there.
+bool poop_desk_close(struct poop_desk *desk, poop_window window);
+
+// Where a window is. False if it is not there, or waits for a monitor.
+bool poop_desk_find(
+	const struct poop_desk *desk, poop_window window, struct poop_rect *place);
+
+// The window with the focus. 0 if the monitor with the focus is empty.
+poop_window poop_desk_focused(const struct poop_desk *desk);
+
+// Gives the focus to a window, and to its monitor. False if it is not there, or
+// waits for a monitor.
+bool poop_desk_focus(struct poop_desk *desk, poop_window window);
+
+// Gives the focus to a monitor, and to the window there that had it last.
+// False if there is no such monitor.
+bool poop_desk_focus_monitor(struct poop_desk *desk, poop_monitor monitor);
+
+// Moves the focus in that direction, also to the next monitor, even if that is
+// empty. False if there is nothing.
+bool poop_desk_focus_direction(
+	struct poop_desk *desk, enum poop_direction direction);
+
+// Moves the focused window in that direction, like poop_layout_move(). If it
+// has all of that side already, it goes to the next monitor. False if there is
+// none, or without memory, and nothing has changed.
+bool poop_desk_move(struct poop_desk *desk, enum poop_direction direction);
+
+// Pushes a border of the focused window, like poop_layout_push().
+bool poop_desk_push(
+	struct poop_desk *desk, enum poop_direction direction, int pixels);
+
+// Chooses where the next window goes, like poop_layout_split().
+bool poop_desk_split(struct poop_desk *desk, enum poop_split split);
+
+#endif

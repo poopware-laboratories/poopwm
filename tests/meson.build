@@ -95,19 +95,21 @@ foreach name : [
 	)
 endforeach
 
-test(
-	'layout',
-	executable(
-		'layout_test',
-		'unit/layout_test.c',
-		c_args: test_c_args,
-		include_directories: test_support_inc,
-		dependencies: [core_dep, mimalloc_dep, cmocka_dep],
-		link_args: ['-Wl,--wrap=calloc'],
-	),
-	env: test_env,
-	protocol: 'tap',
-)
+foreach name : ['desk', 'layout']
+	test(
+		name,
+		executable(
+			name + '_test',
+			'unit/' + name + '_test.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [core_dep, mimalloc_dep, cmocka_dep],
+			link_args: ['-Wl,--wrap=calloc'],
+		),
+		env: test_env,
+		protocol: 'tap',
+	)
+endforeach
 
 # Fault injection: calls to these functions go to __wrap_ versions in the test.
 server_faults = [

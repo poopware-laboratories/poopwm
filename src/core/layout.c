@@ -512,3 +512,37 @@ size_t poop_layout_arrange(struct poop_layout *layout, struct poop_rect root,
 	}
 	return count;
 }
+
+struct poop_rect poop_layout_next_place(const struct poop_layout *layout) {
+	(void)layout;
+	return (struct poop_rect){0, 0, 0, 0};
+}
+
+bool poop_layout_enter(
+	struct poop_layout *layout, poop_window window, enum poop_direction side) {
+	(void)layout;
+	(void)window;
+	(void)side;
+	return false;
+}
+
+bool poop_layout_merge(struct poop_layout *layout, struct poop_layout *other) {
+	(void)layout;
+	(void)other;
+	return false;
+}
+
+bool poop_layout_find(const struct poop_layout *layout, poop_window window,
+	struct poop_rect *place) {
+	(void)layout;
+	(void)window;
+	(void)place;
+	return false;
+}
+
+bool poop_layout_focus_side(
+	struct poop_layout *layout, enum poop_direction side) {
+	(void)layout;
+	(void)side;
+	return false;
+}
