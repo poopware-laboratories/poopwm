@@ -3,16 +3,21 @@
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_fractional_scale_v1.h>
 #include <wlr/types/wlr_linux_dmabuf_v1.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_viewporter.h>
 
+#include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 enum {
 	COMPOSITOR_VERSION = 6,
 	DMABUF_VERSION = 5,
+	FRACTIONAL_SCALE_VERSION = 1,
 };
 
 static bool offer_gpu(struct wl_display *display, struct wlr_renderer *renderer,
@@ -37,5 +42,14 @@ bool poop_surfaces_offer(struct wl_display *display,
 		NULL &&
 		wlr_subcompositor_create(display) != NULL &&
 		wlr_renderer_init_wl_shm(renderer, display) &&
-		offer_gpu(display, renderer, scene);
+		offer_gpu(display, renderer, scene) &&
+		wlr_viewporter_create(display) != NULL &&
+		wlr_fractional_scale_manager_v1_create(
+			display, FRACTIONAL_SCALE_VERSION) != NULL;
+}
+
+void poop_surfaces_tell_scale(struct wlr_surface *surface, double scale) {
+	wlr_fractional_scale_v1_notify_scale(surface, scale);
+	// For apps that know only whole numbers. They get shrunk.
+	wlr_surface_set_preferred_buffer_scale(surface, (int32_t)ceil(scale));
 }

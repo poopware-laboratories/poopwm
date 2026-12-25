@@ -7,6 +7,7 @@
 #include "poopwm/core/shortcut.h"
 #include "poopwm/platform/input.h"
 #include "poopwm/platform/popup.h"
+#include "poopwm/platform/surfaces.h"
 
 #include <wayland-server-core.h>
 #include <wayland-util.h>
@@ -175,11 +176,16 @@ static void handle_unmap(struct wl_listener *listener, void *data) {
 }
 
 // The app waits for this before it draws. It learns how much space it will get,
-// so that its first picture fits.
+// so that its first picture fits, and at which scale.
 static void welcome(struct window *window) {
-	struct poop_frame frame =
-		poop_frame_divide(poop_desk_next_place(window->windows->desk), BORDER);
+	const struct poop_windows *windows = window->windows;
+	struct poop_rect place = poop_desk_next_place(windows->desk);
+	struct poop_frame frame = poop_frame_divide(place, BORDER);
 	struct wlr_xdg_toplevel *toplevel = window->toplevel;
+	const struct wlr_output *monitor =
+		wlr_output_layout_output_at(windows->layout, place.x, place.y);
+	if (monitor != NULL)
+		poop_surfaces_tell_scale(toplevel->base->surface, monitor->scale);
 	wlr_xdg_toplevel_set_size(
 		toplevel, frame.inside.width, frame.inside.height);
 	// No shadows and no round corners, please.
