@@ -373,9 +373,13 @@ static void handle_deadline(struct session *session) {
 		return;
 	}
 	if (session->phase == PHASE_CLEANING_UP) {
-		enter(session, session->uses_force ? PHASE_ENDED : PHASE_CLEANING_UP,
-			KILL_TIMEOUT_MS);
+		if (session->uses_force) {
+			enter(session, PHASE_ENDED, -1);
+			return;
+		}
 		session->uses_force = true;
+		enter(session, PHASE_CLEANING_UP, KILL_TIMEOUT_MS);
+		(void)end_children(session, true); // each end wakes us for the next
 		return;
 	}
 	(void)fprintf(stderr, "poopwm-session: poopwm did not %s in time\n",

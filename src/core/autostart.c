@@ -40,10 +40,15 @@ static bool is_for_desktop(
 enum poop_autostart poop_autostart_decide(
 	const struct poop_desktop_entry *entry, const char *current_desktop,
 	bool try_exec_found) {
-	bool has_program = entry->is_application && entry->exec != NULL &&
-		(entry->try_exec == NULL || try_exec_found);
-	if (entry->hidden || !has_program ||
-		!is_for_desktop(entry, current_desktop))
+	bool needs_other = entry->try_exec != NULL && entry->try_exec[0] != '\0';
+	if (entry->hidden || !is_for_desktop(entry, current_desktop) ||
+		(needs_other && !try_exec_found))
 		return POOP_AUTOSTART_SKIP;
+	if (!entry->has_type)
+		return POOP_AUTOSTART_LACKS_TYPE;
+	if (!entry->is_application)
+		return POOP_AUTOSTART_SKIP;
+	if (entry->exec == NULL || entry->exec[0] == '\0')
+		return POOP_AUTOSTART_LACKS_EXEC;
 	return entry->terminal ? POOP_AUTOSTART_NEEDS_TERMINAL : POOP_AUTOSTART_RUN;
 }

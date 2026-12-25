@@ -118,9 +118,10 @@ static enum poop_error read_key(
 		trim((struct slice){sign + 1, line.length - before - 1});
 	if (key.length == 0)
 		return POOP_ERR_DESKTOP_ENTRY;
-	if (equals(key, "Type"))
+	if (equals(key, "Type")) {
+		entry->has_type = true;
 		entry->is_application = equals(value, "Application");
-	else if (equals(key, "Hidden"))
+	} else if (equals(key, "Hidden"))
 		entry->hidden = equals(value, "true");
 	else if (equals(key, "Terminal"))
 		entry->terminal = equals(value, "true");

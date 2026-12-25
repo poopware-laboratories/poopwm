@@ -29,9 +29,6 @@ static int reset_signals(posix_spawnattr_t *attributes) {
 	int error = posix_spawnattr_setsigdefault(attributes, &defaults);
 	if (error == 0)
 		error = posix_spawnattr_setsigmask(attributes, &none);
-	if (error == 0)
-		error = posix_spawnattr_setflags(
-			attributes, POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK);
 	return error;
 }
 
@@ -47,12 +44,18 @@ static int keep_open(
 
 static int spawn_with(const posix_spawn_file_actions_t *actions,
 	const char *program, char *const argv[], char *const environment[],
-	pid_t *pid) {
+	bool own_group, pid_t *pid) {
 	posix_spawnattr_t attributes;
 	int error = posix_spawnattr_init(&attributes);
 	if (error != 0)
 		return error;
 	error = reset_signals(&attributes);
+	short flags = POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK;
+	if (own_group)
+		flags = POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK |
+			POSIX_SPAWN_SETPGROUP;
+	if (error == 0)
+		error = posix_spawnattr_setflags(&attributes, flags);
 	if (error == 0)
 		error =
 			posix_spawnp(pid, program, actions, &attributes, argv, environment);
@@ -69,7 +72,7 @@ int poop_spawn_program(const char *program, char *const argv[], const int *keep,
 		return error;
 	error = keep_open(&actions, keep, count);
 	if (error == 0)
-		error = spawn_with(&actions, program, argv, environ, pid);
+		error = spawn_with(&actions, program, argv, environ, false, pid);
 	posix_spawn_file_actions_destroy(&actions);
 	return error;
 }
@@ -88,8 +91,10 @@ int poop_spawn_app(char *const argv[], const char *directory,
 		ours = open(".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 	if (ours >= 0)
 		(void)!chdir(directory);
+	// With a process group of its own: "kill 0" is common at the end of
+	// scripts.
 	if (error == 0)
-		error = spawn_with(&actions, argv[0], argv, environment, pid);
+		error = spawn_with(&actions, argv[0], argv, environment, true, pid);
 	if (ours >= 0) {
 		(void)!fchdir(ours);
 		close(ours);

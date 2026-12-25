@@ -29,8 +29,10 @@ static void read_apps(struct poop_supervisor *supervisor) {
 	struct poop_autostart_app *apps = NULL;
 	size_t count = 0;
 	enum poop_error error = poop_autostart_files_read(&apps, &count);
-	if (error == POOP_OK && count == 0)
+	if (error == POOP_OK && count == 0) {
+		poop_autostart_files_destroy(apps, count);
 		return;
+	}
 	struct poop_supervised *states = NULL;
 	if (error == POOP_OK)
 		states = calloc(count, sizeof(*states));
@@ -161,6 +163,7 @@ static void ask_once(struct poop_supervisor *supervisor, pid_t child) {
 		supervisor->asked_count == POOP_SUPERVISOR_ASKED_MAX)
 		return;
 	(void)kill(child, SIGTERM);
+	(void)kill(child, SIGCONT); // a stopped one would not notice
 	supervisor->asked[supervisor->asked_count++] = child;
 }
 

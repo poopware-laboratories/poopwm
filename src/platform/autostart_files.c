@@ -192,6 +192,14 @@ static enum poop_error use_entry(const struct poop_desktop_entry *entry,
 	return has_all ? POOP_OK : POOP_ERR_MEMORY;
 }
 
+static const char *explain(enum poop_autostart decision) {
+	if (decision == POOP_AUTOSTART_LACKS_TYPE)
+		return "it has no Type";
+	if (decision == POOP_AUTOSTART_LACKS_EXEC)
+		return "it has no Exec, which says what to start";
+	return "it needs a terminal, which we can't start";
+}
+
 // Leaves app empty if the entry isn't for us or can't be used. The second is
 // worth a line, but no reason to go without the others.
 static enum poop_error read_app(
@@ -207,10 +215,10 @@ static enum poop_error read_app(
 			entry->try_exec == NULL || program_exists(entry->try_exec);
 		enum poop_autostart decision = poop_autostart_decide(
 			entry, getenv("XDG_CURRENT_DESKTOP"), has_program);
-		if (decision == POOP_AUTOSTART_NEEDS_TERMINAL)
-			complain(found->file, "it needs a terminal, which we can't start");
-		else if (decision == POOP_AUTOSTART_RUN)
+		if (decision == POOP_AUTOSTART_RUN)
 			error = use_entry(entry, found, app);
+		else if (decision != POOP_AUTOSTART_SKIP)
+			complain(found->file, explain(decision));
 		poop_desktop_entry_destroy(entry);
 	}
 	if (error == POOP_ERR_DESKTOP_ENTRY) {

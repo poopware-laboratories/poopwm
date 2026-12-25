@@ -19,6 +19,7 @@ struct poop_desktop_entry {
 	char *not_show_in;
 	bool hidden; // the user has deleted it
 	bool terminal;
+	bool has_type;
 	bool is_application;
 };
 
