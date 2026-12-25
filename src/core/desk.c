@@ -162,6 +162,14 @@ struct poop_rect poop_desk_next_place(const struct poop_desk *desk) {
 	return poop_layout_next_place(desk->current->layout);
 }
 
+bool poop_desk_open_floating(struct poop_desk *desk, poop_window window,
+	poop_window owner, int width, int height) {
+	(void)owner;
+	(void)width;
+	(void)height;
+	return poop_desk_open(desk, window);
+}
+
 bool poop_desk_close(struct poop_desk *desk, poop_window window) {
 	const struct space *space = space_of(desk, window);
 	return space != NULL && poop_layout_remove(space->layout, window);
@@ -258,7 +266,9 @@ bool poop_desk_focus_direction(
 	return true;
 }
 
-bool poop_desk_move(struct poop_desk *desk, enum poop_direction direction) {
+bool poop_desk_move(
+	struct poop_desk *desk, enum poop_direction direction, int pixels) {
+	(void)pixels;
 	struct poop_layout *from = desk->current->layout;
 	if (poop_layout_move(from, direction))
 		return true;
@@ -279,4 +289,36 @@ bool poop_desk_push(
 
 bool poop_desk_split(struct poop_desk *desk, enum poop_split split) {
 	return poop_layout_split(desk->current->layout, split);
+}
+
+bool poop_desk_floats(const struct poop_desk *desk, poop_window window) {
+	(void)desk;
+	(void)window;
+	return false;
+}
+
+poop_window poop_desk_next_floating(
+	const struct poop_desk *desk, poop_window window) {
+	(void)desk;
+	(void)window;
+	return 0;
+}
+
+bool poop_desk_toggle_floating(struct poop_desk *desk) {
+	(void)desk;
+	return false;
+}
+
+bool poop_desk_resize(
+	struct poop_desk *desk, poop_window window, int width, int height) {
+	(void)desk;
+	(void)window;
+	(void)width;
+	(void)height;
+	return false;
+}
+
+bool poop_desk_switch_focus(struct poop_desk *desk) {
+	(void)desk;
+	return false;
 }

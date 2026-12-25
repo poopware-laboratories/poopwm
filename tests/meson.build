@@ -95,7 +95,7 @@ foreach name : [
 	)
 endforeach
 
-foreach name : ['desk', 'layout']
+foreach name : ['desk', 'floating', 'layout']
 	test(
 		name,
 		executable(
@@ -196,7 +196,14 @@ test(
 	protocol: 'tap',
 )
 
-foreach name : ['app_input', 'exchange', 'scaling', 'surfaces', 'windows']
+foreach name : [
+	'app_input',
+	'dialogs',
+	'exchange',
+	'scaling',
+	'surfaces',
+	'windows',
+]
 	test(
 		name,
 		executable(

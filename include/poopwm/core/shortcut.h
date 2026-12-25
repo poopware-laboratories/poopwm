@@ -31,7 +31,9 @@ enum poop_shortcut {
 	POOP_SHORTCUT_PUSH_UP,
 	POOP_SHORTCUT_PUSH_RIGHT,
 	POOP_SHORTCUT_SPLIT_BESIDE, // Super+B, for the next window
-	POOP_SHORTCUT_SPLIT_BELOW, // Super+V. Keep this one last
+	POOP_SHORTCUT_SPLIT_BELOW, // Super+V
+	POOP_SHORTCUT_TOGGLE_FLOATING, // Super+Shift+Space, the focused window
+	POOP_SHORTCUT_SWITCH_FOCUS, // Super+Space, to the floating ones and back
 };
 
 // Finds what a key does while these modifiers are held. They must match

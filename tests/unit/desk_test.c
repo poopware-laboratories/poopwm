@@ -8,7 +8,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { LEFT_MONITOR = 1, RIGHT_MONITOR = 2, THIRD_MONITOR = 3 };
+enum {
+	LEFT_MONITOR = 1,
+	RIGHT_MONITOR = 2,
+	THIRD_MONITOR = 3,
+	STEP = 10,
+};
 
 static const struct poop_rect left_place = {0, 0, 200, 100};
 static const struct poop_rect right_place = {200, 0, 400, 300};
@@ -283,7 +288,7 @@ POOP_TEST(desk_move, normal, crosses_to_the_next_monitor) {
 	assert_true(poop_desk_focus_monitor(desk, LEFT_MONITOR));
 	open_window(desk, 10);
 	open_window(desk, 11);
-	assert_true(poop_desk_move(desk, POOP_DIRECTION_RIGHT));
+	assert_true(poop_desk_move(desk, POOP_DIRECTION_RIGHT, STEP));
 	assert_int_equal(poop_desk_focused(desk), 11);
 	expect_place(desk, 10, 0, 0, 200, 100);
 	// It comes from the left.
@@ -298,26 +303,26 @@ POOP_TEST(desk_move, edge, first_takes_the_side_of_its_monitor) {
 	assert_true(poop_desk_split(desk, POOP_SPLIT_VERTICAL));
 	open_window(desk, 11);
 	expect_place(desk, 11, 0, 50, 200, 50);
-	assert_true(poop_desk_move(desk, POOP_DIRECTION_RIGHT));
+	assert_true(poop_desk_move(desk, POOP_DIRECTION_RIGHT, STEP));
 	expect_place(desk, 11, 100, 0, 100, 100);
-	assert_true(poop_desk_move(desk, POOP_DIRECTION_RIGHT));
+	assert_true(poop_desk_move(desk, POOP_DIRECTION_RIGHT, STEP));
 	expect_place(desk, 11, 200, 0, 400, 300);
-	assert_true(poop_desk_move(desk, POOP_DIRECTION_LEFT));
+	assert_true(poop_desk_move(desk, POOP_DIRECTION_LEFT, STEP));
 	expect_place(desk, 11, 100, 0, 100, 100);
 	poop_desk_destroy(desk);
 }
 
 POOP_TEST(desk_move, failure, changes_nothing_if_it_can_not) {
 	struct poop_desk *desk = create_desk_with_monitors();
-	assert_false(poop_desk_move(desk, POOP_DIRECTION_RIGHT));
+	assert_false(poop_desk_move(desk, POOP_DIRECTION_RIGHT, STEP));
 	assert_true(poop_desk_focus_monitor(desk, RIGHT_MONITOR));
 	open_window(desk, 11);
 	open_window(desk, 12);
 	assert_true(poop_desk_focus_monitor(desk, LEFT_MONITOR));
 	open_window(desk, 10);
-	assert_false(poop_desk_move(desk, POOP_DIRECTION_LEFT));
+	assert_false(poop_desk_move(desk, POOP_DIRECTION_LEFT, STEP));
 	calls_until_failure = 2; // the first one is not essential
-	assert_false(poop_desk_move(desk, POOP_DIRECTION_RIGHT));
+	assert_false(poop_desk_move(desk, POOP_DIRECTION_RIGHT, STEP));
 	calls_until_failure = 0;
 	assert_int_equal(poop_desk_focused(desk), 10);
 	expect_place(desk, 10, 0, 0, 200, 100);

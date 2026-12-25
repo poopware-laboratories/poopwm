@@ -28,7 +28,7 @@
 enum {
 	SHELL_VERSION = 6,
 	BORDER = 2,
-	PUSH = 50, // how far one press of a key moves a border
+	STEP = 50, // how far one press of a key moves a border or a window
 	SIDES = 4,
 };
 
@@ -469,28 +469,28 @@ bool poop_windows_handle(
 		(void)poop_desk_focus_direction(desk, POOP_DIRECTION_RIGHT);
 		break;
 	case POOP_SHORTCUT_MOVE_LEFT:
-		(void)poop_desk_move(desk, POOP_DIRECTION_LEFT);
+		(void)poop_desk_move(desk, POOP_DIRECTION_LEFT, STEP);
 		break;
 	case POOP_SHORTCUT_MOVE_DOWN:
-		(void)poop_desk_move(desk, POOP_DIRECTION_DOWN);
+		(void)poop_desk_move(desk, POOP_DIRECTION_DOWN, STEP);
 		break;
 	case POOP_SHORTCUT_MOVE_UP:
-		(void)poop_desk_move(desk, POOP_DIRECTION_UP);
+		(void)poop_desk_move(desk, POOP_DIRECTION_UP, STEP);
 		break;
 	case POOP_SHORTCUT_MOVE_RIGHT:
-		(void)poop_desk_move(desk, POOP_DIRECTION_RIGHT);
+		(void)poop_desk_move(desk, POOP_DIRECTION_RIGHT, STEP);
 		break;
 	case POOP_SHORTCUT_PUSH_LEFT:
-		(void)poop_desk_push(desk, POOP_DIRECTION_LEFT, PUSH);
+		(void)poop_desk_push(desk, POOP_DIRECTION_LEFT, STEP);
 		break;
 	case POOP_SHORTCUT_PUSH_DOWN:
-		(void)poop_desk_push(desk, POOP_DIRECTION_DOWN, PUSH);
+		(void)poop_desk_push(desk, POOP_DIRECTION_DOWN, STEP);
 		break;
 	case POOP_SHORTCUT_PUSH_UP:
-		(void)poop_desk_push(desk, POOP_DIRECTION_UP, PUSH);
+		(void)poop_desk_push(desk, POOP_DIRECTION_UP, STEP);
 		break;
 	case POOP_SHORTCUT_PUSH_RIGHT:
-		(void)poop_desk_push(desk, POOP_DIRECTION_RIGHT, PUSH);
+		(void)poop_desk_push(desk, POOP_DIRECTION_RIGHT, STEP);
 		break;
 	case POOP_SHORTCUT_SPLIT_BESIDE:
 		(void)poop_desk_split(desk, POOP_SPLIT_HORIZONTAL);
@@ -498,6 +498,8 @@ bool poop_windows_handle(
 	case POOP_SHORTCUT_SPLIT_BELOW:
 		(void)poop_desk_split(desk, POOP_SPLIT_VERTICAL);
 		return true;
+	case POOP_SHORTCUT_TOGGLE_FLOATING:
+	case POOP_SHORTCUT_SWITCH_FOCUS:
 	case POOP_SHORTCUT_NONE:
 	case POOP_SHORTCUT_TERMINAL:
 	case POOP_SHORTCUT_QUIT:

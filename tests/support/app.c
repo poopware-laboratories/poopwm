@@ -411,12 +411,12 @@ static void handle_toplevel_close(void *data, struct xdg_toplevel *toplevel) {
 	window->is_asked_to_close = true;
 }
 
-static void ignore_bounds(
+static void handle_bounds(
 	void *data, struct xdg_toplevel *toplevel, int32_t width, int32_t height) {
-	(void)data;
 	(void)toplevel;
-	(void)width;
-	(void)height;
+	struct poop_app_window *window = data;
+	window->bounds_width = width;
+	window->bounds_height = height;
 }
 
 static void ignore_capabilities(
@@ -429,7 +429,7 @@ static void ignore_capabilities(
 static const struct xdg_toplevel_listener toplevel_listener = {
 	.configure = handle_toplevel_configure,
 	.close = handle_toplevel_close,
-	.configure_bounds = ignore_bounds,
+	.configure_bounds = handle_bounds,
 	.wm_capabilities = ignore_capabilities,
 };
 
@@ -460,7 +460,8 @@ static void create_surface(
 	poop_scaling_watch(&app->scaling, &window->scaling, window->surface);
 }
 
-void poop_app_prepare(struct poop_app *app, struct poop_app_window *window) {
+static void create_toplevel(
+	struct poop_app *app, struct poop_app_window *window) {
 	create_surface(app, window);
 	window->toplevel = xdg_surface_get_toplevel(window->xdg_surface);
 	assert_non_null(window->toplevel);
@@ -472,19 +473,50 @@ void poop_app_prepare(struct poop_app *app, struct poop_app_window *window) {
 		(void)zxdg_toplevel_decoration_v1_add_listener(
 			window->decoration, &decoration_listener, window);
 	}
+}
+
+void poop_app_prepare(struct poop_app *app, struct poop_app_window *window) {
+	create_toplevel(app, window);
 	wl_surface_commit(window->surface);
 	poop_app_sync(app);
 }
 
-void poop_app_open(
-	struct poop_app *app, struct poop_app_window *window, uint32_t color) {
-	poop_app_prepare(app, window);
+// Announces the window, and draws it in the size that the compositor wants. If
+// that is none, it is this one.
+static void show_first_picture(
+	struct poop_app_window *window, uint32_t color, int width, int height) {
+	wl_surface_commit(window->surface);
+	poop_app_sync(window->app);
 	window->color = color;
-	if (app->is_broken)
+	if (window->app->is_broken)
 		return;
 	assert_int_equal(window->configures, 1);
-	poop_app_draw(window, window->width > 0 ? window->width : 100,
-		window->height > 0 ? window->height : 100);
+	poop_app_draw(window, window->width > 0 ? window->width : width,
+		window->height > 0 ? window->height : height);
+}
+
+void poop_app_open(
+	struct poop_app *app, struct poop_app_window *window, uint32_t color) {
+	create_toplevel(app, window);
+	show_first_picture(window, color, 100, 100);
+}
+
+void poop_app_open_dialog(struct poop_app *app, struct poop_app_window *owner,
+	struct poop_app_window *dialog, uint32_t color, int width, int height) {
+	create_toplevel(app, dialog);
+	if (owner != NULL)
+		xdg_toplevel_set_parent(dialog->toplevel, owner->toplevel);
+	show_first_picture(dialog, color, width, height);
+}
+
+void poop_app_open_fixed(struct poop_app *app, struct poop_app_window *window,
+	uint32_t color, int width, int height) {
+	create_toplevel(app, window);
+	xdg_toplevel_set_min_size(
+		window->toplevel, width > 0 ? width : 10, height > 0 ? height : 10);
+	xdg_toplevel_set_max_size(window->toplevel, width, height);
+	show_first_picture(
+		window, color, width > 0 ? width : 100, height > 0 ? height : 100);
 }
 
 static void handle_popup_configure(void *data, struct xdg_popup *popup,

@@ -24,3 +24,8 @@ struct poop_frame poop_frame_divide(struct poop_rect place, int border) {
 		inside.x + inside.width, inside.y, border, inside.height};
 	return frame;
 }
+
+int poop_frame_length(int inside, int border) {
+	(void)border;
+	return inside;
+}
