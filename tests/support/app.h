@@ -15,6 +15,7 @@ struct wl_buffer;
 struct wl_client;
 struct wl_compositor;
 struct wl_display;
+struct wl_interface;
 struct wl_keyboard;
 struct wl_pointer;
 struct wl_proxy;
@@ -104,6 +105,11 @@ void poop_app_stop(struct poop_app *app);
 
 // Until both have read all that the other one has said.
 void poop_app_sync(struct poop_app *app);
+
+// Something else that the compositor offers, in exactly this version. The
+// caller destroys it.
+void *poop_app_bind(struct poop_app *app, const struct wl_interface *interface,
+	uint32_t version);
 
 // A picture of one color. The caller destroys it.
 struct wl_buffer *poop_app_paint(

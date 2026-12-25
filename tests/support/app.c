@@ -318,6 +318,40 @@ void poop_app_sync(struct poop_app *app) {
 	}
 }
 
+// Something that an app looks for among what the compositor offers.
+struct search {
+	const struct wl_interface *interface;
+	uint32_t version;
+	void *found;
+};
+
+static void compare_global(void *data, struct wl_registry *registry,
+	uint32_t name, const char *interface, uint32_t version) {
+	struct search *search = data;
+	if (strcmp(interface, search->interface->name) != 0)
+		return;
+	assert_int_equal(version, search->version);
+	search->found =
+		wl_registry_bind(registry, name, search->interface, search->version);
+}
+
+static const struct wl_registry_listener search_listener = {
+	.global = compare_global,
+	.global_remove = ignore_removal,
+};
+
+void *poop_app_bind(struct poop_app *app, const struct wl_interface *interface,
+	uint32_t version) {
+	struct search search = {.interface = interface, .version = version};
+	struct wl_registry *registry = wl_display_get_registry(app->display);
+	assert_non_null(registry);
+	(void)wl_registry_add_listener(registry, &search_listener, &search);
+	poop_app_sync(app);
+	wl_registry_destroy(registry);
+	assert_non_null(search.found);
+	return search.found;
+}
+
 void poop_app_start_at(
 	struct poop_app *app, struct wl_display *server, int socket) {
 	*app = (struct poop_app){.server = server, .exchange.app = app};

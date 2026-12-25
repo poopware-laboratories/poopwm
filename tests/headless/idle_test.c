@@ -9,7 +9,6 @@
 
 #include <wayland-client-protocol.h>
 #include <wayland-server-core.h>
-#include <wayland-util.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_pointer.h>
 
@@ -18,7 +17,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <string.h>
 
 enum { RED = 0xcc2222, GREEN = 0x22cc22 };
 
@@ -34,13 +32,6 @@ struct program {
 	struct ext_idle_notifier_v1 *notifier;
 	struct news news;
 	struct news input_only; // the same, whatever videos want
-};
-
-// Something that an app looks for among what the compositor offers.
-struct search {
-	const struct wl_interface *interface;
-	uint32_t version;
-	void *found;
 };
 
 static struct poop_stage stage;
@@ -61,40 +52,6 @@ void *__wrap_calloc(size_t count, size_t size) {
 	return fails ? NULL : __real_calloc(count, size);
 }
 // NOLINTEND(bugprone-reserved-identifier): ld --wrap dictates these names
-
-static void handle_global(void *data, struct wl_registry *registry, uint32_t id,
-	const char *interface, uint32_t version) {
-	struct search *search = data;
-	if (strcmp(interface, search->interface->name) != 0)
-		return;
-	assert_int_equal(version, search->version);
-	search->found =
-		wl_registry_bind(registry, id, search->interface, search->version);
-}
-
-static void ignore_removal(
-	void *data, struct wl_registry *registry, uint32_t id) {
-	(void)data;
-	(void)registry;
-	(void)id;
-}
-
-static const struct wl_registry_listener registry_listener = {
-	.global = handle_global,
-	.global_remove = ignore_removal,
-};
-
-static void *take(struct poop_app *by, const struct wl_interface *interface,
-	uint32_t version) {
-	struct search search = {.interface = interface, .version = version};
-	struct wl_registry *registry = wl_display_get_registry(by->display);
-	assert_non_null(registry);
-	(void)wl_registry_add_listener(registry, &registry_listener, &search);
-	poop_app_sync(by);
-	wl_registry_destroy(registry);
-	assert_non_null(search.found);
-	return search.found;
-}
 
 static void handle_idled(void *data, struct ext_idle_notification_v1 *source) {
 	(void)source;
@@ -126,7 +83,8 @@ static void listen(struct news *news, struct ext_idle_notification_v1 *source) {
 static void start_program(void) {
 	program = (struct program){0};
 	poop_app_start(&program.app, stage.display);
-	program.notifier = take(&program.app, &ext_idle_notifier_v1_interface, 2);
+	program.notifier =
+		poop_app_bind(&program.app, &ext_idle_notifier_v1_interface, 2);
 	struct wl_seat *seat = program.app.seat;
 	listen(&program.news,
 		ext_idle_notifier_v1_get_idle_notification(program.notifier, 0, seat));
@@ -150,7 +108,7 @@ static void log_in(void) {
 	poop_plug_mouse(stage.backend, 0);
 	start_program();
 	poop_app_start(&app, stage.display);
-	manager = take(&app, &zwp_idle_inhibit_manager_v1_interface, 1);
+	manager = poop_app_bind(&app, &zwp_idle_inhibit_manager_v1_interface, 1);
 }
 
 static void log_out(void) {
@@ -377,7 +335,7 @@ POOP_TEST(keep_awake, failure, it_ends_with_a_crash) {
 	struct poop_app_window video;
 	poop_app_start(&player, stage.display);
 	struct zwp_idle_inhibit_manager_v1 *its_manager =
-		take(&player, &zwp_idle_inhibit_manager_v1_interface, 1);
+		poop_app_bind(&player, &zwp_idle_inhibit_manager_v1_interface, 1);
 	poop_app_open(&player, &video, RED);
 	struct zwp_idle_inhibitor_v1 *request =
 		zwp_idle_inhibit_manager_v1_create_inhibitor(
@@ -403,7 +361,7 @@ POOP_TEST(keep_awake, failure, a_shortage_ends_at_most_the_app) {
 		struct poop_app_window video;
 		poop_app_start(&player, stage.display);
 		struct zwp_idle_inhibit_manager_v1 *its_manager =
-			take(&player, &zwp_idle_inhibit_manager_v1_interface, 1);
+			poop_app_bind(&player, &zwp_idle_inhibit_manager_v1_interface, 1);
 		poop_app_open(&player, &video, RED);
 		struct zwp_idle_inhibitor_v1 *request =
 			zwp_idle_inhibit_manager_v1_create_inhibitor(

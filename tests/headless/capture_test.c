@@ -19,7 +19,6 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <sys/mman.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -69,13 +68,6 @@ struct view {
 	bool is_over; // there won't be any more pictures
 };
 
-// Something that a program looks for among what the compositor offers.
-struct search {
-	const struct wl_interface *interface;
-	uint32_t version;
-	void *found;
-};
-
 static struct poop_stage stage;
 static struct wlr_output *monitor;
 static struct poop_app app;
@@ -94,49 +86,18 @@ void *__wrap_calloc(size_t count, size_t size) {
 }
 // NOLINTEND(bugprone-reserved-identifier): ld --wrap dictates these names
 
-static void handle_global(void *data, struct wl_registry *registry, uint32_t id,
-	const char *interface, uint32_t version) {
-	struct search *search = data;
-	if (strcmp(interface, search->interface->name) != 0)
-		return;
-	assert_int_equal(version, search->version);
-	search->found =
-		wl_registry_bind(registry, id, search->interface, search->version);
-}
-
-static void ignore_removal(
-	void *data, struct wl_registry *registry, uint32_t id) {
-	(void)data;
-	(void)registry;
-	(void)id;
-}
-
-static const struct wl_registry_listener registry_listener = {
-	.global = handle_global,
-	.global_remove = ignore_removal,
-};
-
-static void *take(const struct wl_interface *interface, uint32_t version,
-	struct poop_app *by) {
-	struct search search = {.interface = interface, .version = version};
-	struct wl_registry *registry = wl_display_get_registry(by->display);
-	assert_non_null(registry);
-	(void)wl_registry_add_listener(registry, &registry_listener, &search);
-	poop_app_sync(by);
-	wl_registry_destroy(registry);
-	assert_non_null(search.found);
-	return search.found;
-}
-
 static void start_program(struct program *started) {
 	*started = (struct program){0};
 	struct poop_app *by = &started->app;
 	poop_app_start(by, stage.display);
-	started->sources =
-		take(&ext_output_image_capture_source_manager_v1_interface, 1, by);
-	started->newer = take(&ext_image_copy_capture_manager_v1_interface, 1, by);
-	started->older = take(&zwlr_screencopy_manager_v1_interface, 3, by);
-	started->exporter = take(&zwlr_export_dmabuf_manager_v1_interface, 1, by);
+	started->sources = poop_app_bind(
+		by, &ext_output_image_capture_source_manager_v1_interface, 1);
+	started->newer =
+		poop_app_bind(by, &ext_image_copy_capture_manager_v1_interface, 1);
+	started->older =
+		poop_app_bind(by, &zwlr_screencopy_manager_v1_interface, 3);
+	started->exporter =
+		poop_app_bind(by, &zwlr_export_dmabuf_manager_v1_interface, 1);
 }
 
 static void stop_program(struct program *stopped) {
