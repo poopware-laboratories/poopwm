@@ -43,6 +43,7 @@ static const struct {
 	{' ', POOP_MODIFIER_LOGO | POOP_MODIFIER_SHIFT,
 		POOP_SHORTCUT_TOGGLE_FLOATING},
 	{' ', POOP_MODIFIER_LOGO, POOP_SHORTCUT_SWITCH_FOCUS},
+	{'f', POOP_MODIFIER_LOGO, POOP_SHORTCUT_TOGGLE_FULLSCREEN},
 };
 
 enum poop_shortcut poop_shortcut_find(uint32_t symbol, unsigned modifiers) {

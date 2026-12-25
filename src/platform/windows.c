@@ -46,6 +46,8 @@ static const float dim[4] = {0.23F, 0.25F, 0.30F, 1};
 // easiest to tell from blue, also for people who see fewer colors.
 static const float loud[4] = {0.90F, 0.43F, 0, 1};
 static const float empty[4] = {0.08F, 0.08F, 0.10F, 1};
+// Around a fullscreen window that is smaller than the monitor, as for a film.
+static const float black[4] = {0, 0, 0, 1};
 
 struct poop_windows {
 	struct wlr_output_layout *layout;
@@ -78,12 +80,11 @@ struct window {
 	struct wlr_xdg_toplevel *toplevel;
 	struct wlr_scene_tree *tree; // everything but the popups
 	struct wlr_scene_rect *sides[SIDES];
-	struct wlr_scene_rect *background; // where a tile draws nothing
+	struct wlr_scene_rect *background; // where the app draws nothing
 	struct wlr_scene_tree *content;
 	struct wlr_scene_tree *popups;
 	bool wants_attention; // until it has the focus
-	int width; // of the content
-	int height;
+	struct poop_rect inside; // of the border, in the layout of all monitors
 	struct wl_listener map;
 	struct wl_listener unmap;
 	struct wl_listener commit;
@@ -101,13 +102,23 @@ static struct window *find_window(
 	return NULL;
 }
 
-// Hides what an app draws outside of its place, such as a shadow, or because it
-// can't get that small.
-static void clip(struct window *window) {
+static bool is_fullscreen(const struct window *window) {
+	return poop_desk_is_fullscreen(window->windows->desk, window->id);
+}
+
+// Puts what the app has drawn into its place. Hides what is outside of that,
+// such as a shadow, or because it can't get that small. If a fullscreen window
+// is smaller than the monitor, it is in the middle.
+static void place_content(struct window *window) {
 	const struct wlr_box *geometry = &window->toplevel->base->geometry;
+	struct poop_rect place = window->inside;
 	const struct wlr_box box = {
-		geometry->x, geometry->y, window->width, window->height};
+		geometry->x, geometry->y, place.width, place.height};
 	wlr_scene_subsurface_tree_set_clip(&window->content->node, &box);
+	if (is_fullscreen(window))
+		place = poop_frame_center(place, geometry->width, geometry->height);
+	wlr_scene_node_set_position(&window->content->node, place.x, place.y);
+	wlr_scene_node_set_position(&window->popups->node, place.x, place.y);
 }
 
 static void set_size(struct window *window, int width, int height) {
@@ -124,7 +135,8 @@ static const float *border_color(const struct window *window) {
 }
 
 static void draw(struct window *window, struct poop_rect place) {
-	struct poop_frame frame = poop_frame_divide(place, BORDER);
+	bool has_border = !is_fullscreen(window);
+	struct poop_frame frame = poop_frame_divide(place, has_border ? BORDER : 0);
 	const struct poop_rect *inside = &frame.inside;
 	for (int i = 0; i < SIDES; i++) {
 		const struct poop_rect *side = &frame.sides[i];
@@ -136,11 +148,11 @@ static void draw(struct window *window, struct poop_rect place) {
 	wlr_scene_node_set_position(
 		&window->background->node, inside->x, inside->y);
 	wlr_scene_rect_set_size(window->background, inside->width, inside->height);
-	wlr_scene_node_set_position(&window->content->node, inside->x, inside->y);
-	wlr_scene_node_set_position(&window->popups->node, inside->x, inside->y);
-	window->width = inside->width;
-	window->height = inside->height;
-	clip(window);
+	wlr_scene_rect_set_color(window->background, has_border ? empty : black);
+	window->inside = *inside;
+	place_content(window);
+	if (window->toplevel->scheduled.fullscreen == has_border)
+		wlr_xdg_toplevel_set_fullscreen(window->toplevel, !has_border);
 	set_size(window, inside->width, inside->height);
 }
 
@@ -162,14 +174,16 @@ static void update_focus(struct poop_windows *windows) {
 }
 
 // Puts the windows that float above the others, and in the right order. What is
-// below them can be seen in their round corners.
+// below them can be seen in their round corners, but not if they are
+// fullscreen.
 static void stack(const struct poop_windows *windows) {
 	const struct window *window = NULL;
 	wl_list_for_each(window, &windows->windows, link) {
 		bool floats = poop_desk_floats(windows->desk, window->id);
 		wlr_scene_node_reparent(
 			&window->tree->node, floats ? windows->floating : windows->tiles);
-		wlr_scene_node_set_enabled(&window->background->node, !floats);
+		wlr_scene_node_set_enabled(
+			&window->background->node, !floats || is_fullscreen(window));
 	}
 	struct wlr_scene_node *below = NULL;
 	poop_window id = 0;
@@ -188,11 +202,14 @@ static void update(struct poop_windows *windows) {
 	wl_list_for_each(window, &windows->windows, link) {
 		struct poop_rect place = {0, 0, 0, 0};
 		// Without any space, wlroots would not cut it, but show all of it.
-		bool is_visible = poop_desk_find(windows->desk, window->id, &place) &&
+		bool has_space = poop_desk_find(windows->desk, window->id, &place) &&
 			place.width > 0 && place.height > 0;
+		bool is_visible =
+			has_space && poop_desk_is_visible(windows->desk, window->id);
 		wlr_scene_node_set_enabled(&window->tree->node, is_visible);
 		wlr_scene_node_set_enabled(&window->popups->node, is_visible);
-		if (is_visible)
+		// A covered one learns its size at once, so it is ready afterwards.
+		if (has_space)
 			draw(window, place);
 	}
 	stack(windows);
@@ -236,6 +253,8 @@ static void handle_map(struct wl_listener *listener, void *data) {
 		wl_resource_post_no_memory(window->toplevel->resource);
 		return;
 	}
+	if (window->toplevel->requested.fullscreen)
+		(void)poop_desk_set_fullscreen(windows->desk, window->id, true);
 	update(windows);
 }
 
@@ -247,12 +266,13 @@ static void handle_unmap(struct wl_listener *listener, void *data) {
 	update(windows);
 }
 
-// The app waits for this before it draws. It learns how much space it will get,
-// so that its first picture fits, and at which scale. One that floats chooses
-// its size, and learns how large it can be.
-static void welcome(struct window *window) {
+// Tells an app how much space its window will get, so that its first picture
+// fits, and at which scale. One that floats chooses its size, and learns how
+// large it can be.
+static void announce_size(const struct window *window) {
 	const struct poop_windows *windows = window->windows;
 	bool floats = wants_to_float(window);
+	bool covers = window->toplevel->requested.fullscreen;
 	struct poop_rect place = poop_desk_next_place(windows->desk);
 	if (floats)
 		(void)poop_desk_find(windows->desk, owner_id(window), &place);
@@ -261,25 +281,33 @@ static void welcome(struct window *window) {
 		wlr_output_layout_output_at(windows->layout, place.x, place.y);
 	if (monitor != NULL)
 		poop_surfaces_tell_scale(toplevel->base->surface, monitor->scale);
-	if (floats && monitor != NULL) {
+	if ((floats || covers) && monitor != NULL) {
 		struct wlr_box box = {0, 0, 0, 0};
 		wlr_output_layout_get_box(windows->layout, monitor, &box);
 		place = (struct poop_rect){box.x, box.y, box.width, box.height};
 	}
-	struct poop_frame frame = poop_frame_divide(place, BORDER);
-	if (floats)
-		wlr_xdg_toplevel_set_bounds(
-			toplevel, frame.inside.width, frame.inside.height);
-	else
-		wlr_xdg_toplevel_set_size(
-			toplevel, frame.inside.width, frame.inside.height);
+	struct poop_frame frame = poop_frame_divide(place, covers ? 0 : BORDER);
+	const struct poop_rect *inside = &frame.inside;
+	bool has_choice = floats && !covers;
+	if (has_choice)
+		wlr_xdg_toplevel_set_bounds(toplevel, inside->width, inside->height);
+	wlr_xdg_toplevel_set_size(toplevel, has_choice ? 0 : inside->width,
+		has_choice ? 0 : inside->height);
+	wlr_xdg_toplevel_set_fullscreen(toplevel, covers);
+}
+
+// The app waits for this before it draws.
+static void welcome(const struct window *window) {
+	struct wlr_xdg_toplevel *toplevel = window->toplevel;
+	announce_size(window);
 	// No shadows and no round corners, please.
 	static const uint32_t all = (uint32_t)WLR_EDGE_LEFT |
 		(uint32_t)WLR_EDGE_RIGHT | (uint32_t)WLR_EDGE_TOP |
 		(uint32_t)WLR_EDGE_BOTTOM;
 	wlr_xdg_toplevel_set_tiled(toplevel, all);
 	// So that it shows no buttons that do nothing.
-	wlr_xdg_toplevel_set_wm_capabilities(toplevel, 0);
+	wlr_xdg_toplevel_set_wm_capabilities(
+		toplevel, WLR_XDG_TOPLEVEL_WM_CAPABILITIES_FULLSCREEN);
 }
 
 // A window that floats has the size in which the app draws it, but the app has
@@ -288,8 +316,8 @@ static void welcome(struct window *window) {
 static void follow_size(const struct window *window) {
 	const struct wlr_xdg_surface *base = window->toplevel->base;
 	const struct wlr_box *geometry = &base->geometry;
-	bool is_same =
-		geometry->width == window->width && geometry->height == window->height;
+	bool is_same = geometry->width == window->inside.width &&
+		geometry->height == window->inside.height;
 	if (is_same || base->current.configure_serial != base->scheduled_serial)
 		return;
 	if (poop_desk_resize(window->windows->desk, window->id,
@@ -306,12 +334,12 @@ static void handle_commit(struct wl_listener *listener, void *data) {
 		welcome(window);
 	} else if (base->surface->mapped) {
 		follow_size(window);
-		clip(window);
+		place_content(window);
 	}
 }
 
-// The protocol wants an answer, even if it is no.
-static void refuse(const struct window *window) {
+// The protocol wants one, even if nothing changes.
+static void answer(const struct window *window) {
 	if (window->toplevel->base->initialized)
 		wlr_xdg_surface_schedule_configure(window->toplevel->base);
 }
@@ -319,7 +347,7 @@ static void refuse(const struct window *window) {
 static void handle_request_maximize(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct window *window = wl_container_of(listener, window, request_maximize);
-	refuse(window);
+	answer(window);
 }
 
 static void handle_request_fullscreen(
@@ -327,7 +355,15 @@ static void handle_request_fullscreen(
 	(void)data;
 	struct window *window =
 		wl_container_of(listener, window, request_fullscreen);
-	refuse(window);
+	const struct wlr_xdg_toplevel *toplevel = window->toplevel;
+	if (toplevel->base->surface->mapped) {
+		(void)poop_desk_set_fullscreen(
+			window->windows->desk, window->id, toplevel->requested.fullscreen);
+		update(window->windows);
+	} else if (toplevel->base->initialized) {
+		announce_size(window);
+	}
+	answer(window);
 }
 
 static void handle_new_popup(struct wl_listener *listener, void *data) {
@@ -554,6 +590,12 @@ static void close_focused(const struct poop_windows *windows) {
 		wlr_xdg_toplevel_send_close(windows->focused->toplevel);
 }
 
+static void toggle_fullscreen(struct poop_desk *desk) {
+	poop_window window = poop_desk_focused(desk);
+	(void)poop_desk_set_fullscreen(
+		desk, window, !poop_desk_is_fullscreen(desk, window));
+}
+
 bool poop_windows_handle(
 	struct poop_windows *windows, enum poop_shortcut shortcut) {
 	struct poop_desk *desk = windows->desk;
@@ -610,6 +652,8 @@ bool poop_windows_handle(
 		(void)poop_desk_switch_focus(desk);
 		break;
 	case POOP_SHORTCUT_TOGGLE_FULLSCREEN:
+		toggle_fullscreen(desk);
+		break;
 	case POOP_SHORTCUT_NONE:
 	case POOP_SHORTCUT_TERMINAL:
 	case POOP_SHORTCUT_QUIT:
