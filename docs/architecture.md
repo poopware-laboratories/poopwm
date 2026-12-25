@@ -146,9 +146,10 @@ loop must never wait for an answer. With `--safe`, it wants neither.
 Every output of the backend is switched on with its preferred mode and placed left
 to right in an output layout, in the order it arrives. `wlr_scene` draws each one
 at its own scale. On every frame the scene is committed, and clients are told that
-their frame is done. A monitor that cannot be set up costs one line, and the
-others still work. A monitor that arrives later is added, and one that goes away
-is forgotten.
+their frame is done. Those that ask, such as video players, also learn when it was
+visible. A monitor that cannot be set up costs one line, and the others still work. A
+monitor that arrives later is added, and one that goes away is forgotten. Apps can ask
+where monitors are and how much fits on them.
 
 ### Input
 
@@ -201,6 +202,8 @@ Three parts work together:
 | `src/core/desk.c` | Which window is on which monitor, and which one has the focus |
 | `src/core/layout.c` | How the windows of one monitor share it |
 
+- **What apps can draw with** is in `src/platform/surfaces.c`: pictures in shared memory or
+  on the GPU, in any size, areas of one color, and transparency.
 - **Each window** has a tile. A border of 2 pixels goes around it on the inside, and the app
   fills the rest. What it draws beyond that, such as a shadow, is cut off. If it draws
   less, a dark background shows.
