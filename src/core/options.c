@@ -29,8 +29,12 @@ static bool is_same(int fd, int other_fd) { return fd >= 0 && fd == other_fd; }
 
 bool poop_options_parse(
 	int argc, char *const argv[], struct poop_options *out, const char **bad) {
-	*out =
-		(struct poop_options){.socket_fd = -1, .ready_fd = -1, .parent_fd = -1};
+	*out = (struct poop_options){
+		.socket_fd = -1,
+		.ready_fd = -1,
+		.parent_fd = -1,
+		.launch_fd = -1,
+	};
 	const char *last_fd = NULL;
 	for (int i = 1; i < argc; i++) {
 		*bad = argv[i];

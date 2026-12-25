@@ -53,6 +53,7 @@ foreach name : [
 	'error',
 	'exec_line',
 	'host',
+	'launch',
 	'options',
 	'ready_message',
 	'restart',
@@ -60,6 +61,7 @@ foreach name : [
 	'session_env',
 	'shared',
 	'sync',
+	'unit_name',
 ]
 	test(
 		name,

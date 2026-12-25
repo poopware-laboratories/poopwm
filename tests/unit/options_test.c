@@ -116,6 +116,32 @@ POOP_TEST(options_parse, failure, parent_descriptor_is_checked_too) {
 	assert_ptr_equal(bad, like_socket[3]);
 }
 
+POOP_TEST(options_parse, normal, reads_the_launch_descriptor) {
+	struct poop_options options;
+	const char *bad = NULL;
+	static const char *const none[] = {NULL};
+	assert_true(parse(none, &options, &bad));
+	assert_int_equal(options.launch_fd, -1);
+	static const char *const given[] = {"--launch-fd", "8", NULL};
+	assert_true(parse(given, &options, &bad));
+	assert_int_equal(options.launch_fd, 8);
+}
+
+POOP_TEST(options_parse, failure, launch_descriptor_is_checked_too) {
+	struct poop_options options;
+	const char *bad = NULL;
+	static const char *const others[] = {
+		"--socket-fd", "--ready-fd", "--parent-fd"};
+	for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+		const char *const given[] = {"--launch-fd", "5", others[i], "5", NULL};
+		assert_false(parse(given, &options, &bad));
+		assert_ptr_equal(bad, given[3]);
+	}
+	static const char *const stdio[] = {"--launch-fd", "1", NULL};
+	assert_false(parse(stdio, &options, &bad));
+	assert_ptr_equal(bad, stdio[1]);
+}
+
 POOP_TEST(options_parse, failure, one_descriptor_cannot_do_both) {
 	struct poop_options options;
 	const char *bad = NULL;
@@ -186,6 +212,8 @@ int main(void) {
 		POOP_CASE(options_parse, normal, reads_every_option),
 		POOP_CASE(options_parse, edge, last_value_wins),
 		POOP_CASE(options_parse, failure, names_the_bad_argument),
+		POOP_CASE(options_parse, normal, reads_the_launch_descriptor),
+		POOP_CASE(options_parse, failure, launch_descriptor_is_checked_too),
 		POOP_CASE(options_parse, failure, one_descriptor_cannot_do_both),
 		POOP_CASE(options_parse, normal, reads_the_parent_descriptor),
 		POOP_CASE(options_parse, failure, parent_descriptor_is_checked_too),
