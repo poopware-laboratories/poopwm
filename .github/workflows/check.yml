@@ -4,6 +4,8 @@ on:
   pull_request:
     # "edited" because the title becomes the message of the merge commit.
     types: [opened, synchronize, reopened, edited]
+  # The merge queue waits for the checks of a pull request merged into main.
+  merge_group:
   push:
     branches: [main]
 
@@ -27,11 +29,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: commits, command: 'commits --base origin/main --title "$PR_TITLE"' }
+          - { name: commits, command: 'commits --base "$BASE" --title "$PR_TITLE"' }
           - { name: lint, command: lint }
           - { name: test, command: test }
           - { name: test on musl, command: test, image: "alpine:edge" }
-          - { name: tdd, command: tdd --base origin/main }
+          - { name: tdd, command: 'tdd --base "$BASE"' }
           - { name: address sanitizer, command: sanitize address }
           - { name: undefined behavior sanitizer, command: sanitize undefined }
           - { name: thread sanitizer, command: sanitize thread }
@@ -86,10 +88,13 @@ jobs:
       - name: Download the subprojects
         if: matrix.name != 'commits' && steps.subprojects.outputs.cache-hit != 'true'
         run: meson subprojects download
-      # After a merge, main has nothing left to replay: the pull request did it.
+      # Only a pull request has something to replay. The merge queue and main get
+      # commits that went through one.
       - name: Run tools/dev
         if: matrix.name != 'tdd' || github.event_name == 'pull_request'
         env:
+          # A pull request may build on another one. Then that one is its base.
+          BASE: origin/${{ github.event.pull_request.base.ref || 'main' }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PYTHONUNBUFFERED: 1
         run: tools/dev ${{ matrix.command }} 2>&1 | tee "$RUNNER_TEMP/output"
