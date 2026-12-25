@@ -15,6 +15,25 @@ on a real screen, and the login manager shows its login screen again at once. It
 the reason. To try an installed session, log in to a TTY and run
 `WLR_BACKENDS=headless poopwm-session`. It draws nothing, and Ctrl+C ends it.
 
+## Check your system
+
+```sh
+poopwm-session check
+```
+
+It says what a session finds on your system, what is missing and what that means:
+
+```
+ok     Message bus        D-Bus is running
+note   Terminal           poopterm is not installed, so Super+Return does nothing
+error  Compositor         poopwm is missing or can't be run; 'make install' adds it
+```
+
+A `note` costs you something, but a session starts all the same. Only an `error` prevents
+one, and then the exit status is 1. The command starts and changes nothing, so you can run
+it at any time. It describes the place where you run it: in a terminal of your desktop,
+it notes that desktop as another session.
+
 ## What goes where
 
 | File | Place |
