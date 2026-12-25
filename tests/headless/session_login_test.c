@@ -17,6 +17,12 @@
 #define ANNOUNCED "UnsetAndSetEnvironment "
 #define ASKED "ListSessions"
 #define STARTED "StartUnit poopwm-session.target "
+#define ONLY_OURS_STOPPED "StopUnit poopwm-session.target "
+#define ALL_STOPPED "StartUnit poopwm-session-shutdown.target "
+#define TAKEN_BACK "UnsetEnvironment "
+#define OUR_VALUES \
+	"WAYLAND_DISPLAY=wayland-0 XDG_CURRENT_DESKTOP=poopwm:wlroots " \
+	"XDG_SESSION_DESKTOP=poopwm"
 
 static char nowhere[128]; // an address where nobody listens
 
@@ -96,6 +102,51 @@ POOP_TEST(login_manager, edge, is_asked_again_after_a_crash) {
 	stop_computer(&computer);
 }
 
+// One that began after ours still needs what it shares with it.
+static void expect_only_ours_ended(void) {
+	assert_int_equal(poop_services_count(ONLY_OURS_STOPPED), 1);
+	assert_int_equal(poop_services_count(ALL_STOPPED), 0);
+	assert_int_equal(poop_services_count(TAKEN_BACK OUR_VALUES "\n"), 1);
+}
+
+POOP_TEST(login_manager_at_logout, normal, knows_a_later_x11_session) {
+	struct computer computer = start_computer("1 ours tty active");
+	struct poop_process session = poop_start_alone("run");
+	assert_true(poop_services_wait_for(STARTED, 1));
+	change_logins(&computer, "1 ours tty active,2 ours x11 active");
+	poop_log_out(&session, "");
+	expect_only_ours_ended();
+	stop_computer(&computer);
+}
+
+POOP_TEST(login_manager_at_logout, edge, is_asked_if_the_compositor_leaves) {
+	struct computer computer = start_computer("1 ours tty active");
+	struct poop_process session = poop_start_alone("run");
+	assert_true(poop_services_wait_for(STARTED, 1));
+	pid_t compositor = poop_services_read_pid("ready ");
+	assert_true(compositor > 1);
+	change_logins(&computer, "2 ours x11 active");
+	assert_int_equal(kill(compositor, SIGTERM), 0);
+	poop_expect_end(&session, 0, "");
+	expect_only_ours_ended();
+	stop_computer(&computer);
+}
+
+POOP_TEST(login_manager_at_logout, failure, a_silent_one_does_not_stop_us) {
+	struct computer computer = start_computer("1 ours tty active");
+	struct poop_process session = poop_start_alone("run");
+	assert_true(poop_services_wait_for(STARTED, 1));
+	setenv("SERVICES_SILENT", ASKED, 1);
+	change_logins(&computer, "2 ours x11 active");
+	unsetenv("SERVICES_SILENT");
+	int64_t start = poop_test_now_ms();
+	poop_log_out(&session, "");
+	assert_true(poop_test_now_ms() - start < 4000);
+	assert_int_equal(poop_services_count(ASKED), 1);
+	assert_int_equal(poop_services_count(ALL_STOPPED), 1);
+	stop_computer(&computer);
+}
+
 // It may have ended since logind has listed it.
 POOP_TEST(login_manager, failure, a_vanished_session_does_not_count) {
 	setenv("SERVICES_REFUSE", "GetAll", 1);
@@ -132,6 +183,11 @@ int main(void) {
 		POOP_CASE(login_manager, edge, is_asked_again_after_a_crash),
 		POOP_CASE(login_manager, failure, a_vanished_session_does_not_count),
 		POOP_CASE(login_manager, failure, a_silent_one_does_not_stop_us),
+		POOP_CASE(login_manager_at_logout, normal, knows_a_later_x11_session),
+		POOP_CASE(
+			login_manager_at_logout, edge, is_asked_if_the_compositor_leaves),
+		POOP_CASE(
+			login_manager_at_logout, failure, a_silent_one_does_not_stop_us),
 	};
 	int failed = POOP_RUN(cases);
 	poop_session_tests_end();
