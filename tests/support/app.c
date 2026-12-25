@@ -2,6 +2,7 @@
 
 #include "exchange.h"
 #include "poop_test.h"
+#include "scaling.h"
 
 #include <wayland-client-core.h>
 #include <wayland-client-protocol.h>
@@ -232,7 +233,7 @@ static void handle_global(void *data, struct wl_registry *registry,
 	struct poop_app *app = data;
 	if (strcmp(interface, "wl_compositor") == 0) {
 		app->compositor =
-			wl_registry_bind(registry, name, &wl_compositor_interface, 4);
+			wl_registry_bind(registry, name, &wl_compositor_interface, 6);
 	} else if (strcmp(interface, "wl_shm") == 0) {
 		app->shm = wl_registry_bind(registry, name, &wl_shm_interface, 1);
 	} else if (strcmp(interface, "wl_seat") == 0) {
@@ -253,6 +254,7 @@ static void handle_global(void *data, struct wl_registry *registry,
 			app->older_decorations, (void (**)(void))&older_listener, app);
 	}
 	poop_exchange_bind(&app->exchange, registry, name, interface);
+	poop_scaling_bind(&app->scaling, registry, name, interface);
 }
 
 static void ignore_removal(
@@ -344,6 +346,7 @@ void poop_app_stop(struct poop_app *app) {
 	while (app->windows != NULL)
 		poop_app_close(app->windows);
 	poop_exchange_finish(&app->exchange);
+	poop_scaling_finish(&app->scaling);
 	if (app->cursor != NULL)
 		wl_surface_destroy(app->cursor);
 	if (app->cursor_buffer != NULL)
@@ -451,6 +454,7 @@ static void create_surface(
 	assert_non_null(window->xdg_surface);
 	(void)xdg_surface_add_listener(
 		window->xdg_surface, &surface_listener, window);
+	poop_scaling_watch(&app->scaling, &window->scaling, window->surface);
 }
 
 void poop_app_prepare(struct poop_app *app, struct poop_app_window *window) {
@@ -557,8 +561,9 @@ void poop_app_open_menu(struct poop_app_window *parent,
 }
 
 // One color, with a black shadow around it that is part of the size.
-static struct wl_buffer *create_buffer(
-	struct wl_shm *shm, int width, int height, uint32_t color, int shadow) {
+// The columns have the two colors in turn.
+static struct wl_buffer *create_buffer(struct wl_shm *shm, int width,
+	int height, const uint32_t colors[2], int shadow) {
 	const char *runtime_dir = getenv("XDG_RUNTIME_DIR");
 	assert_non_null(runtime_dir);
 	char path[256];
@@ -575,7 +580,7 @@ static struct wl_buffer *create_buffer(
 		fail_msg("could not map a picture");
 	for (int y = shadow; y < height - shadow; y++)
 		for (int x = shadow; x < width - shadow; x++)
-			pixels[y * width + x] = color;
+			pixels[y * width + x] = colors[x % 2];
 	(void)munmap(pixels, size);
 	struct wl_shm_pool *pool = wl_shm_create_pool(shm, file, (int32_t)size);
 	close(file);
@@ -585,21 +590,27 @@ static struct wl_buffer *create_buffer(
 	return buffer;
 }
 
-void poop_app_draw_with_shadow(
-	struct poop_app_window *window, int width, int height, int shadow) {
+void poop_app_show_picture(
+	struct poop_app_window *window, struct wl_buffer *buffer) {
 	struct wl_buffer *before = window->buffer;
-	xdg_surface_set_window_geometry(
-		window->xdg_surface, shadow, shadow, width, height);
-	width += 2 * shadow;
-	height += 2 * shadow;
-	window->buffer =
-		create_buffer(window->app->shm, width, height, window->color, shadow);
-	wl_surface_attach(window->surface, window->buffer, 0, 0);
-	wl_surface_damage_buffer(window->surface, 0, 0, width, height);
+	if (before == NULL)
+		window->scaling.first_scale = window->scaling.scale;
+	window->buffer = buffer;
+	wl_surface_attach(window->surface, buffer, 0, 0);
+	wl_surface_damage_buffer(window->surface, 0, 0, INT32_MAX, INT32_MAX);
 	wl_surface_commit(window->surface);
 	poop_app_sync(window->app);
 	if (before != NULL)
 		wl_buffer_destroy(before);
+}
+
+void poop_app_draw_with_shadow(
+	struct poop_app_window *window, int width, int height, int shadow) {
+	xdg_surface_set_window_geometry(
+		window->xdg_surface, shadow, shadow, width, height);
+	poop_app_show_picture(window,
+		create_buffer(window->app->shm, width + 2 * shadow, height + 2 * shadow,
+			(const uint32_t[]){window->color, window->color}, shadow));
 }
 
 void poop_app_draw(struct poop_app_window *window, int width, int height) {
@@ -608,7 +619,14 @@ void poop_app_draw(struct poop_app_window *window, int width, int height) {
 
 struct wl_buffer *poop_app_paint(
 	struct poop_app *app, int width, int height, uint32_t color) {
-	return create_buffer(app->shm, width, height, color, 0);
+	return create_buffer(
+		app->shm, width, height, (const uint32_t[]){color, color}, 0);
+}
+
+struct wl_buffer *poop_app_paint_columns(
+	struct poop_app *app, int width, int height, uint32_t color) {
+	return create_buffer(
+		app->shm, width, height, (const uint32_t[]){color, 0}, 0);
 }
 
 void poop_app_set_cursor(struct poop_app *app, int size) {
@@ -620,7 +638,7 @@ void poop_app_set_cursor(struct poop_app *app, int size) {
 	app->cursor = wl_compositor_create_surface(app->compositor);
 	assert_non_null(app->cursor);
 	wl_pointer_set_cursor(app->pointer, app->serial, app->cursor, 0, 0);
-	app->cursor_buffer = create_buffer(app->shm, size, size, 0xffffff, 0);
+	app->cursor_buffer = poop_app_paint(app, size, size, 0xffffff);
 	wl_surface_attach(app->cursor, app->cursor_buffer, 0, 0);
 	wl_surface_damage_buffer(app->cursor, 0, 0, size, size);
 	wl_surface_commit(app->cursor);
@@ -674,6 +692,7 @@ void poop_app_close(struct poop_app_window *window) {
 	if (window->popup != NULL)
 		xdg_popup_destroy(window->popup);
 	xdg_surface_destroy(window->xdg_surface);
+	poop_scaling_forget(&window->scaling);
 	wl_surface_destroy(window->surface);
 	if (window->buffer != NULL)
 		wl_buffer_destroy(window->buffer);
