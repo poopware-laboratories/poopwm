@@ -8,6 +8,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -37,21 +39,55 @@ static bool names_a_display(const char *name) {
 			strcmp(name + length - (sizeof(lock) - 1), lock) != 0);
 }
 
-bool poop_other_display_answers(const char *runtime_dir, const char *own_name) {
-	DIR *folder = opendir(runtime_dir);
-	if (folder == NULL)
+// Which sockets count.
+struct wanted {
+	bool (*names_a_display)(const char *name);
+	const char *except; // this name, or NULL
+	const uid_t *owner; // or NULL for anybody
+};
+
+static bool belongs_to(const char *path, uid_t user) {
+	struct stat file;
+	return lstat(path, &file) == 0 && file.st_uid == user;
+}
+
+static bool any_answers(const char *folder, const struct wanted *wanted) {
+	DIR *opened = opendir(folder);
+	if (opened == NULL)
 		return false;
 	bool answers = false;
 	const struct dirent *entry = NULL;
-	while (!answers && (entry = readdir(folder)) != NULL) {
+	while (!answers && (entry = readdir(opened)) != NULL) {
+		const char *name = entry->d_name;
+		if (!wanted->names_a_display(name) ||
+			(wanted->except != NULL && strcmp(name, wanted->except) == 0))
+			continue;
 		struct sockaddr_un socket;
-		int length = snprintf(socket.sun_path, sizeof(socket.sun_path), "%s/%s",
-			runtime_dir, entry->d_name);
-		answers = names_a_display(entry->d_name) &&
-			strcmp(entry->d_name, own_name) != 0 && length > 0 &&
-			(size_t)length < sizeof(socket.sun_path) &&
+		int length = snprintf(
+			socket.sun_path, sizeof(socket.sun_path), "%s/%s", folder, name);
+		answers = length > 0 && (size_t)length < sizeof(socket.sun_path) &&
+			(wanted->owner == NULL ||
+				belongs_to(socket.sun_path, *wanted->owner)) &&
 			poop_socket_answers(socket.sun_path);
 	}
-	closedir(folder);
+	closedir(opened);
 	return answers;
+}
+
+bool poop_other_display_answers(const char *runtime_dir, const char *own_name) {
+	const struct wanted wanted = {
+		.names_a_display = names_a_display, .except = own_name};
+	return any_answers(runtime_dir, &wanted);
+}
+
+// X0 is the display :0, and so on.
+static bool names_an_x11_display(const char *name) {
+	return name[0] == 'X' && name[1] != '\0' &&
+		name[1 + strspn(name + 1, "0123456789")] == '\0';
+}
+
+bool poop_x11_server_answers(const char *folder, uid_t user) {
+	const struct wanted wanted = {
+		.names_a_display = names_an_x11_display, .owner = &user};
+	return any_answers(folder, &wanted);
 }

@@ -1,13 +1,16 @@
-// Stands in for systemd or rtkit: takes the name in the first argument on the
-// message bus and answers every call. It notes each one in $SERVICES_LOG, as a
-// line with the method and everything passed to it. A line break in that
-// becomes a space.
+// Stands in for systemd, rtkit or logind: takes the name in the first argument
+// on the message bus and answers every call. It notes each one in
+// $SERVICES_LOG, as a line with the method and everything passed to it. A line
+// break in that becomes a space.
 //   $SERVICES_SILENT   a method that gets no answer, or "all"
 //   $SERVICES_REFUSE   a method that fails
 //   $SERVICES_TARGET   the state of graphical-session.target, or inactive
 //   $SERVICES_LEFT     set if poopwm-session.target is active
 //   $SERVICES_NO_UNIT  set if it knows no unit
 //   $SERVICES_OLD_JOB  set if a stop cancels an earlier job of the same unit
+//   $SERVICES_LOGINS   the sessions that logind knows. Each is a number for its
+//                      name, "ours" or "theirs", its type and its state, as in
+//                      "1 ours x11 active,2 theirs tty online"
 // The job of a unit is over a moment after its start or stop. It notes that,
 // too, unless "JobRemoved" is silent, and tells those who have subscribed. With
 // --activate as the first argument, it asks the bus to start the service in the
@@ -21,6 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static bool has_subscriber;
 
@@ -163,6 +167,62 @@ static int list_units(sd_bus_message *message) {
 	return result;
 }
 
+struct login {
+	char id[8];
+	char owner[8];
+	char type[16];
+	char state[16];
+};
+
+// Reads the session at the start of *list, and moves on to the next one.
+static bool next_login(const char **list, struct login *login) {
+	if (*list == NULL)
+		return false;
+	int count = sscanf(*list, "%7s %7s %15[a-z0-9] %15[a-z]", login->id,
+		login->owner, login->type, login->state);
+	*list = strchr(*list, ',');
+	if (*list != NULL)
+		(*list)++;
+	return count == 4;
+}
+
+#define LOGIN_PATH "/org/freedesktop/login1/session/_3"
+
+static int list_logins(sd_bus_message *message) {
+	sd_bus_message *list = NULL;
+	int result = sd_bus_message_new_method_return(message, &list);
+	if (result >= 0)
+		result = sd_bus_message_open_container(list, 'a', "(susso)");
+	const char *rest = getenv("SERVICES_LOGINS");
+	struct login login;
+	while (result >= 0 && next_login(&rest, &login)) {
+		char path[64];
+		(void)snprintf(path, sizeof(path), LOGIN_PATH "%s", login.id);
+		bool is_ours = strcmp(login.owner, "ours") == 0;
+		result = sd_bus_message_append(list, "(susso)", login.id,
+			(uint32_t)getuid() + (is_ours ? 0 : 1), "somebody", "seat0", path);
+	}
+	if (result >= 0)
+		result = sd_bus_message_close_container(list);
+	if (result >= 0)
+		result = sd_bus_send(NULL, list, NULL);
+	sd_bus_message_unref(list);
+	return result;
+}
+
+static int describe_login(sd_bus_message *message) {
+	const char *path = sd_bus_message_get_path(message);
+	const char *rest = getenv("SERVICES_LOGINS");
+	struct login login;
+	while (next_login(&rest, &login))
+		if (strcmp(path + strlen(LOGIN_PATH), login.id) == 0)
+			return sd_bus_reply_method_return(message, "a{sv}", 4, "Id", "s",
+				login.id, "Active", "b", 1, "Type", "s", login.type, "State",
+				"s", login.state);
+	return sd_bus_reply_method_errorf(
+		message, "org.freedesktop.login1.NoSuchSession", "No session %s", path);
+}
+
 static int answer(
 	sd_bus_message *message, void *data, sd_bus_error *returned_error) {
 	(void)data;
@@ -182,6 +242,10 @@ static int answer(
 		has_subscriber = true;
 	if (strcmp(method, "StartUnit") == 0 || strcmp(method, "StopUnit") == 0)
 		return run_job(message);
+	if (strcmp(method, "ListSessions") == 0)
+		return list_logins(message);
+	if (strcmp(method, "GetAll") == 0)
+		return describe_login(message);
 	if (strcmp(method, "ListUnitsByNames") != 0)
 		return sd_bus_reply_method_return(message, NULL);
 	return list_units(message);

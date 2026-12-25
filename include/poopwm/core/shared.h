@@ -7,7 +7,7 @@
 // that another session uses them too:
 struct poop_shared_facts {
 	bool inside_another; // we run in a window of it
-	bool display_answers; // another Wayland socket has a compositor behind it
+	bool display_answers; // another one of ours, for Wayland or X11
 	bool graphical_session_active; // systemd's graphical-session.target
 };
 

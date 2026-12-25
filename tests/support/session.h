@@ -51,6 +51,9 @@ void poop_expect_end(
 // Asks the session to end, and expects that it does so without a failure.
 void poop_log_out(const struct poop_process *session, const char *text);
 
+// Whether the session prints this within a few seconds.
+bool poop_says(const struct poop_process *session, const char *expected);
+
 // Waits until the session has printed this.
 void poop_expect_message(
 	const struct poop_process *session, const char *expected);

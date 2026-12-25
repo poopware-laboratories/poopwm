@@ -17,6 +17,7 @@
 #include "poopwm/platform/services.h"
 #include "poopwm/platform/session_bus.h"
 #include "poopwm/platform/spawn.h"
+#include "poopwm/platform/x11_search.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -49,7 +50,8 @@ enum phase {
 	PHASE_WAITING, // until the deadline, to start the compositor
 	PHASE_STARTING, // the compositor has not announced itself yet
 	PHASE_RUNNING,
-	PHASE_STOPPING_SERVICES, // the session ends
+	PHASE_LOOKING, // the session ends; for others that need what we stop
+	PHASE_STOPPING_SERVICES,
 	PHASE_STOPPING, // the compositor
 	PHASE_TAKING_BACK, // what we told others about the session
 	PHASE_STOPPING_BUS, // our own one
@@ -66,6 +68,8 @@ struct session {
 	int launch_ends[2]; // for it to ask for apps, see launcher.h
 	struct poop_session_bus bus;
 	struct poop_priority priority; // of the compositor
+	struct poop_x11_search x11_search;
+	bool has_to_announce; // once that is over
 	struct poop_services services;
 	int64_t services_due; // when to start them, or POOP_NEVER
 	bool uses_force; // to clean up
@@ -132,18 +136,36 @@ static void enter(struct session *session, enum phase phase, int timeout_ms) {
 }
 
 static bool has_neighbor(const struct session *session) {
+	// Always there, except in tests.
+	const char *x11_sockets = getenv("POOPWM_X11_SOCKETS");
+	if (x11_sockets == NULL)
+		x11_sockets = "/tmp/.X11-unix";
+	if (session->x11_search.has_found_one ||
+		poop_x11_server_answers(x11_sockets, getuid()))
+		return true;
 	const char *runtime_dir = getenv("XDG_RUNTIME_DIR");
 	return runtime_dir != NULL &&
 		poop_other_display_answers(runtime_dir, session->listener->name);
 }
 
 // While the compositor still runs, if it does.
-static void end(struct session *session, enum poop_error result) {
-	session->result = result;
-	poop_services_pause(&session->services);
+static void stop_services(struct session *session) {
 	poop_services_stop(&session->services,
 		poop_session_bus_systemd(&session->bus), has_neighbor(session));
 	enter(session, PHASE_STOPPING_SERVICES, STOP_TIMEOUT_MS);
+}
+
+static void end(struct session *session, enum poop_error result) {
+	session->result = result;
+	poop_services_pause(&session->services);
+	// Only systemd has something that we could take from others.
+	if (poop_session_bus_systemd(&session->bus) != NULL) {
+		poop_x11_search_begin(&session->x11_search);
+		enter(session, PHASE_LOOKING, -1); // it has a limit of its own
+		if (!session->x11_search.is_over)
+			return;
+	}
+	stop_services(session);
 }
 
 static void take_back(struct session *session) {
@@ -221,6 +243,10 @@ static struct poop_session_env read_environment(void) {
 }
 
 static void announce(struct session *session) {
+	if (!session->has_to_announce || !session->x11_search.is_over ||
+		session->phase != PHASE_RUNNING)
+		return;
+	session->has_to_announce = false;
 	const char *own_name = session->listener->name;
 	const struct poop_shared_facts facts = {
 		.inside_another = session->inside_another,
@@ -241,15 +267,21 @@ static void handle_ready(struct session *session) {
 	session->services_due =
 		session->safe ? POOP_NEVER : poop_now_ms() + wait_ms;
 	session->was_ready = true;
-	announce(session);
+	session->has_to_announce = true;
+	poop_x11_search_begin(&session->x11_search);
 	if (session->message.wants_priority)
 		poop_priority_ask(&session->priority, session->compositor);
 }
 
+static bool has_announced(const struct session *session) {
+	return !session->has_to_announce &&
+		poop_session_bus_has_announced(&session->bus);
+}
+
 // Only when they can find the display.
 static int64_t services_deadline(const struct session *session) {
-	bool have_display = session->phase == PHASE_RUNNING &&
-		poop_session_bus_has_announced(&session->bus);
+	bool have_display =
+		session->phase == PHASE_RUNNING && has_announced(session);
 	return have_display ? session->services_due : POOP_NEVER;
 }
 
@@ -280,8 +312,8 @@ static void start_services(struct session *session) {
 
 // Before that, a request waits until we know whether systemd can do it.
 static bool takes_requests(const struct session *session) {
-	return session->was_ready && session->phase < PHASE_STOPPING_SERVICES &&
-		poop_session_bus_has_announced(&session->bus);
+	return session->was_ready && session->phase < PHASE_LOOKING &&
+		has_announced(session);
 }
 
 static void take_request(struct session *session) {
@@ -346,7 +378,8 @@ static void handle_compositor_end(struct session *session, int status) {
 	session->compositor = 0;
 	close_ready_fd(session);
 
-	if (session->phase == PHASE_STOPPING_SERVICES)
+	if (session->phase == PHASE_LOOKING ||
+		session->phase == PHASE_STOPPING_SERVICES)
 		return; // it would have been next
 
 	char what[64];
@@ -432,6 +465,7 @@ static void wait_for_event(const struct session *session) {
 		poop_services_deadline_ms(&session->services),
 		poop_session_bus_deadline_ms(&session->bus),
 		poop_bus_deadline_ms(session->priority.system),
+		poop_bus_deadline_ms(session->x11_search.system),
 	};
 	for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++)
 		if (others[i] < deadline)
@@ -451,6 +485,8 @@ static void wait_for_event(const struct session *session) {
 			.events = poop_session_bus_events(&session->bus)},
 		{.fd = poop_bus_fd(session->priority.system),
 			.events = poop_bus_events(session->priority.system)},
+		{.fd = poop_bus_fd(session->x11_search.system),
+			.events = poop_bus_events(session->x11_search.system)},
 	};
 	(void)poll(sources, sizeof(sources) / sizeof(sources[0]), timeout);
 	char ignored[64];
@@ -482,13 +518,17 @@ static enum poop_error run(const struct poop_session_config *config,
 		wait_for_event(&session);
 		poop_session_bus_process(&session.bus);
 		poop_priority_process(&session.priority);
+		poop_x11_search_process(&session.x11_search);
 		read_ready_message(&session);
+		announce(&session);
 		start_services(&session);
 		take_request(&session);
 		poop_services_process(&session.services);
-		if (logout_requested != 0 && session.phase < PHASE_STOPPING_SERVICES)
+		if (logout_requested != 0 && session.phase < PHASE_LOOKING)
 			end(&session, POOP_OK);
 		reap(&session);
+		if (session.phase == PHASE_LOOKING && session.x11_search.is_over)
+			stop_services(&session);
 		if (session.phase == PHASE_STOPPING_SERVICES &&
 			!end_children(&session, false) &&
 			!poop_services_are_stopping(&session.services))
@@ -505,6 +545,7 @@ static enum poop_error run(const struct poop_session_config *config,
 			handle_deadline(&session);
 	}
 	poop_services_destroy(&session.services);
+	poop_x11_search_end(&session.x11_search);
 	return session.result;
 }
 

@@ -30,12 +30,16 @@ struct poop_bus {
 
 static const char gone[] = "the message bus is gone";
 
-// What one of our callers asked for. It takes up to three calls.
+struct call {
+	struct call *next;
+	sd_bus_slot *slot; // without it, an answer can't come back to us
+};
+
+// What one of our callers asked for. It takes one call or more.
 struct request {
 	struct request *next;
 	struct poop_bus *bus;
-	sd_bus_slot *calls[3];
-	int sent;
+	struct call *calls; // also those with an answer
 	int open; // calls that wait for an answer
 	bool waits_for_job; // after the last answer, too
 	char job[64]; // the path of that, or empty until systemd has answered
@@ -44,6 +48,7 @@ struct request {
 	void (*finish)(const struct request *request);
 	poop_bus_done done;
 	poop_bus_found_systemd found;
+	poop_bus_found_x11 found_x11;
 	poop_bus_unit_answered answered;
 	poop_bus_app_refused refused;
 	void *data;
@@ -56,6 +61,9 @@ struct request {
 	enum poop_unit_answer answer;
 	bool is_absent; // nobody has the name that we called
 	bool graphical_session_active;
+	uid_t user;
+	const char *own_id; // of our session, or NULL
+	bool has_x11;
 };
 
 enum poop_error poop_bus_connect(
@@ -94,9 +102,12 @@ static void take_out(struct request *request) {
 }
 
 static void release(struct request *request) {
-	// Without its slot, a call can't come back to us.
-	for (int i = 0; i < request->sent; i++)
-		sd_bus_slot_unref(request->calls[i]);
+	while (request->calls != NULL) {
+		struct call *call = request->calls;
+		request->calls = call->next;
+		sd_bus_slot_unref(call->slot);
+		free(call);
+	}
 	free(request->program);
 	free(request);
 }
@@ -263,6 +274,17 @@ static const struct service rtkit = {
 	.may_be_started = true,
 };
 
+static struct call *add_call(struct request *request) {
+	struct call *call = calloc(1, sizeof(*call));
+	if (call == NULL) {
+		note_problem(request, poop_error_string(POOP_ERR_MEMORY));
+		return NULL;
+	}
+	call->next = request->calls;
+	request->calls = call;
+	return call;
+}
+
 // Sends a call. fill adds what goes into it.
 static void send_call(struct request *request, const struct service *service,
 	const char *method,
@@ -272,6 +294,9 @@ static void send_call(struct request *request, const struct service *service,
 		note_problem(request, gone);
 		return;
 	}
+	struct call *sent = add_call(request);
+	if (sent == NULL)
+		return;
 	sd_bus_message *call = NULL;
 	int result = sd_bus_message_new_method_call(connection, &call,
 		service->name, service->path, service->interface, method);
@@ -280,14 +305,13 @@ static void send_call(struct request *request, const struct service *service,
 	if (result >= 0)
 		result = fill(call, request);
 	if (result >= 0)
-		result = sd_bus_call_async(connection, &request->calls[request->sent],
-			call, on_answer, request, ANSWER_TIMEOUT_MS * UINT64_C(1000));
+		result = sd_bus_call_async(connection, &sent->slot, call, on_answer,
+			request, ANSWER_TIMEOUT_MS * UINT64_C(1000));
 	sd_bus_message_unref(call);
 	if (result < 0) {
 		note_problem(request, strerror(-result));
 		return;
 	}
-	request->sent++;
 	request->open++;
 }
 
@@ -619,14 +643,16 @@ static void watch_jobs(struct request *request) {
 	sd_bus *connection = request->bus->connection;
 	if (connection == NULL)
 		return; // send_call notes that
-	int result = sd_bus_match_signal_async(connection,
-		&request->calls[request->sent], systemd.name, systemd.path,
-		systemd.interface, "JobRemoved", on_job_removed, NULL, request);
+	struct call *match = add_call(request);
+	if (match == NULL)
+		return;
+	int result = sd_bus_match_signal_async(connection, &match->slot,
+		systemd.name, systemd.path, systemd.interface, "JobRemoved",
+		on_job_removed, NULL, request);
 	if (result < 0) {
 		note_problem(request, strerror(-result));
 		return;
 	}
-	request->sent++;
 	send_call(request, &systemd, "Subscribe", fill_nothing);
 }
 
@@ -678,6 +704,100 @@ void poop_bus_request_priority(
 		return;
 	request->pid = pid;
 	send_call(request, &rtkit, "MakeThreadHighPriorityWithPID", fill_priority);
+	if (request->open == 0)
+		finish(request);
+}
+
+#define LOGIND "org.freedesktop.login1"
+
+static const struct service logind = {
+	LOGIND,
+	"/org/freedesktop/login1",
+	LOGIND ".Manager",
+	.may_be_started = false, // without it, there are no sessions to find
+};
+
+static int fill_session(sd_bus_message *call, const struct request *request) {
+	(void)request;
+	return sd_bus_message_append(call, "s", LOGIND ".Session");
+}
+
+// Moves on to the next property. Its value stays empty if we don't need it.
+static bool read_property(
+	sd_bus_message *all, const char **name, const char **value) {
+	*value = "";
+	if (sd_bus_message_enter_container(all, 'e', "sv") <= 0 ||
+		sd_bus_message_read(all, "s", name) <= 0)
+		return false;
+	int result = 0;
+	if (strcmp(*name, "Type") == 0 || strcmp(*name, "State") == 0)
+		result = sd_bus_message_read(all, "v", "s", value);
+	else
+		result = sd_bus_message_skip(all, "v");
+	return result >= 0 && sd_bus_message_exit_container(all) >= 0;
+}
+
+static void read_session(struct request *request, sd_bus_message *answer) {
+	bool is_x11 = false;
+	bool is_ending = false;
+	const char *name = NULL;
+	const char *value = NULL;
+	if (sd_bus_message_enter_container(answer, 'a', "{sv}") <= 0)
+		return;
+	while (read_property(answer, &name, &value))
+		if (strcmp(name, "Type") == 0)
+			is_x11 = strcmp(value, "x11") == 0;
+		else if (strcmp(name, "State") == 0)
+			is_ending = strcmp(value, "closing") == 0;
+	if (is_x11 && !is_ending)
+		request->has_x11 = true;
+}
+
+static bool next_session(
+	sd_bus_message *list, const char **id, uint32_t *user, const char **path) {
+	return sd_bus_message_read(list, "(susso)", id, user, NULL, NULL, path) > 0;
+}
+
+// The list doesn't tell of which kind they are, so this asks for each of ours.
+static void read_sessions(struct request *request, sd_bus_message *answer) {
+	request->read = read_session;
+	const char *id = NULL;
+	const char *path = NULL;
+	uint32_t user = 0;
+	if (sd_bus_message_enter_container(answer, 'a', "(susso)") <= 0)
+		return;
+	while (next_session(answer, &id, &user, &path)) {
+		bool is_own =
+			request->own_id != NULL && strcmp(id, request->own_id) == 0;
+		if (user != request->user || is_own)
+			continue;
+		const struct service session = {
+			.name = LOGIND,
+			.path = path,
+			.interface = "org.freedesktop.DBus.Properties",
+		};
+		send_call(request, &session, "GetAll", fill_session);
+	}
+}
+
+static void finish_x11_search(const struct request *request) {
+	request->found_x11(request->data, request->has_x11);
+}
+
+void poop_bus_find_x11_session(struct poop_bus *system, uid_t user,
+	const char *own_id, poop_bus_found_x11 found, void *data) {
+	struct request *request = add_request(system);
+	if (request == NULL) {
+		found(data, false);
+		return;
+	}
+	request->read = read_sessions;
+	request->finish = finish_x11_search;
+	request->found_x11 = found;
+	request->data = data;
+	request->user = user;
+	request->own_id = own_id;
+	send_call(request, &logind, "ListSessions", fill_nothing);
 	if (request->open == 0)
 		finish(request);
 }

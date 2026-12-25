@@ -137,15 +137,27 @@ void poop_log_out(const struct poop_process *session, const char *text) {
 	poop_expect_end(session, 0, text);
 }
 
-void poop_expect_message(
-	const struct poop_process *session, const char *expected) {
-	char text[1024] = "";
+// Leaves in text what it has read.
+static bool wait_for_message(const struct poop_process *session,
+	const char *expected, char *text, size_t size) {
 	size_t length = 0;
 	struct pollfd source = {.fd = session->err, .events = POLLIN};
-	while (strstr(text, expected) == NULL && length < sizeof(text) - 1 &&
+	text[0] = '\0';
+	while (strstr(text, expected) == NULL && length < size - 1 &&
 		poll(&source, 1, 4000) == 1 &&
 		read(session->err, text + length, 1) == 1)
 		text[++length] = '\0';
-	if (strstr(text, expected) == NULL)
+	return strstr(text, expected) != NULL;
+}
+
+bool poop_says(const struct poop_process *session, const char *expected) {
+	char text[1024];
+	return wait_for_message(session, expected, text, sizeof(text));
+}
+
+void poop_expect_message(
+	const struct poop_process *session, const char *expected) {
+	char text[1024];
+	if (!wait_for_message(session, expected, text, sizeof(text)))
 		fail_msg("\"%s\" is missing in: %s", expected, text);
 }

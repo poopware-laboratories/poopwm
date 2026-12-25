@@ -61,13 +61,18 @@ replaces them.
 
 The sessions of a user usually share the bus and systemd. If there is another one, we
 leave both alone, and programs they start keep opening there. Signs of one are an
-inherited display, another Wayland socket that answers, and an active
-`graphical-session.target`, unless a PoopWM that was killed has left it. Only a bus that
-we started ourselves always learns about us.
+inherited display, another Wayland socket or X server of ours that answers, an X11 session
+that logind knows, and an active `graphical-session.target`, unless a PoopWM that was
+killed has left it. Only a bus that we started ourselves always learns about us.
 
-**Known gap:** an X11 session that shows none of these signs, such as i3, goes unnoticed.
-Its apps that the bus or systemd start would then open in PoopWM. The same happens with any
-X11 desktop if a PoopWM was killed before it started.
+logind matters for login managers that run the X server as root, such as LightDM and SDDM,
+because then its socket doesn't tell whose session it is. We ask each time that `poopwm`
+becomes ready, and once more at logout, so that an X11 session that has begun since then
+keeps what it needs. Sessions that are about to end don't count, nor does our own one. A
+logind that doesn't answer costs two seconds.
+
+**Known gap:** without logind, an X11 session whose server runs as root goes unnoticed.
+Its apps that the bus or systemd start would then open in PoopWM.
 
 ### Services
 
