@@ -39,8 +39,8 @@ fails:
 - The socket survives, so an app that connects during a restart only waits. **Apps that
   were already connected lose their connection, and most of them close.** Only toolkits
   that can reconnect, such as Qt 6, may keep their windows.
-- SIGTERM, SIGINT and SIGHUP log out: `poopwm` gets SIGTERM, and SIGKILL five seconds
-  later.
+- SIGTERM, SIGINT and SIGHUP log out: first the [services](#services) stop, then
+  `poopwm` gets SIGTERM, and SIGKILL five seconds later.
 - If the session program itself dies, `poopwm` logs out too. It could not be restarted
   any more, and the next session would take its socket name.
 - `poopwm` prints its `WAYLAND_DISPLAY=` line after each start. The session prints
@@ -62,10 +62,33 @@ replaces them.
 The sessions of a user usually share the bus and systemd. If there is another one, we
 leave both alone, and programs they start keep opening there. Signs of one are an
 inherited display, another Wayland socket that answers, and an active
-`graphical-session.target`. Only a bus that we started ourselves always learns about us.
+`graphical-session.target`, unless a PoopWM that was killed has left it. Only a bus that
+we started ourselves always learns about us.
 
 **Known gap:** an X11 session that shows none of these signs, such as i3, goes unnoticed.
-Its apps that the bus or systemd start would then open in PoopWM.
+Its apps that the bus or systemd start would then open in PoopWM. The same happens with any
+X11 desktop if a PoopWM was killed before it started.
+
+### Services
+
+Autostart apps, portals and other programs of the session run under systemd, if it knows
+our display. It gives each one a cgroup and a log of its own.
+
+- **Start:** once `poopwm` is ready and systemd has our variables, the session starts
+  `poopwm-session.target`. That brings up `graphical-session.target` and the autostart
+  apps.
+- **After a crash,** it does so again, because most apps end with their display. It waits
+  for two seconds first: systemd ignores a start of what still runs. In safe mode, it
+  starts nothing, because an app may be what crashes `poopwm`.
+- **Stop:** before `poopwm` gets SIGTERM, so that apps can still save their work. The
+  session starts `poopwm-session-shutdown.target`, which conflicts with our targets. Its
+  start is over when they have stopped, and with them everything that is ordered after
+  `graphical-session.target`, such as all autostart apps. After five seconds, the logout
+  goes on without them.
+- **Next to a session that began later,** nothing is started again, and a logout stops
+  only our own target. The other one keeps its services.
+- **Without systemd,** without our units, or next to an earlier session, nothing starts
+  these programs yet, and the session says so.
 
 ### Priority
 
