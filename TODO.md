@@ -166,13 +166,13 @@ and devices. All of it takes C and wlroots.
 - [x] `xdg-decoration-unstable-v1` and `kde-server-decoration`: who draws the title bar
 - [x] `wl_data_device_manager`: copy and paste, drag and drop
 - [x] `primary-selection-unstable-v1`: paste with the middle button
+- [x] `cursor-shape-v1`: cursors from our theme
+- [x] `fractional-scale-v1` and `viewporter`: sharp windows at any scale
 
 ### First: what a terminal needs
 
 - [ ] `linux-dmabuf-v1`: pictures on the GPU. Works, but has no tests: they have no GPU
 - [ ] `xdg-activation-v1`: an app asks for the focus, for example after a click on a link
-- [ ] `cursor-shape-v1`: cursors from our theme
-- [ ] `fractional-scale-v1` and `viewporter`: sharp windows at any scale
 
 ### First: what wlroots does almost alone
 

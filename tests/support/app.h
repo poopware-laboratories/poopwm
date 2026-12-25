@@ -5,6 +5,7 @@
 #define POOP_APP_H
 
 #include "exchange.h"
+#include "scaling.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -55,6 +56,7 @@ struct poop_app {
 	struct wl_buffer *cursor_buffer;
 	uint32_t older_mode; // what KDE's protocol says about title bars
 	struct poop_exchange exchange;
+	struct poop_scaling scaling;
 	struct poop_app_window *windows; // all that are open, newest first
 };
 
@@ -78,6 +80,7 @@ struct poop_app_window {
 	bool is_tiled;
 	bool is_asked_to_close;
 	uint32_t decoration_mode; // 0 if the compositor said nothing
+	struct poop_window_scaling scaling;
 };
 
 // Connects an app to the compositor.
@@ -95,6 +98,14 @@ void poop_app_sync(struct poop_app *app);
 // A picture of one color. The caller destroys it.
 struct wl_buffer *poop_app_paint(
 	struct poop_app *app, int width, int height, uint32_t color);
+
+// The same with columns of one pixel, in turn in this color and in black.
+struct wl_buffer *poop_app_paint_columns(
+	struct poop_app *app, int width, int height, uint32_t color);
+
+// Shows it in the window, and destroys the one before.
+void poop_app_show_picture(
+	struct poop_app_window *window, struct wl_buffer *buffer);
 
 // Uses a square of this size as the cursor.
 void poop_app_set_cursor(struct poop_app *app, int size);

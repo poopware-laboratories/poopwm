@@ -12,6 +12,7 @@
 #include <wayland-util.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
+#include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_input_device.h>
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_scene.h>
@@ -25,6 +26,7 @@
 #include <stdlib.h>
 
 enum {
+	SHAPES_VERSION = 2,
 	USUAL_SIZE = 24, // as most themes and programs have it
 	LARGEST_SIZE = 512,
 };
@@ -44,6 +46,7 @@ struct poop_pointers {
 	struct wl_listener axis;
 	struct wl_listener frame;
 	struct wl_listener set_cursor;
+	struct wl_listener set_shape;
 	struct wl_list members; // member.link
 };
 
@@ -178,6 +181,18 @@ static void handle_set_cursor(struct wl_listener *listener, void *data) {
 		pointers->cursor, event->surface, event->hotspot_x, event->hotspot_y);
 }
 
+// The same with a cursor from our theme, so that all apps have the same ones.
+static void handle_set_shape(struct wl_listener *listener, void *data) {
+	struct poop_pointers *pointers =
+		wl_container_of(listener, pointers, set_shape);
+	const struct wlr_cursor_shape_manager_v1_request_set_shape_event *event =
+		data;
+	if (event->seat_client != pointers->seat->pointer_state.focused_client)
+		return;
+	wlr_cursor_set_xcursor(pointers->cursor, pointers->theme,
+		wlr_cursor_shape_v1_name(event->shape));
+}
+
 static void forget(struct member *member) {
 	wl_list_remove(&member->destroy.link);
 	wl_list_remove(&member->link);
@@ -241,9 +256,12 @@ enum poop_error poop_pointers_create(struct poop_pointers **out,
 	pointers->handler = *handler;
 	wl_list_init(&pointers->members);
 	pointers->theme = load_theme();
-	if (pointers->theme != NULL)
+	// The display owns this.
+	struct wlr_cursor_shape_manager_v1 *shapes =
+		wlr_cursor_shape_manager_v1_create(seat->display, SHAPES_VERSION);
+	if (pointers->theme != NULL && shapes != NULL)
 		pointers->cursor = wlr_cursor_create();
-	if (pointers->cursor == NULL) {
+	if (shapes == NULL || pointers->cursor == NULL) {
 		poop_pointers_destroy(pointers);
 		return POOP_ERR_MEMORY;
 	}
@@ -261,6 +279,8 @@ enum poop_error poop_pointers_create(struct poop_pointers **out,
 	wl_signal_add(&cursor->events.frame, &pointers->frame);
 	pointers->set_cursor.notify = handle_set_cursor;
 	wl_signal_add(&seat->events.request_set_cursor, &pointers->set_cursor);
+	pointers->set_shape.notify = handle_set_shape;
+	wl_signal_add(&shapes->events.request_set_shape, &pointers->set_shape);
 	*out = pointers;
 	return POOP_OK;
 }
@@ -279,6 +299,7 @@ void poop_pointers_destroy(struct poop_pointers *pointers) {
 		wl_list_remove(&pointers->axis.link);
 		wl_list_remove(&pointers->frame.link);
 		wl_list_remove(&pointers->set_cursor.link);
+		wl_list_remove(&pointers->set_shape.link);
 		wlr_cursor_destroy(pointers->cursor);
 	}
 	if (pointers->theme != NULL)

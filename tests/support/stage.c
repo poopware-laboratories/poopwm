@@ -7,6 +7,7 @@
 #include "poopwm/core/shortcut.h"
 #include "poopwm/platform/decorations.h"
 #include "poopwm/platform/input.h"
+#include "poopwm/platform/surfaces.h"
 #include "poopwm/platform/windows.h"
 
 #include <wayland-server-core.h>
@@ -16,12 +17,10 @@
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_buffer.h>
-#include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_damage_ring.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
-#include <wlr/types/wlr_subcompositor.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -56,9 +55,8 @@ void poop_stage_prepare(struct poop_stage *stage) {
 	stage->scene_layout =
 		wlr_scene_attach_output_layout(stage->scene, stage->layout);
 	assert_non_null(stage->scene_layout);
-	assert_non_null(wlr_compositor_create(stage->display, 6, stage->renderer));
-	assert_non_null(wlr_subcompositor_create(stage->display));
-	assert_true(wlr_renderer_init_wl_shm(stage->renderer, stage->display));
+	assert_true(
+		poop_surfaces_offer(stage->display, stage->renderer, stage->scene));
 	const struct poop_input_handler handler = {
 		.shortcut = handle_shortcut, .click = handle_click, .data = stage};
 	enum poop_error error = poop_input_create(&stage->input, stage->display,
@@ -115,6 +113,14 @@ void poop_stage_resize_monitor(
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
 	wlr_output_state_set_custom_mode(&state, width, height, 0);
+	assert_true(wlr_output_commit_state(monitor, &state));
+	wlr_output_state_finish(&state);
+}
+
+void poop_stage_scale_monitor(struct wlr_output *monitor, float scale) {
+	struct wlr_output_state state;
+	wlr_output_state_init(&state);
+	wlr_output_state_set_scale(&state, scale);
 	assert_true(wlr_output_commit_state(monitor, &state));
 	wlr_output_state_finish(&state);
 }

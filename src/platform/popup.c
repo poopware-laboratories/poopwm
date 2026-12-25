@@ -1,5 +1,7 @@
 #include "poopwm/platform/popup.h"
 
+#include "poopwm/platform/surfaces.h"
+
 #include <wayland-server-core.h>
 #include <wayland-util.h>
 #include <wlr/types/wlr_compositor.h>
@@ -24,14 +26,19 @@ struct popup {
 	struct wl_listener destroy;
 };
 
+// The monitor of what the popup belongs to, or NULL. x and y are where that is.
+static struct wlr_output *find_monitor(
+	const struct popup *popup, int *x, int *y) {
+	(void)wlr_scene_node_coords(&popup->parent->node, x, y);
+	return wlr_output_layout_output_at(popup->layout, *x, *y);
+}
+
 // Moves, flips or shrinks it until the monitor has room for it, as far as the
 // app allows that. This also tells the app.
 static void keep_on_monitor(struct popup *popup) {
 	int x = 0;
 	int y = 0;
-	(void)wlr_scene_node_coords(&popup->parent->node, &x, &y);
-	struct wlr_output *output =
-		wlr_output_layout_output_at(popup->layout, x, y);
+	struct wlr_output *output = find_monitor(popup, &x, &y);
 	if (output != NULL) {
 		struct wlr_box room = {0, 0, 0, 0};
 		wlr_output_layout_get_box(popup->layout, output, &room);
@@ -46,8 +53,15 @@ static void keep_on_monitor(struct popup *popup) {
 static void handle_commit(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct popup *popup = wl_container_of(listener, popup, commit);
-	if (popup->popup->base->initial_commit)
-		keep_on_monitor(popup);
+	const struct wlr_xdg_surface *base = popup->popup->base;
+	if (!base->initial_commit)
+		return;
+	int x = 0;
+	int y = 0;
+	const struct wlr_output *monitor = find_monitor(popup, &x, &y);
+	if (monitor != NULL)
+		poop_surfaces_tell_scale(base->surface, monitor->scale);
+	keep_on_monitor(popup);
 }
 
 static void handle_reposition(struct wl_listener *listener, void *data) {
