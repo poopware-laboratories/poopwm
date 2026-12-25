@@ -722,6 +722,17 @@ static const struct wl_callback_listener frame_listener = {
 	.done = handle_frame,
 };
 
+// Makes the monitor so slow that a frame only comes when the test says so. By
+// itself, one could come at any time on a busy computer.
+static void stop_frames(struct wlr_output *output) {
+	struct wlr_output_state state;
+	wlr_output_state_init(&state);
+	wlr_output_state_set_custom_mode(&state, output->width, output->height, 1);
+	bool has_worked = wlr_output_commit_state(output, &state);
+	wlr_output_state_finish(&state);
+	assert_true(has_worked);
+}
+
 // The window came there after the cursor. The app also learns that it may draw
 // again.
 POOP_TEST(server_apps, edge, each_frame_looks_below_the_cursor) {
@@ -731,6 +742,7 @@ POOP_TEST(server_apps, edge, each_frame_looks_below_the_cursor) {
 	struct wlr_output *output =
 		wlr_output_layout_output_at(last_layout, 100, 50);
 	assert_non_null(output);
+	stop_frames(output);
 	bool may_draw = false;
 	struct wl_callback *frame = wl_surface_frame(window.surface);
 	assert_non_null(frame);
