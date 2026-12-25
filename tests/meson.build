@@ -49,6 +49,7 @@ foreach name : [
 	'autostart',
 	'bus_choice',
 	'desktop_entry',
+	'environment',
 	'error',
 	'exec_line',
 	'host',
