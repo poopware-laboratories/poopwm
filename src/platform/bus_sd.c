@@ -501,18 +501,30 @@ static void watch_jobs(struct request *request) {
 	send_call(request, &systemd, "Subscribe", fill_nothing);
 }
 
+static void run_job(struct request *request, const char *method,
+	const char *unit, const char *mode) {
+	request->unit = unit;
+	request->mode = mode;
+	request->waits_for_job = true;
+	watch_jobs(request);
+	send_call(request, &systemd, method, fill_unit);
+	if (request->open == 0)
+		finish(request);
+}
+
 void poop_bus_run_unit(
 	struct poop_bus *bus, const char *unit, poop_bus_done done, void *data) {
 	struct request *request = add_change(bus, done, data);
-	if (request == NULL)
-		return;
-	request->unit = unit;
-	request->mode = "replace-irreversibly"; // no app may cancel the logout
-	request->waits_for_job = true;
-	watch_jobs(request);
-	send_call(request, &systemd, "StartUnit", fill_unit);
-	if (request->open == 0)
-		finish(request);
+	// No app may cancel the logout.
+	if (request != NULL)
+		run_job(request, "StartUnit", unit, "replace-irreversibly");
+}
+
+void poop_bus_stop_unit(
+	struct poop_bus *bus, const char *unit, poop_bus_done done, void *data) {
+	struct request *request = add_change(bus, done, data);
+	if (request != NULL)
+		run_job(request, "StopUnit", unit, "replace");
 }
 
 static int fill_priority(sd_bus_message *call, const struct request *request) {

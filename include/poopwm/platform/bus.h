@@ -78,9 +78,11 @@ typedef void (*poop_bus_unit_answered)(
 void poop_bus_start_unit(struct poop_bus *bus, const char *unit,
 	poop_bus_unit_answered answered, void *data);
 
-// Starts a unit that ends others, and is done once they have ended. That may
-// take as long as they like, so this is the only call without a time limit.
+// Starts a unit that ends others, or stops one, and is done once that is over.
+// That may take as long as they like: these two calls have no time limit.
 void poop_bus_run_unit(
+	struct poop_bus *bus, const char *unit, poop_bus_done done, void *data);
+void poop_bus_stop_unit(
 	struct poop_bus *bus, const char *unit, poop_bus_done done, void *data);
 
 // Asks rtkit, on the system bus, for a higher priority for the main thread of
