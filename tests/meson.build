@@ -62,6 +62,7 @@ foreach name : [
 	'service_restart',
 	'session_env',
 	'shared',
+	'shortcut',
 	'sync',
 	'unit_name',
 ]
@@ -108,6 +109,7 @@ server_faults = [
 	'wlr_backend_start',
 	'poop_sync_supported',
 	'wlr_linux_drm_syncobj_manager_v1_create',
+	'xkb_keymap_new_from_names',
 ]
 server_fault_args = []
 foreach name : server_faults
@@ -123,6 +125,20 @@ test(
 		include_directories: test_support_inc,
 		dependencies: [platform_dep, mimalloc_dep, cmocka_dep, test_client_dep],
 		link_args: server_fault_args,
+	),
+	env: test_env,
+	protocol: 'tap',
+)
+
+test(
+	'input',
+	executable(
+		'input_test',
+		'headless/input_test.c',
+		c_args: test_c_args,
+		include_directories: test_support_inc,
+		dependencies: [platform_dep, mimalloc_dep, cmocka_dep],
+		link_args: ['-Wl,--wrap=calloc', '-Wl,--wrap=xkb_keymap_new_from_names'],
 	),
 	env: test_env,
 	protocol: 'tap',

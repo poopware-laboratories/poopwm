@@ -5,18 +5,25 @@
 
 #include "poopwm/core/error.h"
 #include "poopwm/core/sync.h"
+#include "poopwm/platform/launcher.h"
 
 #include <wayland-server-core.h>
+#include <wayland-server-protocol.h>
 #include <wayland-util.h>
 #include <wlr/backend.h>
 #include <wlr/backend/headless.h>
 #include <wlr/backend/multi.h>
 #include <wlr/backend/session.h>
+#include <wlr/interfaces/wlr_keyboard.h>
+#include <wlr/interfaces/wlr_pointer.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
+#include <wlr/types/wlr_input_device.h>
+#include <wlr/types/wlr_keyboard.h>
 #include <wlr/types/wlr_linux_drm_syncobj_v1.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
+#include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_scene.h>
 
 #include <errno.h>
@@ -31,6 +38,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
+#include <xkbcommon/xkbcommon.h>
 
 // The step that fails next, or POOP_OK. The linker routes the calls here.
 static enum poop_error fault = POOP_OK;
@@ -63,6 +71,10 @@ FAULT(POOP_ERR_RENDERER, struct wlr_renderer *, wlr_renderer_autocreate,
 FAULT(POOP_ERR_ALLOCATOR, struct wlr_allocator *, wlr_allocator_autocreate,
 	(struct wlr_backend * backend, struct wlr_renderer *renderer),
 	(backend, renderer), NULL)
+FAULT(POOP_ERR_KEYMAP, struct xkb_keymap *, xkb_keymap_new_from_names,
+	(struct xkb_context * context, const struct xkb_rule_names *names,
+		enum xkb_keymap_compile_flags flags),
+	(context, names, flags), NULL)
 FAULT(POOP_ERR_START, bool, wlr_backend_start, (struct wlr_backend * backend),
 	(backend), false)
 
@@ -211,6 +223,17 @@ POOP_TEST(server_create, failure, each_step_reports_its_own_error) {
 		assert_int_equal(error, steps[i]);
 		assert_null(server);
 	}
+}
+
+// Nobody could use it, and the user would not know why.
+POOP_TEST(server_create, failure, no_keyboard_layout_is_an_error) {
+	struct poop_server *server = NULL;
+	fault = POOP_ERR_KEYMAP;
+	enum poop_error error = poop_server_create(&server);
+	fault = POOP_OK;
+	poop_server_destroy(server);
+	assert_int_equal(error, POOP_ERR_KEYMAP);
+	assert_null(server);
 }
 
 POOP_TEST(server_start, normal, accepts_clients) {
@@ -551,11 +574,125 @@ POOP_TEST(server_run, failure, connected_clients_do_not_block_shutdown) {
 	close(client);
 }
 
+// As in linux/input-event-codes.h, which other systems lack.
+enum {
+	KEY_Q = 16,
+	KEY_ENTER = 28,
+	KEY_LEFTSHIFT = 42,
+	KEY_LEFTMETA = 125,
+};
+
+static struct wlr_keyboard keyboard;
+
+static void plug_keyboard(void) {
+	static const struct wlr_keyboard_impl impl = {.name = "test"};
+	wlr_keyboard_init(&keyboard, &impl, "test");
+	wl_signal_emit_mutable(&last_backend->events.new_input, &keyboard.base);
+	bool is_used = keyboard.keymap != NULL;
+	if (!is_used)
+		wlr_keyboard_finish(&keyboard);
+	assert_true(is_used);
+}
+
+static void send_key(uint32_t code, enum wl_keyboard_key_state state) {
+	struct wlr_keyboard_key_event event = {
+		.keycode = code, .update_state = true, .state = state};
+	wlr_keyboard_notify_key(&keyboard, &event);
+}
+
+static void press(uint32_t code) {
+	send_key(code, WL_KEYBOARD_KEY_STATE_PRESSED);
+}
+
+static void release(uint32_t code) {
+	send_key(code, WL_KEYBOARD_KEY_STATE_RELEASED);
+}
+
+static struct poop_launcher_request request;
+
+POOP_TEST(server_shortcuts, normal, one_asks_for_a_terminal) {
+	int ends[2];
+	assert_true(poop_launcher_open(ends));
+	struct poop_server *server = start_server();
+	poop_server_set_launch_fd(server, ends[1]);
+	plug_keyboard();
+	press(KEY_LEFTMETA);
+	assert_int_equal(
+		poop_launcher_receive(ends[0], &request), POOP_LAUNCHER_NOTHING);
+	press(KEY_ENTER);
+	assert_int_equal(
+		poop_launcher_receive(ends[0], &request), POOP_LAUNCHER_REQUEST);
+	assert_string_equal(request.argv[0], "poopterm");
+	assert_null(request.argv[1]);
+	assert_int_equal(
+		poop_launcher_receive(ends[0], &request), POOP_LAUNCHER_NOTHING);
+	wlr_keyboard_finish(&keyboard);
+	poop_server_destroy(server);
+	close(ends[0]);
+	close(ends[1]);
+}
+
+POOP_TEST(server_shortcuts, normal, one_logs_out) {
+	struct poop_server *server = start_server();
+	plug_keyboard();
+	press(KEY_LEFTMETA);
+	press(KEY_LEFTSHIFT);
+	press(KEY_Q);
+	assert_int_equal(run_with_watchdog(server), SIGTERM);
+	poop_server_destroy(server);
+	wlr_keyboard_finish(&keyboard); // some devices outlive the server
+}
+
+// It would be easy to press by accident.
+POOP_TEST(server_shortcuts, edge, closing_nothing_does_not_log_out) {
+	struct poop_server *server = start_server();
+	plug_keyboard();
+	press(KEY_LEFTMETA);
+	press(KEY_Q);
+	release(KEY_Q);
+	assert_int_equal(run_with_watchdog(server), SIGINT);
+	wlr_keyboard_finish(&keyboard);
+	poop_server_destroy(server);
+}
+
+POOP_TEST(server_shortcuts, edge, the_mouse_moves_on_its_monitors) {
+	struct poop_server *server = start_with_monitors();
+	const struct wlr_output *output = add_output(800, 600);
+	struct wlr_pointer mouse;
+	static const struct wlr_pointer_impl impl = {.name = "test"};
+	wlr_pointer_init(&mouse, &impl, "test");
+	wl_signal_emit_mutable(&last_backend->events.new_input, &mouse.base);
+	int cursors = wl_list_length(&output->cursors);
+	wlr_pointer_finish(&mouse);
+	poop_server_destroy(server);
+	assert_int_equal(cursors, 1);
+}
+
+// As with plain poopwm, or if its session was killed.
+POOP_TEST(server_shortcuts, failure, no_terminal_is_no_reason_to_end) {
+	int ends[2];
+	assert_true(poop_launcher_open(ends));
+	struct poop_server *server = start_server();
+	plug_keyboard();
+	press(KEY_LEFTMETA);
+	press(KEY_ENTER);
+	release(KEY_ENTER);
+	poop_server_set_launch_fd(server, ends[1]);
+	close(ends[0]);
+	press(KEY_ENTER);
+	release(KEY_ENTER);
+	assert_int_equal(run_with_watchdog(server), SIGINT);
+	wlr_keyboard_finish(&keyboard);
+	poop_server_destroy(server);
+	close(ends[1]);
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(server_create, normal, returns_a_server),
 		POOP_CASE(server_create, edge, can_be_repeated),
 		POOP_CASE(server_create, failure, each_step_reports_its_own_error),
+		POOP_CASE(server_create, failure, no_keyboard_layout_is_an_error),
 		POOP_CASE(server_start, normal, accepts_clients),
 		POOP_CASE(server_start, edge, second_instance_gets_its_own_socket),
 		POOP_CASE(server_start, failure, reports_socket_and_backend_errors),
@@ -579,6 +716,11 @@ int main(void) {
 		POOP_CASE(server_run, failure, stops_when_the_backend_is_destroyed),
 		POOP_CASE(server_run, failure, stops_when_no_backend_is_left),
 		POOP_CASE(server_run, failure, connected_clients_do_not_block_shutdown),
+		POOP_CASE(server_shortcuts, normal, one_asks_for_a_terminal),
+		POOP_CASE(server_shortcuts, normal, one_logs_out),
+		POOP_CASE(server_shortcuts, edge, closing_nothing_does_not_log_out),
+		POOP_CASE(server_shortcuts, edge, the_mouse_moves_on_its_monitors),
+		POOP_CASE(server_shortcuts, failure, no_terminal_is_no_reason_to_end),
 	};
 	return POOP_RUN(cases);
 }

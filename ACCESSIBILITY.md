@@ -2,9 +2,9 @@
 
 ## Status
 
-PoopWM has **no accessibility features yet**. It does not handle input or show
-windows, so nobody can use it as a desktop so far. This page will list features
-only once they work.
+PoopWM has **no accessibility features yet**. It does not show windows, so nobody
+can use it as a desktop so far. Its shortcuts are fixed, and there are no sticky
+keys. This page will list features only once they work.
 
 ## What later work must account for
 

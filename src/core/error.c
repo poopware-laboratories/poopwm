@@ -1,7 +1,7 @@
 #include "poopwm/core/error.h"
 
 static const char no_host[] =
-	"refusing to start on a bare TTY: input is not supported yet; "
+	"refusing to start on a bare TTY: real screens are not supported yet; "
 	"run inside a Wayland or X11 session, or set WLR_BACKENDS";
 static const char runtime_dir_unset[] =
 	"XDG_RUNTIME_DIR is not set to an absolute path; "
@@ -15,6 +15,8 @@ static const char runtime_dir_owner[] =
 static const char runtime_dir_mode[] =
 	"XDG_RUNTIME_DIR is not private, its mode must be 0700; "
 	"the login manager should set that";
+static const char no_keymap[] =
+	"could not load a keyboard layout; is xkeyboard-config installed?";
 
 const char *poop_error_string(enum poop_error error) {
 	// No default: adding an error without describing it must not compile.
@@ -37,6 +39,8 @@ const char *poop_error_string(enum poop_error error) {
 		return "could not create a buffer allocator";
 	case POOP_ERR_SCENE:
 		return "could not create the scene graph";
+	case POOP_ERR_KEYMAP:
+		return no_keymap;
 	case POOP_ERR_SOCKET:
 		return "could not open a Wayland socket; is XDG_RUNTIME_DIR set?";
 	case POOP_ERR_SOCKET_FD:

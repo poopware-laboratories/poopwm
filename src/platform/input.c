@@ -1,0 +1,105 @@
+#include "poopwm/platform/input.h"
+
+#include "poopwm/core/error.h"
+#include "poopwm/platform/keyboard.h"
+#include "poopwm/platform/pointer.h"
+
+#include <wayland-server-core.h>
+#include <wayland-util.h>
+#include <wlr/backend.h>
+#include <wlr/types/wlr_input_device.h>
+#include <wlr/types/wlr_keyboard.h>
+#include <wlr/types/wlr_pointer.h>
+#include <wlr/types/wlr_seat.h>
+#include <wlr/util/log.h>
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdlib.h>
+
+struct poop_input {
+	struct wlr_seat *seat;
+	struct poop_keyboards *keyboards;
+	struct poop_pointers *pointers;
+	bool watches_backend;
+	struct wl_listener new_input;
+	struct wl_listener backend_destroy;
+};
+
+static void handle_new_input(struct wl_listener *listener, void *data) {
+	struct poop_input *input = wl_container_of(listener, input, new_input);
+	struct wlr_input_device *device = data;
+	switch (device->type) {
+	case WLR_INPUT_DEVICE_KEYBOARD:
+		poop_keyboards_add(
+			input->keyboards, wlr_keyboard_from_input_device(device));
+		return;
+	case WLR_INPUT_DEVICE_POINTER:
+		poop_pointers_add(
+			input->pointers, wlr_pointer_from_input_device(device));
+		return;
+	case WLR_INPUT_DEVICE_TOUCH:
+	case WLR_INPUT_DEVICE_TABLET:
+	case WLR_INPUT_DEVICE_TABLET_PAD:
+	case WLR_INPUT_DEVICE_SWITCH:
+		break;
+	}
+	wlr_log(WLR_INFO, "Input device %s: not supported yet", device->name);
+}
+
+static void forget_backend(struct poop_input *input) {
+	if (!input->watches_backend)
+		return;
+	input->watches_backend = false;
+	wl_list_remove(&input->new_input.link);
+	wl_list_remove(&input->backend_destroy.link);
+}
+
+static void handle_backend_destroy(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct poop_input *input =
+		wl_container_of(listener, input, backend_destroy);
+	forget_backend(input);
+}
+
+enum poop_error poop_input_create(struct poop_input **out,
+	struct wl_display *display, struct wlr_backend *backend,
+	struct wlr_output_layout *layout, poop_on_shortcut on_shortcut,
+	void *data) {
+	*out = NULL;
+	struct poop_input *input = calloc(1, sizeof(*input));
+	if (input == NULL)
+		return POOP_ERR_MEMORY;
+	enum poop_error error = POOP_ERR_MEMORY;
+	input->seat = wlr_seat_create(display, "seat0");
+	if (input->seat != NULL)
+		error = poop_keyboards_create(
+			&input->keyboards, input->seat, on_shortcut, data);
+	if (error == POOP_OK)
+		error = poop_pointers_create(&input->pointers, input->seat, layout);
+	if (error != POOP_OK) {
+		poop_input_destroy(input);
+		return error;
+	}
+	input->new_input.notify = handle_new_input;
+	wl_signal_add(&backend->events.new_input, &input->new_input);
+	input->backend_destroy.notify = handle_backend_destroy;
+	wl_signal_add(&backend->events.destroy, &input->backend_destroy);
+	input->watches_backend = true;
+	*out = input;
+	return POOP_OK;
+}
+
+struct wlr_seat *poop_input_seat(const struct poop_input *input) {
+	return input->seat;
+}
+
+void poop_input_destroy(struct poop_input *input) {
+	if (input == NULL)
+		return;
+	forget_backend(input);
+	poop_pointers_destroy(input->pointers);
+	poop_keyboards_destroy(input->keyboards);
+	wlr_seat_destroy(input->seat);
+	free(input);
+}

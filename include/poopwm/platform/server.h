@@ -23,12 +23,17 @@ enum poop_error poop_server_start(struct poop_server *server, int socket_fd);
 enum poop_error poop_server_watch_parent(
 	struct poop_server *server, int parent_fd);
 
+// Where to ask the session for apps, see launcher.h. Without this, shortcuts
+// start none. launch_fd must stay open until the server is destroyed.
+void poop_server_set_launch_fd(struct poop_server *server, int launch_fd);
+
 // The name for WAYLAND_DISPLAY, or NULL before a successful start.
 const char *poop_server_socket(const struct poop_server *server);
 
 // Runs until SIGINT or SIGTERM arrives and returns that signal, even if it
-// arrived before the call. Returns SIGHUP if the parent is gone. Returns 0 if
-// the backend went away instead, for example because the parent session ended.
+// arrived before the call. Returns SIGTERM, too, if the user logs out with a
+// shortcut, and SIGHUP if the parent is gone. Returns 0 if the backend went
+// away instead, for example because the parent session ended.
 int poop_server_run(struct poop_server *server);
 
 // Disconnects all clients and frees the server. NULL is allowed.
