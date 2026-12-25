@@ -11,8 +11,9 @@ struct wlr_seat;
 struct poop_selections;
 
 // Offers both to apps. The one with the focus learns what there is, and only an
-// app that has had the focus or the pointer can replace it. On error, *out is
-// NULL.
+// app that has had the focus or the pointer can replace it. Clipboard managers
+// may do both at any time, so poop_sandbox_offer hides their protocols from
+// apps in a sandbox. On error, *out is NULL.
 enum poop_error poop_selections_create(struct poop_selections **out,
 	struct wl_display *display, struct wlr_seat *seat);
 

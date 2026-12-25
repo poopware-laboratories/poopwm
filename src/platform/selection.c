@@ -4,7 +4,9 @@
 
 #include <wayland-server-core.h>
 #include <wayland-util.h>
+#include <wlr/types/wlr_data_control_v1.h>
 #include <wlr/types/wlr_data_device.h>
+#include <wlr/types/wlr_ext_data_control_v1.h>
 #include <wlr/types/wlr_primary_selection.h>
 #include <wlr/types/wlr_primary_selection_v1.h>
 #include <wlr/types/wlr_seat.h>
@@ -38,9 +40,12 @@ static void handle_select(struct wl_listener *listener, void *data) {
 enum poop_error poop_selections_create(struct poop_selections **out,
 	struct wl_display *display, struct wlr_seat *seat) {
 	*out = NULL;
-	// The display owns these two.
+	// The display owns all of these. The last two are the same protocol under
+	// its new and its old name, and clipboard managers use either.
 	if (wlr_data_device_manager_create(display) == NULL ||
-		wlr_primary_selection_v1_device_manager_create(display) == NULL)
+		wlr_primary_selection_v1_device_manager_create(display) == NULL ||
+		wlr_ext_data_control_manager_v1_create(display, 1) == NULL ||
+		wlr_data_control_manager_v1_create(display) == NULL)
 		return POOP_ERR_MEMORY;
 	struct poop_selections *selections = calloc(1, sizeof(*selections));
 	if (selections == NULL)
