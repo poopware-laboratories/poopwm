@@ -50,7 +50,8 @@ enum phase {
 	PHASE_WAITING, // until the deadline, to start the compositor
 	PHASE_STARTING, // the compositor has not announced itself yet
 	PHASE_RUNNING,
-	PHASE_STOPPING_SERVICES, // the session ends
+	PHASE_LOOKING, // the session ends; for others that need what we stop
+	PHASE_STOPPING_SERVICES,
 	PHASE_STOPPING, // the compositor
 	PHASE_TAKING_BACK, // what we told others about the session
 	PHASE_STOPPING_BUS, // our own one
@@ -148,12 +149,23 @@ static bool has_neighbor(const struct session *session) {
 }
 
 // While the compositor still runs, if it does.
-static void end(struct session *session, enum poop_error result) {
-	session->result = result;
-	poop_services_pause(&session->services);
+static void stop_services(struct session *session) {
 	poop_services_stop(&session->services,
 		poop_session_bus_systemd(&session->bus), has_neighbor(session));
 	enter(session, PHASE_STOPPING_SERVICES, STOP_TIMEOUT_MS);
+}
+
+static void end(struct session *session, enum poop_error result) {
+	session->result = result;
+	poop_services_pause(&session->services);
+	// Only systemd has something that we could take from others.
+	if (poop_session_bus_systemd(&session->bus) != NULL) {
+		poop_x11_search_begin(&session->x11_search);
+		enter(session, PHASE_LOOKING, -1); // it has a limit of its own
+		if (!session->x11_search.is_over)
+			return;
+	}
+	stop_services(session);
 }
 
 static void take_back(struct session *session) {
@@ -300,7 +312,7 @@ static void start_services(struct session *session) {
 
 // Before that, a request waits until we know whether systemd can do it.
 static bool takes_requests(const struct session *session) {
-	return session->was_ready && session->phase < PHASE_STOPPING_SERVICES &&
+	return session->was_ready && session->phase < PHASE_LOOKING &&
 		has_announced(session);
 }
 
@@ -366,7 +378,8 @@ static void handle_compositor_end(struct session *session, int status) {
 	session->compositor = 0;
 	close_ready_fd(session);
 
-	if (session->phase == PHASE_STOPPING_SERVICES)
+	if (session->phase == PHASE_LOOKING ||
+		session->phase == PHASE_STOPPING_SERVICES)
 		return; // it would have been next
 
 	char what[64];
@@ -511,9 +524,11 @@ static enum poop_error run(const struct poop_session_config *config,
 		start_services(&session);
 		take_request(&session);
 		poop_services_process(&session.services);
-		if (logout_requested != 0 && session.phase < PHASE_STOPPING_SERVICES)
+		if (logout_requested != 0 && session.phase < PHASE_LOOKING)
 			end(&session, POOP_OK);
 		reap(&session);
+		if (session.phase == PHASE_LOOKING && session.x11_search.is_over)
+			stop_services(&session);
 		if (session.phase == PHASE_STOPPING_SERVICES &&
 			!end_children(&session, false) &&
 			!poop_services_are_stopping(&session.services))
