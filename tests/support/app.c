@@ -509,6 +509,14 @@ void poop_app_open_dialog(struct poop_app *app, struct poop_app_window *owner,
 	show_first_picture(dialog, color, width, height);
 }
 
+void poop_app_open_foreign_dialog(struct poop_app *app, const char *handle,
+	int version, struct poop_app_window *dialog, uint32_t color, int width,
+	int height) {
+	create_toplevel(app, dialog);
+	poop_app_belong_to(dialog, handle, version);
+	show_first_picture(dialog, color, width, height);
+}
+
 void poop_app_open_fixed(struct poop_app *app, struct poop_app_window *window,
 	uint32_t color, int width, int height) {
 	create_toplevel(app, window);

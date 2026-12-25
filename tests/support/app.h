@@ -127,6 +127,11 @@ void poop_app_open(
 void poop_app_open_dialog(struct poop_app *app, struct poop_app_window *owner,
 	struct poop_app_window *dialog, uint32_t color, int width, int height);
 
+// The same for the shared window of another app, see poop_app_share().
+void poop_app_open_foreign_dialog(struct poop_app *app, const char *handle,
+	int version, struct poop_app_window *dialog, uint32_t color, int width,
+	int height);
+
 // Creates a window that can't be resized. A length of 0 is free.
 void poop_app_open_fixed(struct poop_app *app, struct poop_app_window *window,
 	uint32_t color, int width, int height);

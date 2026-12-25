@@ -2,6 +2,7 @@
 // see.
 #include "app.h"
 #include "devices.h"
+#include "extras.h"
 #include "poop_test.h"
 #include "stage.h"
 
@@ -308,6 +309,68 @@ POOP_TEST(dialog, failure, opening_one_without_memory_leaves_no_trace) {
 	log_out();
 }
 
+// Another app than the one that has opened the window, such as the file chooser
+// of a sandboxed app.
+static struct poop_app helper;
+
+static void check_foreign_dialog(int shared, int used) {
+	log_in();
+	poop_app_start(&helper, stage.display);
+	poop_app_share(&window, shared);
+	struct poop_app_window dialog;
+	poop_app_open_foreign_dialog(
+		&helper, app.extras.foreign.handle, used, &dialog, GREEN, 100, 60);
+	expect_at(GREEN, 150, 120, 100, 60);
+	poop_app_sync(&app);
+	expect_size(&window, WIDTH - 4, HEIGHT - 4);
+	assert_ptr_equal(helper.focused, dialog.surface);
+	assert_false(helper.extras.foreign.is_gone);
+	poop_app_stop(&helper);
+	log_out();
+}
+
+POOP_TEST(foreign_dialog, normal, floats_over_the_window_of_another_app) {
+	check_foreign_dialog(2, 2);
+}
+
+POOP_TEST(foreign_dialog, edge, both_versions_understand_each_other) {
+	check_foreign_dialog(1, 1);
+	check_foreign_dialog(1, 2);
+	check_foreign_dialog(2, 1);
+}
+
+POOP_TEST(foreign_dialog, edge, outlives_the_other_app) {
+	log_in();
+	poop_app_start(&helper, stage.display);
+	struct poop_app_window other;
+	poop_app_open_dialog(&helper, NULL, &other, BLUE, 100, 100);
+	poop_app_share(&other, 2);
+	struct poop_app_window dialog;
+	poop_app_open_foreign_dialog(
+		&app, helper.extras.foreign.handle, 2, &dialog, GREEN, 100, 60);
+	expect_at(GREEN, 250, 120, 100, 60);
+	poop_app_crash(&helper);
+	poop_app_stop(&helper);
+	poop_app_sync(&app);
+	assert_true(app.extras.foreign.is_gone);
+	expect_at(GREEN, 250, 120, 100, 60);
+	assert_ptr_equal(app.focused, dialog.surface);
+	log_out();
+}
+
+// It might be made up, or too old.
+POOP_TEST(foreign_dialog, failure, a_wrong_handle_gives_a_tile) {
+	log_in();
+	poop_app_start(&helper, stage.display);
+	struct poop_app_window dialog;
+	poop_app_open_foreign_dialog(&helper, "poop", 2, &dialog, GREEN, 100, 60);
+	assert_true(helper.extras.foreign.is_gone);
+	expect_size(&dialog, WIDTH / 2 - 4, HEIGHT - 4);
+	assert_false(helper.is_broken);
+	poop_app_stop(&helper);
+	log_out();
+}
+
 POOP_TEST(floating_size, normal, the_app_can_change_it) {
 	log_in();
 	struct poop_app_window dialog;
@@ -462,6 +525,11 @@ int main(void) {
 		POOP_CASE(dialog, failure, of_a_hidden_window_is_a_tile),
 		POOP_CASE(dialog, failure, waits_for_a_monitor),
 		POOP_CASE(dialog, failure, opening_one_without_memory_leaves_no_trace),
+		POOP_CASE(
+			foreign_dialog, normal, floats_over_the_window_of_another_app),
+		POOP_CASE(foreign_dialog, edge, both_versions_understand_each_other),
+		POOP_CASE(foreign_dialog, edge, outlives_the_other_app),
+		POOP_CASE(foreign_dialog, failure, a_wrong_handle_gives_a_tile),
 		POOP_CASE(floating_size, normal, the_app_can_change_it),
 		POOP_CASE(floating_size, normal, keys_move_and_resize_it),
 		POOP_CASE(floating_size, edge, an_old_picture_does_not_undo_it),
