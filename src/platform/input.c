@@ -48,7 +48,7 @@ static void handle_new_input(struct wl_listener *listener, void *data) {
 		return;
 	case WLR_INPUT_DEVICE_POINTER:
 		poop_pointers_add(
-			input->pointers, wlr_pointer_from_input_device(device));
+			input->pointers, wlr_pointer_from_input_device(device), NULL);
 		return;
 	case WLR_INPUT_DEVICE_TOUCH:
 	case WLR_INPUT_DEVICE_TABLET:
