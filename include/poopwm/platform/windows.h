@@ -1,0 +1,36 @@
+#ifndef POOPWM_PLATFORM_WINDOWS_H
+#define POOPWM_PLATFORM_WINDOWS_H
+
+#include "poopwm/core/error.h"
+#include "poopwm/core/shortcut.h"
+
+#include <stdbool.h>
+
+struct poop_input;
+struct wl_display;
+struct wlr_output_layout;
+struct wlr_scene;
+
+// The windows of apps: where they are, which one has the focus, and their
+// borders.
+struct poop_windows;
+
+// Offers windows to apps, and shows them in scene, on the monitors in layout.
+// The one with the focus gets the keys of input. On error, *out is NULL.
+enum poop_error poop_windows_create(struct poop_windows **out,
+	struct wl_display *display, struct wlr_scene *scene,
+	struct wlr_output_layout *layout, struct poop_input *input);
+
+// Does what a shortcut stands for. False if that is not about windows.
+bool poop_windows_handle(
+	struct poop_windows *windows, enum poop_shortcut shortcut);
+
+// The user has clicked there. Gives the focus to that window, or to an empty
+// monitor.
+void poop_windows_click(struct poop_windows *windows, double x, double y);
+
+// Call this when all apps are disconnected, before anything that the windows
+// were created with is destroyed. NULL is allowed.
+void poop_windows_destroy(struct poop_windows *windows);
+
+#endif

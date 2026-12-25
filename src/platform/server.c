@@ -327,8 +327,10 @@ static enum poop_error init(struct poop_server *server) {
 	if (server->scene_layout == NULL)
 		return POOP_ERR_MEMORY;
 	// Before the backend starts, which is when it reports its devices.
+	const struct poop_input_handler handler = {
+		.shortcut = handle_shortcut, .data = server};
 	enum poop_error error = poop_input_create(&server->input, server->display,
-		server->backend, server->layout, handle_shortcut, server);
+		server->backend, server->layout, server->scene, &handler);
 	if (error != POOP_OK)
 		return error;
 	server->new_output.notify = handle_new_output;

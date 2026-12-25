@@ -2,8 +2,8 @@
 #define POOPWM_PLATFORM_KEYBOARD_H
 
 #include "poopwm/core/error.h"
-#include "poopwm/platform/input.h"
 
+struct poop_input_handler;
 struct wlr_keyboard;
 struct wlr_seat;
 
@@ -13,9 +13,10 @@ struct poop_keyboards;
 
 // The layout comes from the environment, see xkeyboard-config(7):
 // $XKB_DEFAULT_LAYOUT, _VARIANT, _OPTIONS, _MODEL and _RULES. If that makes no
-// sense, it is the one of the USA. On error, *out is NULL.
+// sense, it is the one of the USA. handler learns about shortcuts. On error,
+// *out is NULL.
 enum poop_error poop_keyboards_create(struct poop_keyboards **out,
-	struct wlr_seat *seat, poop_on_shortcut on_shortcut, void *data);
+	struct wlr_seat *seat, const struct poop_input_handler *handler);
 
 // Uses this keyboard, too, until it is unplugged.
 void poop_keyboards_add(

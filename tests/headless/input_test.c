@@ -18,6 +18,7 @@
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_pointer.h>
+#include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
 
 #include <stdbool.h>
@@ -34,6 +35,7 @@ static struct wlr_backend *backend; // NULL once a test destroyed it
 static struct wlr_renderer *renderer;
 static struct wlr_allocator *allocator;
 static struct wlr_output_layout *monitors;
+static struct wlr_scene *scene; // without anything on it
 static struct poop_input *input;
 static struct wlr_seat *seat;
 
@@ -45,6 +47,9 @@ static struct wlr_keyboard_modifiers told; // to an app
 static struct wlr_seat_keyboard_grab keyboard_grab;
 
 static int shortcut_count;
+static int click_count;
+static int click_x; // of the last one
+static int click_y;
 static enum poop_shortcut last_shortcut;
 
 static int calls_until_failure; // of calloc, or 0 for never
@@ -76,6 +81,21 @@ static void note_shortcut(void *data, enum poop_shortcut shortcut) {
 	assert_ptr_equal(data, &shortcut_count);
 	shortcut_count++;
 	last_shortcut = shortcut;
+}
+
+static void note_place(void *data, double x, double y) {
+	assert_ptr_equal(data, &shortcut_count);
+	click_count++;
+	click_x = (int)x;
+	click_y = (int)y;
+}
+
+static enum poop_error create_input(void) {
+	const struct poop_input_handler handler = {.shortcut = note_shortcut,
+		.click = note_place,
+		.data = &shortcut_count};
+	return poop_input_create(
+		&input, display, backend, monitors, scene, &handler);
 }
 
 // The stand-in for an app with the focus.
@@ -158,9 +178,12 @@ static void start_backend(void) {
 	assert_non_null(allocator);
 	monitors = wlr_output_layout_create(display);
 	assert_non_null(monitors);
+	scene = wlr_scene_create();
+	assert_non_null(scene);
 }
 
 static void stop_backend(void) {
+	wlr_scene_node_destroy(&scene->tree.node);
 	wlr_output_layout_destroy(monitors);
 	wlr_allocator_destroy(allocator);
 	wlr_renderer_destroy(renderer);
@@ -175,9 +198,9 @@ static void log_in(void) {
 	typed[0] = '\0';
 	told = (struct wlr_keyboard_modifiers){0};
 	shortcut_count = 0;
+	click_count = 0;
 	last_shortcut = POOP_SHORTCUT_NONE;
-	enum poop_error error = poop_input_create(
-		&input, display, backend, monitors, note_shortcut, &shortcut_count);
+	enum poop_error error = create_input();
 	assert_int_equal(error, POOP_OK);
 	assert_non_null(input);
 	seat = poop_input_seat(input);
@@ -344,8 +367,7 @@ POOP_TEST(input_create, failure, every_allocation_is_checked) {
 		// Any non-NULL value, to see that it gets cleared.
 		input = (struct poop_input *)&input;
 		calls_until_failure = ++calls;
-		error = poop_input_create(
-			&input, display, backend, monitors, note_shortcut, &shortcut_count);
+		error = create_input();
 		calls_until_failure = 0;
 		if (error != POOP_OK)
 			assert_null(input);
@@ -465,8 +487,7 @@ POOP_TEST(keyboards, failure, no_layout_at_all_is_an_error) {
 	start_backend();
 	input = (struct poop_input *)&input;
 	has_no_layouts = true;
-	enum poop_error error = poop_input_create(
-		&input, display, backend, monitors, note_shortcut, &shortcut_count);
+	enum poop_error error = create_input();
 	has_no_layouts = false;
 	assert_int_equal(error, POOP_ERR_KEYMAP);
 	assert_null(input);
@@ -510,6 +531,22 @@ POOP_TEST(pointers, normal, apps_get_clicks_and_scrolling) {
 	wl_signal_emit_mutable(&poop_mouse(0)->events.axis, &event);
 	poop_end_frame(0);
 	assert_string_equal(clicked, "+272 frame -272 frame v15/120 frame ");
+	log_out();
+}
+
+POOP_TEST(pointers, normal, a_click_tells_where_it_was) {
+	log_in();
+	(void)add_monitor(1920, 1080);
+	poop_plug_mouse(backend, 0);
+	poop_move_mouse_home(0);
+	poop_move_mouse(0, 100, 50);
+	assert_int_equal(click_count, 0);
+	poop_press_button(0);
+	assert_int_equal(click_count, 1);
+	assert_int_equal(click_x, 100);
+	assert_int_equal(click_y, 50);
+	poop_release_button(0);
+	assert_int_equal(click_count, 1);
 	log_out();
 }
 
@@ -723,6 +760,7 @@ int main(void) {
 		POOP_CASE(keyboards, failure, no_layout_at_all_is_an_error),
 		POOP_CASE(pointers, normal, the_cursor_follows_the_mouse),
 		POOP_CASE(pointers, normal, apps_get_clicks_and_scrolling),
+		POOP_CASE(pointers, normal, a_click_tells_where_it_was),
 		POOP_CASE(pointers, normal, the_environment_sets_the_theme),
 		POOP_CASE(pointers, edge, the_cursor_stays_on_the_monitors),
 		POOP_CASE(pointers, edge, some_know_where_they_are),

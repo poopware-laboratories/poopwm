@@ -31,8 +31,7 @@ enum {
 
 struct poop_keyboards {
 	struct wlr_seat *seat;
-	poop_on_shortcut on_shortcut;
-	void *data; // for on_shortcut
+	struct poop_input_handler handler;
 	struct xkb_keymap *keymap;
 	struct wlr_keyboard_group *group; // what the seat takes for the keyboard
 	struct wl_listener key;
@@ -115,7 +114,7 @@ static void handle_key(struct wl_listener *listener, void *data) {
 	if (event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
 		enum poop_shortcut shortcut = find_shortcut(keyboard, event->keycode);
 		if (shortcut != POOP_SHORTCUT_NONE && hide(keyboards, event->keycode)) {
-			keyboards->on_shortcut(keyboards->data, shortcut);
+			keyboards->handler.shortcut(keyboards->handler.data, shortcut);
 			return;
 		}
 	} else {
@@ -225,14 +224,13 @@ static enum poop_error init(struct poop_keyboards *keyboards) {
 }
 
 enum poop_error poop_keyboards_create(struct poop_keyboards **out,
-	struct wlr_seat *seat, poop_on_shortcut on_shortcut, void *data) {
+	struct wlr_seat *seat, const struct poop_input_handler *handler) {
 	*out = NULL;
 	struct poop_keyboards *keyboards = calloc(1, sizeof(*keyboards));
 	if (keyboards == NULL)
 		return POOP_ERR_MEMORY;
 	keyboards->seat = seat;
-	keyboards->on_shortcut = on_shortcut;
-	keyboards->data = data;
+	keyboards->handler = *handler;
 	wl_list_init(&keyboards->members);
 	enum poop_error error = init(keyboards);
 	if (error != POOP_OK) {
