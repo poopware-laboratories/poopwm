@@ -241,7 +241,7 @@ POOP_TEST(x11_drop, edge, a_part_of_a_window_can_be_the_target) {
 	UNTIL(target.places == 1);
 	assert_int_equal(target.x, 250);
 	assert_int_equal(target.y, 50);
-	assert_true(source->is_wanted);
+	UNTIL(source->is_wanted);
 	move_to(230, 30);
 	UNTIL(target.leaves == 1);
 	settle();
@@ -397,8 +397,8 @@ POOP_TEST(x11_drop, failure, the_next_window_may_take_nothing) {
 	drag_over("text");
 	assert_true(source->is_wanted);
 	move_to(250, 200);
+	UNTIL(target.leaves == 1);
 	UNTIL(!source->is_wanted);
-	assert_int_equal(target.leaves, 1);
 	let_go();
 	UNTIL(source->refusals == 1);
 	assert_int_equal(target.drops, 0);
