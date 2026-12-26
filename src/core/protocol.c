@@ -15,6 +15,8 @@ static const char *const harmless[] = {
 	"wl_shm",
 	"wl_subcompositor",
 	"wp_alpha_modifier_v1",
+	"wp_color_manager_v1",
+	"wp_color_representation_manager_v1",
 	"wp_cursor_shape_manager_v1",
 	"wp_fractional_scale_manager_v1",
 	"wp_linux_drm_syncobj_manager_v1",
