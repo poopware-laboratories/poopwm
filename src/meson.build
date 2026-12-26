@@ -68,6 +68,12 @@ protocol_headers += custom_target(
 	input: x11_protocol,
 	output: 'poopwm-x11-v1-protocol.h',
 )
+x11_client_protocol = custom_target(
+	'poopwm-x11-v1-client-protocol.h',
+	command: [scanner, '--strict', 'client-header', '@INPUT@', '@OUTPUT@'],
+	input: x11_protocol,
+	output: 'poopwm-x11-v1-client-protocol.h',
+)
 protocols_dep = declare_dependency(
 	include_directories: include_directories('.', is_system: true),
 	sources: protocol_headers,
@@ -163,3 +169,25 @@ session_exe = executable(
 	dependencies: [platform_dep, mimalloc_dep, version_dep],
 	install: true,
 )
+
+# Its helper for X11 apps. The build for the memory sanitizer has no libxcb that it can look into.
+if 'memory' not in get_option('b_sanitize')
+	xcb_deps = []
+	foreach name : ['xcb', 'xcb-composite', 'xcb-xfixes']
+		xcb_deps += dependency(name).as_system()
+	endforeach
+	x11_exe = executable(
+		'poopwm-x11',
+		'x11.c',
+		x11_client_protocol,
+		c_args: session_c_args,
+		dependencies: [
+			platform_dep,
+			mimalloc_dep,
+			version_dep,
+			dependency('wayland-client').as_system(),
+			xcb_deps,
+		],
+		install: true,
+	)
+endif

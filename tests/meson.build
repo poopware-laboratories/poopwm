@@ -164,12 +164,7 @@ foreach name, folder : {
 		output: name + '-client-protocol.h',
 	)
 endforeach
-app_headers += custom_target(
-	'poopwm-x11-v1-client-protocol.h',
-	command: [scanner, '--strict', 'client-header', '@INPUT@', '@OUTPUT@'],
-	input: x11_protocol,
-	output: 'poopwm-x11-v1-client-protocol.h',
-)
+app_headers += x11_client_protocol
 # These come with wlroots, not with wayland-protocols.
 wlroots_headers = subproject('wlroots').get_variable('protocols_client_header')
 app_headers += [
@@ -334,6 +329,29 @@ foreach name, replaced : {
 		protocol: 'tap',
 	)
 endforeach
+
+# Neither has it our helper for X11 apps.
+if 'memory' not in get_option('b_sanitize')
+	x11_env = test_env
+	x11_env.set('POOPWM_X11_BINARY', x11_exe.full_path())
+	test(
+		'x11_helper',
+		executable(
+			'x11_helper_test',
+			'headless/x11_helper_test.c',
+			'support/devices.c',
+			'support/helper.c',
+			'support/process.c',
+			'support/stage.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [platform_dep, mimalloc_dep, cmocka_dep, test_client_dep, xcb_deps],
+		),
+		env: x11_env,
+		depends: x11_exe,
+		protocol: 'tap',
+	)
+endif
 
 # The build for the memory sanitizer has no DRM backend.
 if 'memory' not in get_option('b_sanitize')

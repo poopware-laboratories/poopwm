@@ -95,3 +95,12 @@ bool poop_session_options_parse(int argc, char *const argv[],
 	*bad = NULL;
 	return true;
 }
+
+bool poop_x11_options_parse(int argc, char *const argv[],
+	struct poop_x11_options *out, const char **bad) {
+	(void)argc;
+	(void)argv;
+	*out = (struct poop_x11_options){.listen_fd = 0};
+	*bad = NULL;
+	return false;
+}

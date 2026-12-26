@@ -32,4 +32,15 @@ struct poop_session_options {
 bool poop_session_options_parse(int argc, char *const argv[],
 	struct poop_session_options *out, const char **bad);
 
+// The command line of poopwm-x11.
+struct poop_x11_options {
+	bool version; // print the version and exit
+	int listen_fd; // where X11 apps connect, or -1
+	const char *display; // the name of that, such as ":0", or NULL
+};
+
+// Like poop_options_parse.
+bool poop_x11_options_parse(int argc, char *const argv[],
+	struct poop_x11_options *out, const char **bad);
+
 #endif

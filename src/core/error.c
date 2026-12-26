@@ -67,6 +67,9 @@ const char *poop_error_string(enum poop_error error) {
 		return "the message bus does not answer";
 	case POOP_ERR_DESKTOP_ENTRY:
 		return "this is not a valid desktop entry";
+	case POOP_ERR_NO_POOPWM:
+	case POOP_ERR_XWAYLAND:
+		break;
 	}
 	return "unknown error";
 }

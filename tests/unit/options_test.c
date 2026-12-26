@@ -34,6 +34,12 @@ static bool parse_session(const char *const *arguments,
 	return poop_session_options_parse(line.argc, line.argv, options, bad);
 }
 
+static bool parse_x11(const char *const *arguments,
+	struct poop_x11_options *options, const char **bad) {
+	struct command_line line = command_line(arguments);
+	return poop_x11_options_parse(line.argc, line.argv, options, bad);
+}
+
 POOP_TEST(options_parse, normal, reads_every_option) {
 	struct poop_options options;
 	const char *bad = NULL;
@@ -245,6 +251,58 @@ POOP_TEST(session_check_command, failure, is_not_guessed) {
 	}
 }
 
+POOP_TEST(x11_options, normal, reads_every_option) {
+	struct poop_x11_options options;
+	const char *bad = NULL;
+	static const char *const none[] = {NULL};
+	assert_true(parse_x11(none, &options, &bad));
+	assert_false(options.version);
+	assert_int_equal(options.listen_fd, -1);
+	assert_null(options.display);
+
+	static const char *const all[] = {
+		"--version", "--listen-fd", "5", "--display", ":1", NULL};
+	assert_true(parse_x11(all, &options, &bad));
+	assert_true(options.version);
+	assert_int_equal(options.listen_fd, 5);
+	assert_string_equal(options.display, ":1");
+}
+
+POOP_TEST(x11_options, edge, a_display_is_a_number) {
+	struct poop_x11_options options;
+	const char *bad = NULL;
+	static const char *const first[] = {"--display", ":0", NULL};
+	assert_true(parse_x11(first, &options, &bad));
+	assert_string_equal(options.display, ":0");
+	static const char *const screen[] = {"--display", ":0.0", NULL};
+	assert_false(parse_x11(screen, &options, &bad));
+	assert_string_equal(bad, ":0.0");
+	static const char *const host[] = {"--display", "host:0", NULL};
+	assert_false(parse_x11(host, &options, &bad));
+	assert_string_equal(bad, "host:0");
+}
+
+POOP_TEST(x11_options, failure, names_the_bad_argument) {
+	// The last argument is the bad one.
+	static const char *const cases[][3] = {
+		{"--safe", NULL},
+		{"--listen-fd", NULL},
+		{"--listen-fd", "2", NULL},
+		{"--listen-fd", ":0", NULL},
+		{"--display", NULL},
+		{"--display", "", NULL},
+		{"--display", ":", NULL},
+		{"--display", "0", NULL},
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		const char *last = cases[i][1] != NULL ? cases[i][1] : cases[i][0];
+		struct poop_x11_options options;
+		const char *bad = NULL;
+		assert_false(parse_x11(cases[i], &options, &bad));
+		assert_ptr_equal(bad, last);
+	}
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(options_parse, normal, reads_every_option),
@@ -259,6 +317,9 @@ int main(void) {
 		POOP_CASE(
 			session_options, edge, timeout_is_between_a_second_and_an_hour),
 		POOP_CASE(session_options, failure, names_the_bad_argument),
+		POOP_CASE(x11_options, normal, reads_every_option),
+		POOP_CASE(x11_options, edge, a_display_is_a_number),
+		POOP_CASE(x11_options, failure, names_the_bad_argument),
 		POOP_CASE(session_check_command, normal, comes_first),
 		POOP_CASE(session_check_command, edge, takes_options),
 		POOP_CASE(session_check_command, failure, is_not_guessed),
