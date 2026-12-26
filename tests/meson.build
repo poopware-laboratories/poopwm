@@ -74,6 +74,7 @@ foreach name : [
 	'log_tail',
 	'mode',
 	'options',
+	'proc_stat',
 	'protocol',
 	'pull',
 	'ready_message',
@@ -83,6 +84,7 @@ foreach name : [
 	'shared',
 	'shortcut',
 	'sync',
+	'ticket',
 	'unit_name',
 ]
 	test(
