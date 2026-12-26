@@ -54,6 +54,11 @@ void poop_stage_scale_monitor(struct wlr_output *monitor, float scale);
 // each frame.
 void poop_stage_draw(struct poop_stage *stage);
 
+// What can be seen on this monitor, without the cursor, row by row. The last
+// three bytes are the color: 0x..RRGGBB. The caller frees it. It draws
+// everything again, so look once if you need many pixels.
+uint32_t *poop_stage_look(struct poop_stage *stage, struct wlr_output *monitor);
+
 // What can be seen in this pixel, without the cursor: 0xRRGGBB.
 uint32_t poop_stage_color(
 	struct poop_stage *stage, struct wlr_output *monitor, int x, int y);

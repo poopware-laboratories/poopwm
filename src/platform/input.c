@@ -7,6 +7,7 @@
 #include "poopwm/platform/pointer.h"
 #include "poopwm/platform/press.h"
 #include "poopwm/platform/selection.h"
+#include "poopwm/platform/virtual_input.h"
 
 #include <wayland-server-core.h>
 #include <wayland-util.h>
@@ -29,6 +30,7 @@ struct poop_input {
 	struct poop_selections *selections;
 	struct poop_drags *drags;
 	struct poop_pointers *pointers;
+	struct poop_virtual_input *programs;
 	struct wlr_surface *focus; // gets the keys unless a drag is going on
 	bool watches_backend;
 	struct wl_listener new_input;
@@ -46,7 +48,7 @@ static void handle_new_input(struct wl_listener *listener, void *data) {
 		return;
 	case WLR_INPUT_DEVICE_POINTER:
 		poop_pointers_add(
-			input->pointers, wlr_pointer_from_input_device(device));
+			input->pointers, wlr_pointer_from_input_device(device), NULL);
 		return;
 	case WLR_INPUT_DEVICE_TOUCH:
 	case WLR_INPUT_DEVICE_TABLET:
@@ -106,6 +108,12 @@ enum poop_error poop_input_create(struct poop_input **out,
 	if (error == POOP_OK)
 		error = poop_pointers_create(&input->pointers, input->seat, layout,
 			scene, input->drags, input->press, handler);
+	if (error == POOP_OK) {
+		input->programs = poop_virtual_input_create(
+			display, input->idle, input->keyboards, input->pointers);
+		if (input->programs == NULL)
+			error = POOP_ERR_MEMORY;
+	}
 	if (error != POOP_OK) {
 		poop_input_destroy(input);
 		return error;
@@ -148,6 +156,7 @@ void poop_input_destroy(struct poop_input *input) {
 	if (input == NULL)
 		return;
 	forget_backend(input);
+	poop_virtual_input_destroy(input->programs);
 	poop_pointers_destroy(input->pointers);
 	poop_drags_destroy(input->drags);
 	poop_selections_destroy(input->selections);

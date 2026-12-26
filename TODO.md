@@ -201,6 +201,9 @@ and devices. All of it takes C and wlroots.
   apps
 - [x] `wlr-gamma-control-unstable-v1`:
   [warmer colors at night](docs/architecture.md#colors-at-night). Hidden from sandboxed apps
+- [x] `virtual-keyboard-unstable-v1` and `wlr-virtual-pointer-unstable-v1`: programs
+  [type and click](docs/architecture.md#programs-that-type-and-click) for the user. Hidden
+  from sandboxed apps
 
 ### First: what a terminal needs
 
@@ -252,8 +255,6 @@ in a sandbox, such as Flatpak. Those have to ask through a portal. A new protoco
   taskbars, and with `ext-image-capture-source-v1` also screenshots of a single window
 - [ ] `ext-workspace-v1`: workspaces in a bar
 - [ ] `wlr-output-management-unstable-v1`: arrange monitors
-- [ ] `virtual-keyboard-unstable-v1` and `wlr-virtual-pointer-unstable-v1`: type and click
-  for the user
 - [ ] `ext-transient-seat-v1`: a seat of its own for remote control
 
 ### Written by us

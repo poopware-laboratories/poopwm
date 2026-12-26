@@ -6,6 +6,7 @@
 struct poop_drags;
 struct poop_input_handler;
 struct poop_press;
+struct wlr_output;
 struct wlr_output_layout;
 struct wlr_pointer;
 struct wlr_scene;
@@ -25,9 +26,10 @@ enum poop_error poop_pointers_create(struct poop_pointers **out,
 	struct wlr_scene *scene, struct poop_drags *drags, struct poop_press *press,
 	const struct poop_input_handler *handler);
 
-// Uses this one, too, until it is unplugged.
-void poop_pointers_add(
-	struct poop_pointers *pointers, struct wlr_pointer *pointer);
+// Uses this one, too, until it is unplugged. It moves the cursor only on this
+// monitor while that exists. NULL is all of them.
+void poop_pointers_add(struct poop_pointers *pointers,
+	struct wlr_pointer *pointer, struct wlr_output *monitor);
 
 // Finds out again what is below the cursor.
 void poop_pointers_look_again(struct poop_pointers *pointers);

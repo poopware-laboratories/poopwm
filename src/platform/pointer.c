@@ -15,6 +15,7 @@
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_cursor_shape_v1.h>
 #include <wlr/types/wlr_input_device.h>
+#include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_pointer.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_seat.h>
@@ -56,7 +57,9 @@ struct poop_pointers {
 struct member {
 	struct wl_list link;
 	struct poop_pointers *pointers;
+	struct wlr_pointer *pointer;
 	struct wl_listener destroy;
+	struct wl_listener monitor_destroy; // of the only one that it can reach
 };
 
 static void show_usual_cursor(struct poop_pointers *pointers) {
@@ -199,7 +202,18 @@ static void handle_set_shape(struct wl_listener *listener, void *data) {
 		wlr_cursor_shape_v1_name(event->shape));
 }
 
+// The cursor would go on using it.
+static void handle_monitor_destroy(struct wl_listener *listener, void *data) {
+	(void)data;
+	struct member *member = wl_container_of(listener, member, monitor_destroy);
+	wl_list_remove(&member->monitor_destroy.link);
+	wl_list_init(&member->monitor_destroy.link);
+	wlr_cursor_map_input_to_output(
+		member->pointers->cursor, &member->pointer->base, NULL);
+}
+
 static void forget(struct member *member) {
+	wl_list_remove(&member->monitor_destroy.link);
 	wl_list_remove(&member->destroy.link);
 	wl_list_remove(&member->link);
 	free(member);
@@ -219,15 +233,23 @@ static void handle_destroy(struct wl_listener *listener, void *data) {
 	poop_seat_offer(pointers->seat, WL_SEAT_CAPABILITY_POINTER, false);
 }
 
-void poop_pointers_add(
-	struct poop_pointers *pointers, struct wlr_pointer *pointer) {
+void poop_pointers_add(struct poop_pointers *pointers,
+	struct wlr_pointer *pointer, struct wlr_output *monitor) {
 	struct member *member = calloc(1, sizeof(*member));
 	if (member == NULL) {
 		wlr_log(WLR_ERROR, "Pointer %s: out of memory", pointer->base.name);
 		return;
 	}
 	member->pointers = pointers;
+	member->pointer = pointer;
 	wlr_cursor_attach_input_device(pointers->cursor, &pointer->base);
+	wl_list_init(&member->monitor_destroy.link);
+	if (monitor != NULL) {
+		wlr_cursor_map_input_to_output(
+			pointers->cursor, &pointer->base, monitor);
+		member->monitor_destroy.notify = handle_monitor_destroy;
+		wl_signal_add(&monitor->events.destroy, &member->monitor_destroy);
+	}
 	member->destroy.notify = handle_destroy;
 	wl_signal_add(&pointer->base.events.destroy, &member->destroy);
 	bool is_first = wl_list_empty(&pointers->members);

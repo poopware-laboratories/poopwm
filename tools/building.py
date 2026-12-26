@@ -1,5 +1,7 @@
 """Building and testing with Meson. Shared by the tools/dev commands."""
 
+import contextlib
+import fcntl
 import filecmp
 import os
 import platform
@@ -60,6 +62,9 @@ JOBS = available_cores()
 POLITELY = ("nice", "-n", "15")
 # The long tests wait for most of their time, so there can be more of them than cores.
 TESTS_AT_ONCE = 3 * JOBS
+# Tests compute several times as much with a sanitizer. A limit is there to end a test that
+# hangs, not one that is slow.
+SANITIZER_PATIENCE = 4
 
 
 class CommandFailed(Exception):
@@ -171,11 +176,20 @@ def setup(build, source, options, quiet=False):
     return build
 
 
+@contextlib.contextmanager
+def alone_in(build):
+    """Waits until nobody else builds there. Two Ninjas in one folder delete each other's files."""
+    with (build / ".poop-lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def compile_all(build, quiet=False):
-    run(*POLITELY, "meson", "compile", "-C", build, "-j", JOBS, quiet=quiet)
+    with alone_in(build):
+        run(*POLITELY, "meson", "compile", "-C", build, "-j", JOBS, quiet=quiet)
 
 
-def run_tests(build, quiet=False, **extra_env):
+def run_tests(build, quiet=False, patience=1, **extra_env):
     with tempfile.TemporaryDirectory(prefix="poopwm-") as runtime:
         run(
             "meson",
@@ -188,6 +202,8 @@ def run_tests(build, quiet=False, **extra_env):
             "poopwm",  # not the libraries' own tests
             "--num-processes",
             TESTS_AT_ONCE,
+            "--timeout-multiplier",
+            patience,
             env=build_env(XDG_RUNTIME_DIR=runtime, **ISOLATED, **extra_env),
             quiet=quiet,
         )

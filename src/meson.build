@@ -93,6 +93,7 @@ platform_dep = declare_dependency(
 		'platform/supervisor.c',
 		'platform/surfaces.c',
 		'platform/system_check.c',
+		'platform/virtual_input.c',
 		'platform/windows.c',
 		'platform/x11_search.c',
 		host_machine.system() == 'linux' ? 'platform/realtime_linux.c' : 'platform/realtime_none.c',
