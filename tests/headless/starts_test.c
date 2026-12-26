@@ -4,6 +4,7 @@
 #include "extras.h"
 #include "poop_test.h"
 #include "stage.h"
+#include "x11.h"
 
 #include "poopwm/platform/windows.h"
 
@@ -12,6 +13,7 @@
 
 #include <fcntl.h>
 #include <linux/input-event-codes.h>
+#include <poopwm-x11-v1-client-protocol.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdbool.h>
@@ -150,7 +152,8 @@ static void go_on(void) {
 }
 
 static void log_out(void) {
-	poop_app_stop(&late);
+	if (late.display != NULL)
+		poop_app_stop(&late);
 	poop_app_stop(&other);
 	poop_app_stop(&terminal);
 	poop_stage_close(&stage);
@@ -312,6 +315,41 @@ POOP_TEST(start_trace, normal, a_command_opens_where_its_terminal_is) {
 	log_out();
 }
 
+static void open_x11(struct poop_x11 *x11, struct poop_x11_window *window,
+	uint32_t color, pid_t process) {
+	poop_x11_prepare(x11, window, color);
+	poopwm_x11_window_v1_set_process(window->window, (uint32_t)process);
+	poop_x11_ask(window, 50, 50);
+	poop_x11_match(window);
+	poop_x11_draw(window);
+	sync_apps();
+}
+
+// They all share the connection of Xwayland, so that says nothing about them.
+POOP_TEST(start_trace, normal, each_x11_app_opens_where_its_terminal_is) {
+	log_in();
+	go_on();
+	struct poop_x11 x11;
+	struct poop_x11_window here;
+	struct poop_x11_window there;
+	poop_x11_start(&x11, stage.display);
+	open_x11(&x11, &here, RED, getpid());
+	assert_int_equal(color_at(150), RED);
+	assert_ptr_equal(x11.focused, here.window);
+	open_x11(&x11, &there, BLUE, program_pid);
+	assert_int_equal(color_at(50), GREEN);
+	assert_int_equal(color_at(150), RED);
+	assert_ptr_equal(x11.focused, here.window);
+	assert_int_equal(there.width, 96); // from the start
+	assert_int_equal(there.places, 1);
+	use_shortcut(KEY_1);
+	assert_int_equal(color_at(150), BLUE);
+	poop_x11_close(&there);
+	poop_x11_close(&here);
+	poop_x11_stop(&x11);
+	log_out();
+}
+
 POOP_TEST(start_trace, edge, the_terminal_may_have_moved) {
 	log_in();
 	go_on();
@@ -432,6 +470,8 @@ int main(void) {
 		POOP_CASE(start_place, failure, without_its_monitor_it_opens_here),
 		POOP_CASE(start_place, failure, without_a_known_token_it_opens_here),
 		POOP_CASE(start_trace, normal, a_command_opens_where_its_terminal_is),
+		POOP_CASE(
+			start_trace, normal, each_x11_app_opens_where_its_terminal_is),
 		POOP_CASE(start_trace, edge, the_terminal_may_have_moved),
 		POOP_CASE(start_trace, edge, a_program_needs_no_support_for_tokens),
 		POOP_CASE(start_trace, edge, a_fullscreen_one_does_not_cover_the_user),

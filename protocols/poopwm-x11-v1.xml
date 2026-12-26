@@ -1,0 +1,198 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="poopwm_x11_v1">
+	<copyright>
+		SPDX-License-Identifier: AGPL-3.0-only
+	</copyright>
+
+	<description summary="windows of X11 apps">
+		Between PoopWM and its helper for X11 apps. The helper is the window
+		manager of an X server, Xwayland, and tells PoopWM about the windows
+		there. PoopWM decides where they are, as for all other windows.
+
+		Pictures don't take this way. Xwayland hands them to PoopWM itself, and
+		names each one with a serial, see xwayland-shell-v1. The helper hears the
+		same serial from the X server. Pictures and windows can arrive in any
+		order.
+
+		All places are in the layout of all monitors.
+
+		This protocol is private. It can change with every version of PoopWM, so
+		both programs have to be of the same version.
+	</description>
+
+	<interface name="poopwm_x11_v1" version="1">
+		<request name="destroy" type="destructor">
+			<description summary="stop, but keep the X servers"/>
+		</request>
+
+		<request name="create_server">
+			<description summary="connect an X server">
+				The file is one end of a connection. The other end is for Xwayland,
+				as its WAYLAND_SOCKET. Only that one gets xwayland-shell-v1.
+			</description>
+			<arg name="id" type="new_id" interface="poopwm_x11_server_v1"/>
+			<arg name="connection" type="fd"/>
+		</request>
+	</interface>
+
+	<interface name="poopwm_x11_server_v1" version="1">
+		<enum name="error">
+			<entry name="serial" value="0" summary="no serial, or in use already"/>
+			<entry name="owner" value="1" summary="a window belongs to itself"/>
+			<entry name="size" value="2" summary="a length below 1"/>
+			<entry name="order" value="3" summary="opened twice"/>
+		</enum>
+
+		<request name="destroy" type="destructor">
+			<description summary="disconnect the X server">
+				Its windows disappear.
+			</description>
+		</request>
+
+		<request name="create_window">
+			<description summary="an X11 window wants to be shown">
+				One that is hidden and shown again is a new one here.
+			</description>
+			<arg name="id" type="new_id" interface="poopwm_x11_window_v1"/>
+		</request>
+
+		<request name="create_popup">
+			<description summary="an X11 window that no window manager may touch">
+				Such as a menu or a tooltip, with override-redirect.
+			</description>
+			<arg name="id" type="new_id" interface="poopwm_x11_popup_v1"/>
+		</request>
+
+		<event name="focus">
+			<description summary="which window gets the keys">
+				None of this server if it is null.
+			</description>
+			<arg name="window" type="object" interface="poopwm_x11_window_v1"
+				allow-null="true"/>
+		</event>
+	</interface>
+
+	<interface name="poopwm_x11_window_v1" version="1">
+		<request name="destroy" type="destructor">
+			<description summary="it is hidden, or gone"/>
+		</request>
+
+		<request name="set_process">
+			<description summary="which process it belongs to">
+				Before it opens. PoopWM then knows from where it was started.
+			</description>
+			<arg name="pid" type="uint"/>
+		</request>
+
+		<request name="set_limits">
+			<description summary="which sizes the app wants">
+				0 stands for no limit.
+			</description>
+			<arg name="min_width" type="int"/>
+			<arg name="min_height" type="int"/>
+			<arg name="max_width" type="int"/>
+			<arg name="max_height" type="int"/>
+		</request>
+
+		<request name="set_floating">
+			<description summary="it is made for a size of its own">
+				Such as a dialog without an owner, or a splash screen.
+			</description>
+			<arg name="floats" type="uint"/>
+		</request>
+
+		<request name="set_owner">
+			<description summary="it is a dialog of that window">
+				A modal one has to be answered before its owner can be used.
+			</description>
+			<arg name="owner" type="object" interface="poopwm_x11_window_v1"
+				allow-null="true"/>
+			<arg name="is_modal" type="uint"/>
+		</request>
+
+		<request name="set_fullscreen">
+			<description summary="it wants to cover the monitor, or not any more"/>
+			<arg name="is_fullscreen" type="uint"/>
+		</request>
+
+		<request name="open">
+			<description summary="the app wants to show it in this size">
+				PoopWM answers with a place, and the helper shows the X11 window
+				there. So its first picture fits already.
+			</description>
+			<arg name="width" type="int"/>
+			<arg name="height" type="int"/>
+		</request>
+
+		<request name="set_serial">
+			<description summary="which picture is that of the window">
+				Once, after it has opened.
+			</description>
+			<arg name="high" type="uint"/>
+			<arg name="low" type="uint"/>
+		</request>
+
+		<request name="resize">
+			<description summary="the app wants another size">
+				PoopWM answers with a place in any case. A tile stays as it is.
+			</description>
+			<arg name="width" type="int"/>
+			<arg name="height" type="int"/>
+		</request>
+
+		<request name="take">
+			<description summary="the app wants the mouse to move or resize it">
+				Only while the user holds a button in it.
+			</description>
+			<arg name="sides" type="uint" summary="as in xdg_toplevel.resize_edge,
+				or 0 to move it"/>
+		</request>
+
+		<request name="ask_for_focus">
+			<description summary="the app wants the user's attention"/>
+		</request>
+
+		<event name="place">
+			<description summary="where the window is">
+				The app can't refuse that.
+			</description>
+			<arg name="x" type="int"/>
+			<arg name="y" type="int"/>
+			<arg name="width" type="int"/>
+			<arg name="height" type="int"/>
+			<arg name="is_fullscreen" type="uint"/>
+		</event>
+
+		<event name="close">
+			<description summary="the user wants to close it"/>
+		</event>
+	</interface>
+
+	<interface name="poopwm_x11_popup_v1" version="1">
+		<request name="destroy" type="destructor">
+			<description summary="it is hidden, or gone"/>
+		</request>
+
+		<request name="set_owner">
+			<description summary="it belongs to that window">
+				So it is only visible together with it. Before it has a serial.
+			</description>
+			<arg name="owner" type="object" interface="poopwm_x11_window_v1"
+				allow-null="true"/>
+		</request>
+
+		<request name="place">
+			<description summary="where the app has put it"/>
+			<arg name="x" type="int"/>
+			<arg name="y" type="int"/>
+		</request>
+
+		<request name="set_serial">
+			<description summary="which picture is that of the popup">
+				Once.
+			</description>
+			<arg name="high" type="uint"/>
+			<arg name="low" type="uint"/>
+		</request>
+	</interface>
+</protocol>

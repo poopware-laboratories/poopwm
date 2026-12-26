@@ -37,11 +37,12 @@ core_dep = declare_dependency(
 	include_directories: poopwm_inc,
 )
 
-# Protocols that we handle without the help of wlroots. It has the code of this one already,
-# but keeps the header to itself.
+# Protocols that we handle without the help of wlroots. It has the code of these already, but
+# keeps the headers to itself.
 protocol_headers = []
 foreach name, folder : {
 	'xdg-activation-v1': 'staging/xdg-activation',
+	'xwayland-shell-v1': 'staging/xwayland-shell',
 }
 	protocol_headers += custom_target(
 		name + '-protocol.h',
@@ -52,6 +53,20 @@ foreach name, folder : {
 endforeach
 # A header of wlroots includes this one, which it doesn't install either.
 protocol_headers += subproject('wlroots').get_variable('protocols_server_header')['wlr-output-power-management-unstable-v1']
+# Between us and our helper for X11 apps.
+x11_protocol = meson.project_source_root() / 'protocols/poopwm-x11-v1.xml'
+x11_protocol_code = custom_target(
+	'poopwm-x11-v1-protocol.c',
+	command: [scanner, '--strict', 'private-code', '@INPUT@', '@OUTPUT@'],
+	input: x11_protocol,
+	output: 'poopwm-x11-v1-protocol.c',
+)
+protocol_headers += custom_target(
+	'poopwm-x11-v1-protocol.h',
+	command: [scanner, '--strict', 'server-header', '@INPUT@', '@OUTPUT@'],
+	input: x11_protocol,
+	output: 'poopwm-x11-v1-protocol.h',
+)
 protocols_dep = declare_dependency(
 	include_directories: include_directories('.', is_system: true),
 	sources: protocol_headers,
@@ -62,6 +77,7 @@ platform_dep = declare_dependency(
 	link_with: static_library(
 		'poopwm-platform',
 		sd_bus_dep.found() ? 'platform/bus_sd.c' : 'platform/bus_none.c',
+		x11_protocol_code,
 		'platform/activation.c',
 		'platform/autostart_files.c',
 		'platform/capture.c',
@@ -102,7 +118,9 @@ platform_dep = declare_dependency(
 		'platform/virtual_input.c',
 		'platform/windows.c',
 		'platform/x11_search.c',
+		'platform/x11_windows.c',
 		'platform/xdg_windows.c',
+		'platform/xwayland.c',
 		host_machine.system() == 'linux' ? 'platform/realtime_linux.c' : 'platform/realtime_none.c',
 		host_machine.system() == 'linux' ? 'platform/reaper_linux.c' : 'platform/reaper_none.c',
 		c_args: sd_bus_args,
