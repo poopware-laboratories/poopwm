@@ -38,6 +38,7 @@ static const char *const names[POOP_ATOM_COUNT] = {
 	[POOP_ATOM_WM_TAKE_FOCUS] = "WM_TAKE_FOCUS",
 	[POOP_ATOM_XDND_ACTION_ASK] = "XdndActionAsk",
 	[POOP_ATOM_XDND_ACTION_COPY] = "XdndActionCopy",
+	[POOP_ATOM_XDND_ACTION_LIST] = "XdndActionList",
 	[POOP_ATOM_XDND_ACTION_MOVE] = "XdndActionMove",
 	[POOP_ATOM_XDND_AWARE] = "XdndAware",
 	[POOP_ATOM_XDND_DROP] = "XdndDrop",

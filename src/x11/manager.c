@@ -4,6 +4,7 @@
 #include "poopwm/core/x11_hints.h"
 #include "poopwm/x11/atoms.h"
 #include "poopwm/x11/clipboard.h"
+#include "poopwm/x11/drags.h"
 #include "poopwm/x11/drops.h"
 #include "poopwm/x11/send.h"
 #include "poopwm/x11/traits.h"
@@ -42,6 +43,7 @@ struct poop_manager {
 	struct poopwm_x11_server_v1 *server; // the same one for poopwm
 	struct poop_clipboard *clipboard; // NULL if there is none
 	struct poop_drops *drops; // the same
+	struct poop_x11_drags *drags; // the same
 	struct poop_atoms atoms;
 	xcb_window_t root;
 	xcb_window_t self; // a window that shows that we are here
@@ -303,9 +305,10 @@ static void handle_focus(void *data, struct poopwm_x11_server_v1 *server,
 
 static void handle_held(
 	void *data, struct poopwm_x11_server_v1 *server, uint32_t below) {
-	(void)data;
 	(void)server;
-	(void)below;
+	const struct poop_manager *manager = data;
+	if (manager != NULL)
+		poop_x11_drags_look(manager->drags, below);
 }
 
 static const struct poopwm_x11_server_v1_listener server_listener = {
@@ -698,6 +701,7 @@ static void handle_event(
 	if (manager->clipboard != NULL)
 		poop_clipboard_handle(manager->clipboard, event);
 	poop_drops_handle(manager->drops, event);
+	poop_x11_drags_handle(manager->drags, event);
 }
 
 // How we become the window manager.
@@ -790,6 +794,8 @@ struct poop_manager *poop_manager_create(int fd,
 	take_windows(manager);
 	manager->clipboard = poop_clipboard_create(x11, &manager->atoms, access);
 	manager->drops = poop_drops_create(x11, &manager->atoms, access);
+	manager->drags = poop_x11_drags_create(
+		x11, &manager->atoms, access, server, manager->drops);
 	introduce(manager);
 	(void)xcb_flush(x11);
 	return manager;
@@ -803,6 +809,7 @@ void poop_manager_destroy(struct poop_manager *manager) {
 	wl_list_for_each_safe(window, next, &manager->windows, link)
 		remove_window(window);
 	poop_clipboard_destroy(manager->clipboard);
+	poop_x11_drags_destroy(manager->drags);
 	poop_drops_destroy(manager->drops);
 	poopwm_x11_server_v1_set_user_data(manager->server, NULL);
 	xcb_disconnect(manager->x11);

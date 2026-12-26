@@ -190,6 +190,7 @@ if 'memory' not in get_option('b_sanitize')
 		'x11.c',
 		'x11/atoms.c',
 		'x11/clipboard.c',
+		'x11/drags.c',
 		'x11/drops.c',
 		'x11/from_x11.c',
 		'x11/helper.c',

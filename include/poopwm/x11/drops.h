@@ -6,6 +6,7 @@
 
 struct poop_access;
 struct poop_atoms;
+struct wl_data_device;
 struct wl_surface;
 
 // Lets the user drop things from Wayland apps onto X11 windows. To these, they
@@ -18,6 +19,11 @@ struct poop_drop_site;
 // NULL if poopwm doesn't offer what this needs, or without memory.
 struct poop_drops *poop_drops_create(xcb_connection_t *x11,
 	const struct poop_atoms *atoms, const struct poop_access *access);
+
+// What drags to Wayland apps need, too: the device, and the window from which
+// everything comes that is not theirs.
+struct wl_data_device *poop_drops_device(const struct poop_drops *drops);
+xcb_window_t poop_drops_window(const struct poop_drops *drops);
 
 // All windows have to be removed. NULL is allowed.
 void poop_drops_destroy(struct poop_drops *drops);

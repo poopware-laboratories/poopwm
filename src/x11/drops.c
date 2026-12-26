@@ -505,6 +505,14 @@ void poop_drops_destroy(struct poop_drops *drops) {
 	free(drops);
 }
 
+struct wl_data_device *poop_drops_device(const struct poop_drops *drops) {
+	return drops->device;
+}
+
+xcb_window_t poop_drops_window(const struct poop_drops *drops) {
+	return drops->source;
+}
+
 struct poop_drop_site *poop_drops_add(
 	struct poop_drops *drops, xcb_window_t window) {
 	struct poop_drop_site *site =
