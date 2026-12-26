@@ -635,3 +635,50 @@ size_t poop_layout_arrange(struct poop_layout *layout, struct poop_rect root,
 	}
 	return count;
 }
+
+struct poop_layout *poop_layout_copy(const struct poop_layout *layout) {
+	(void)layout;
+	return NULL;
+}
+
+poop_window poop_layout_at(const struct poop_layout *layout, int x, int y) {
+	(void)layout;
+	(void)x;
+	(void)y;
+	return 0;
+}
+
+bool poop_layout_put_beside(struct poop_layout *layout, poop_window window,
+	poop_window other, enum poop_direction side) {
+	(void)layout;
+	(void)window;
+	(void)other;
+	(void)side;
+	return false;
+}
+
+bool poop_layout_swap(struct poop_layout *layout, poop_window window,
+	struct poop_layout *other_layout, poop_window other) {
+	(void)layout;
+	(void)window;
+	(void)other_layout;
+	(void)other;
+	return false;
+}
+
+bool poop_layout_has_border(const struct poop_layout *layout,
+	poop_window window, enum poop_direction side) {
+	(void)layout;
+	(void)window;
+	(void)side;
+	return false;
+}
+
+bool poop_layout_set_border(struct poop_layout *layout, poop_window window,
+	enum poop_direction side, int position) {
+	(void)layout;
+	(void)window;
+	(void)side;
+	(void)position;
+	return false;
+}

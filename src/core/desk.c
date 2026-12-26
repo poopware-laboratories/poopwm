@@ -669,6 +669,23 @@ void poop_desk_drag(
 		carry(desk, floating, to, hold->start.x + x, hold->start.y + y);
 }
 
+unsigned poop_desk_sides_at(
+	const struct poop_desk *desk, poop_window window, int x, int y) {
+	(void)desk;
+	(void)window;
+	(void)x;
+	(void)y;
+	return 0;
+}
+
+bool poop_desk_preview(const struct poop_desk *desk, struct poop_rect *place) {
+	(void)desk;
+	(void)place;
+	return false;
+}
+
+void poop_desk_drop(struct poop_desk *desk) { (void)desk; }
+
 void poop_desk_let_go(struct poop_desk *desk) { desk->hold.window = 0; }
 
 poop_window poop_desk_held(const struct poop_desk *desk) {

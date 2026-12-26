@@ -42,6 +42,10 @@ struct poop_layout;
 // Creates an empty layout. NULL on failure.
 struct poop_layout *poop_layout_create(void);
 
+// The same windows in the same places, to try something out. NULL without
+// memory.
+struct poop_layout *poop_layout_copy(const struct poop_layout *layout);
+
 // Frees the layout and its nodes. NULL is allowed.
 void poop_layout_destroy(struct poop_layout *layout);
 
@@ -83,6 +87,9 @@ poop_window poop_layout_focused(const struct poop_layout *layout);
 bool poop_layout_find(const struct poop_layout *layout, poop_window window,
 	struct poop_rect *place);
 
+// The window at this point, or 0.
+poop_window poop_layout_at(const struct poop_layout *layout, int x, int y);
+
 // How many windows the layout holds.
 size_t poop_layout_count(const struct poop_layout *layout);
 
@@ -116,6 +123,28 @@ bool poop_layout_split(struct poop_layout *layout, enum poop_split split);
 // the layout is unchanged.
 bool poop_layout_move(
 	struct poop_layout *layout, enum poop_direction direction);
+
+// Puts window on that side of other, where it takes half of the space and gets
+// the focus. It may be new here, or come from another place in this layout.
+// False if other is not there or the same, or without memory, and the layout is
+// unchanged.
+bool poop_layout_put_beside(struct poop_layout *layout, poop_window window,
+	poop_window other, enum poop_direction side);
+
+// Lets two windows trade places, also between two layouts. In the same one, the
+// focus goes along. False if one is not there, or both are the same.
+bool poop_layout_swap(struct poop_layout *layout, poop_window window,
+	struct poop_layout *other_layout, poop_window other);
+
+// Whether there is another window beyond that side of this one, so that the
+// border between them can move.
+bool poop_layout_has_border(const struct poop_layout *layout,
+	poop_window window, enum poop_direction side);
+
+// Moves this border there, or as close as poop_layout_resize() could. False if
+// there is none, or it is there already.
+bool poop_layout_set_border(struct poop_layout *layout, poop_window window,
+	enum poop_direction side, int position);
 
 // Moves the border of the focused window in that direction by so many pixels.
 // Positive ones make the window larger. Neither side gets smaller than a

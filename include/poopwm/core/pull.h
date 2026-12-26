@@ -24,6 +24,11 @@ struct poop_limits {
 // and in the middle of the window the closest side.
 unsigned poop_pull_sides(struct poop_rect place, int x, int y);
 
+// The side of a window that the user means with a point, to put another window
+// there. 0 in the middle. A side reaches into the window by 30 % of its shorter
+// length.
+unsigned poop_drop_side(struct poop_rect place, int x, int y);
+
 // Moves these sides by so many pixels, to the right and down. The others stay.
 // The result is within limits, at least a twentieth of outer, and does not
 // leave that. If this can't all be, outer matters most, and then the limits.

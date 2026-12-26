@@ -76,3 +76,10 @@ struct poop_rect poop_pull(struct poop_rect place, unsigned sides, int x, int y,
 	}
 	return place;
 }
+
+unsigned poop_drop_side(struct poop_rect place, int x, int y) {
+	(void)place;
+	(void)x;
+	(void)y;
+	return 0;
+}

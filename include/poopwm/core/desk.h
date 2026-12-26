@@ -96,13 +96,16 @@ bool poop_desk_toggle_floating(struct poop_desk *desk);
 bool poop_desk_resize(struct poop_desk *desk, poop_window window,
 	unsigned sides, int width, int height);
 
-// The mouse takes hold of a floating window at this point. The window follows
-// it, until poop_desk_let_go(), or until it closes, becomes fullscreen or
-// floats no longer. False if it can't do that now.
+// The mouse takes hold of a window at this point, until poop_desk_let_go() or
+// poop_desk_drop(). That also ends when the window closes, becomes fullscreen,
+// or begins or ends to float. One that floats follows the mouse. A tile stays
+// where it is until it is dropped. False if this is not possible now.
 bool poop_desk_hold(struct poop_desk *desk, poop_window window, int x, int y);
 
-// The same, but only these sides of the window follow, as in poop_pull(). That
-// also ends when the window goes to another monitor. False without any side.
+// The same, but only these sides of the window follow, as in poop_pull(). For a
+// tile, these are borders between it and others, and there are no limits. That
+// also ends when the window goes to another monitor. False without any side, or
+// if one of them can't move.
 bool poop_desk_hold_sides(struct poop_desk *desk, poop_window window,
 	unsigned sides, const struct poop_limits *limits, int x, int y);
 
@@ -110,6 +113,23 @@ bool poop_desk_hold_sides(struct poop_desk *desk, poop_window window,
 // does not leave that, and ends what is fullscreen there.
 void poop_desk_drag(struct poop_desk *desk, poop_monitor monitor, int x, int y);
 
+// The sides that the user means with a point in this window. Those of a tile
+// are borders that can move: if there is none on a side, it is the opposite
+// one, as in poop_layout_push(). 0 if none can move.
+unsigned poop_desk_sides_at(
+	const struct poop_desk *desk, poop_window window, int x, int y);
+
+// Where the tile that the mouse holds would go now, for poop_desk_drop(). False
+// if it would stay as it is.
+bool poop_desk_preview(const struct poop_desk *desk, struct poop_rect *place);
+
+// The mouse lets go of the window here. Near a side of another tile, a tile
+// goes there and takes half of the space. In the middle, both trade places. It
+// can also have an empty monitor. What is fullscreen there ends. Without
+// memory, it stays where it is.
+void poop_desk_drop(struct poop_desk *desk);
+
+// The mouse lets go of the window, and a tile stays where it is.
 void poop_desk_let_go(struct poop_desk *desk);
 
 // The window that follows the mouse, or 0.
