@@ -72,6 +72,26 @@ POOP_TEST(frame_length, failure, apps_can_ask_for_anything) {
 	assert_int_equal(poop_frame_length(INT_MAX, 2), 1000004);
 }
 
+POOP_TEST(frame_center, normal, leaves_the_same_space_around_it) {
+	const struct poop_rect place = {10, 20, 100, 50};
+	const struct poop_rect middle = poop_frame_center(place, 40, 30);
+	expect(&middle, 40, 30, 40, 30);
+}
+
+POOP_TEST(frame_center, edge, may_fit_in_one_direction_only) {
+	const struct poop_rect place = {10, 20, 100, 50};
+	const struct poop_rect wide = poop_frame_center(place, 200, 25);
+	expect(&wide, 10, 32, 100, 25);
+	const struct poop_rect all = poop_frame_center(place, 100, 50);
+	expect(&all, 10, 20, 100, 50);
+}
+
+POOP_TEST(frame_center, failure, never_leaves_the_place) {
+	const struct poop_rect place = {10, 20, 100, 50};
+	const struct poop_rect middle = poop_frame_center(place, INT_MAX, INT_MAX);
+	expect(&middle, 10, 20, 100, 50);
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(frame, normal, leaves_the_same_space_on_each_side),
@@ -80,6 +100,9 @@ int main(void) {
 		POOP_CASE(frame_length, normal, has_a_border_on_each_side),
 		POOP_CASE(frame_length, edge, may_have_none),
 		POOP_CASE(frame_length, failure, apps_can_ask_for_anything),
+		POOP_CASE(frame_center, normal, leaves_the_same_space_around_it),
+		POOP_CASE(frame_center, edge, may_fit_in_one_direction_only),
+		POOP_CASE(frame_center, failure, never_leaves_the_place),
 	};
 	return POOP_RUN(cases);
 }

@@ -41,6 +41,7 @@ work on a 60 % keyboard.
 | Super+B, Super+V | Open the next window beside this one, or below it. Otherwise, it takes half of the longer side |
 | Super+Shift+Space | Let the window float above the others, or put it back |
 | Super+Space | Focus the floating windows, or go back to the others |
+| Super+F | Let the window cover its monitor, or end that |
 | Super+Q | Close the window |
 | Super+Shift+Q | Log out |
 

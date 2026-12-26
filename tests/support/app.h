@@ -91,6 +91,9 @@ struct poop_app_window {
 	int bounds_height;
 	bool is_active;
 	bool is_tiled;
+	bool is_fullscreen;
+	bool can_be_fullscreen; // if it asks for that
+	int capability_count; // how much else the compositor could do
 	bool is_asked_to_close;
 	uint32_t decoration_mode; // 0 if the compositor said nothing
 	struct poop_window_scaling scaling;
@@ -174,8 +177,16 @@ void poop_app_draw_with_shadow(
 // Asks for a title bar of its own.
 void poop_app_ask_for_title_bar(struct poop_app_window *window);
 
-// Asks for all of the monitor, in both ways that there are.
-void poop_app_ask_for_monitor(struct poop_app_window *window);
+// Asks for all of the space that windows can have.
+void poop_app_maximize(struct poop_app_window *window);
+
+// Asks to cover the monitor, or to do so no longer.
+void poop_app_set_fullscreen(
+	struct poop_app_window *window, bool is_fullscreen);
+
+// Creates a window that asks for that from the start.
+void poop_app_open_fullscreen(
+	struct poop_app *app, struct poop_app_window *window, uint32_t color);
 
 // Draws nothing any more, so that the window disappears.
 void poop_app_hide(struct poop_app_window *window);

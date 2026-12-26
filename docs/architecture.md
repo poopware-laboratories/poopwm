@@ -310,8 +310,8 @@ Three parts work together:
   less, a dark background shows.
 - **Title bars:** we tell apps that we draw them, and then draw none. Some draw one anyway,
   such as those made with GTK.
-- **An app that wants to be maximized or to cover the monitor** gets an answer, as it has
-  to, but stays in its tile until there are fullscreen windows.
+- **An app that wants to be maximized** gets an answer, as it has to, but stays as it is. One
+  that wants to cover the monitor [can do that](#fullscreen-windows).
 - **Scale:** each window and menu learns the scale of its monitor before it draws the first
   time, so that it is sharp from the start. Later, `wlr_scene` tells it when that changes.
 - **Menus** are above all windows, and may cover a neighbor. They move or flip to stay on the
@@ -343,6 +343,26 @@ does any other window after Super+Shift+Space.
 - **Moving and resizing** work by 50 pixels. Resizing moves the right or the lower border.
 - **Without a dark background:** what is below shows where the app draws nothing, such as in
   round corners.
+
+### Fullscreen windows
+
+An app can ask to cover its monitor, also before its window opens, and Super+F does the
+same for any window. There is at most one on each monitor: the next one replaces it.
+
+- **It keeps its place** in the layout, or its size if it floats, and goes back there. The
+  others learn at once if their size changes behind it, so they are ready afterwards.
+- **Only its own dialogs** can be seen above it. Other windows open behind it, and don't get
+  the focus.
+- **The focus** is never on a window that is covered. If it goes to one all the same, such
+  as after a click on a link, the fullscreen window goes back to its place. Directions lead
+  to other monitors only.
+- **Super+Shift with a direction** moves it to the next monitor, where it is fullscreen too.
+  Another window that comes to its monitor like that ends it.
+- **If its monitor is unplugged,** it is a normal window on the next one, where it would
+  cover what the user does. Without any monitor, it waits, because some are gone while they
+  sleep.
+- **A picture that is smaller** is in the middle, with black around it. wlroots can show it
+  on the monitor directly, without drawing anything.
 
 ### Layout
 

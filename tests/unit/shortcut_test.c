@@ -62,6 +62,12 @@ POOP_TEST(shortcut_find, normal, space_is_about_floating_windows) {
 }
 
 // For those who have them.
+POOP_TEST(shortcut_find, normal, f_is_for_fullscreen) {
+	assert_int_equal(poop_shortcut_find('f', POOP_MODIFIER_LOGO),
+		POOP_SHORTCUT_TOGGLE_FULLSCREEN);
+	assert_int_equal(poop_shortcut_find('f', 0), POOP_SHORTCUT_NONE);
+}
+
 POOP_TEST(shortcut_find, edge, arrows_do_the_same) {
 	expect_directions(arrows, 0, POOP_SHORTCUT_FOCUS_LEFT);
 	expect_directions(arrows, POOP_MODIFIER_SHIFT, POOP_SHORTCUT_MOVE_LEFT);
@@ -153,6 +159,7 @@ int main(void) {
 		POOP_CASE(shortcut_find, normal, letters_are_directions),
 		POOP_CASE(shortcut_find, normal, chooses_where_the_next_window_goes),
 		POOP_CASE(shortcut_find, normal, space_is_about_floating_windows),
+		POOP_CASE(shortcut_find, normal, f_is_for_fullscreen),
 		POOP_CASE(shortcut_find, edge, arrows_do_the_same),
 		POOP_CASE(shortcut_find, edge, one_modifier_more_is_another_one),
 		POOP_CASE(shortcut_find, edge, a_small_keyboard_is_enough),

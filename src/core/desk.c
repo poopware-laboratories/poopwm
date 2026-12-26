@@ -24,6 +24,7 @@ struct space {
 	struct poop_layout *layout;
 	uint64_t focus_time; // of the layout
 	struct floating *lowest; // or NULL
+	poop_window fullscreen; // covers all of it, or 0
 };
 
 struct poop_desk {
@@ -124,24 +125,48 @@ static void bring_to_front(struct space *space, struct floating *floating) {
 	*link = raised.lowest;
 }
 
-// The floating window that had the focus last, or NULL.
-static struct floating *last_floating(const struct space *space) {
+// Whether nothing covers the window. A fullscreen one covers all but its own
+// dialogs, and theirs.
+static bool is_uncovered(const struct space *space, poop_window window) {
+	while (space->fullscreen != 0 && window != space->fullscreen) {
+		const struct floating *floating = find_floating(space, window);
+		if (floating == NULL)
+			return false;
+		window = floating->owner;
+	}
+	return true;
+}
+
+// The floating window that had the focus last, or NULL. It is not a covered
+// one, nor this one.
+static struct floating *last_floating(
+	const struct space *space, poop_window except) {
 	struct floating *last = NULL;
 	for (struct floating *each = space->lowest; each != NULL; each = each->next)
-		if (last == NULL || each->focus_time > last->focus_time)
+		if (each->window != except && is_uncovered(space, each->window) &&
+			(last == NULL || each->focus_time > last->focus_time))
 			last = each;
 	return last;
 }
 
+// Whether the user sees a window of the layout.
+static bool shows_layout(const struct space *space) {
+	if (space->fullscreen != 0)
+		return find_floating(space, space->fullscreen) == NULL;
+	return poop_layout_count(space->layout) > 0;
+}
+
 // The floating window with the focus. NULL if the layout has it.
 static struct floating *focused_floating(const struct space *space) {
-	struct floating *last = last_floating(space);
-	if (last != NULL && poop_layout_count(space->layout) > 0 &&
+	struct floating *last = last_floating(space, 0);
+	if (last != NULL && shows_layout(space) &&
 		space->focus_time > last->focus_time)
 		return NULL;
 	return last;
 }
 
+// It is never a covered window. If one of the layout is fullscreen, that is
+// also the one with the focus there.
 static poop_window focused_in(const struct space *space) {
 	const struct floating *floating = focused_floating(space);
 	return floating != NULL ? floating->window
@@ -238,14 +263,42 @@ static void focus_in(
 		focus_layout(desk, space);
 }
 
+// The same, but the focus stays on its monitor.
+static void focus_only_in(
+	struct poop_desk *desk, struct space *space, poop_window window) {
+	struct space *current = desk->current;
+	focus_in(desk, space, window);
+	desk->current = current;
+}
+
+// Gives the layout the focus that focused_in() expects, after others came.
+static void focus_fullscreen_tile(struct space *space) {
+	if (space->fullscreen != 0)
+		(void)poop_layout_focus(space->layout, space->fullscreen);
+}
+
+// Shows the other windows again. The one with the focus keeps it.
+static void end_fullscreen(struct poop_desk *desk, struct space *space) {
+	poop_window focused = focused_in(space);
+	space->fullscreen = 0;
+	focus_only_in(desk, space, focused);
+}
+
+// Makes sure that the user sees this window.
+static void uncover(
+	struct poop_desk *desk, struct space *space, poop_window window) {
+	if (!is_uncovered(space, window))
+		end_fullscreen(desk, space);
+}
+
 // Gives all windows of space to heir, and the focus if it is there. Without
-// memory, the windows stay and wait.
+// memory, the windows stay and wait. Only what is fullscreen on heir stays so.
 static void hand_over(
 	struct poop_desk *desk, struct space *space, struct space *heir) {
-	struct space *current = desk->current;
-	if (space == current)
+	bool brings_focus = space == desk->current && heir->fullscreen == 0;
+	poop_window focused = focused_in(brings_focus ? space : heir);
+	if (space == desk->current)
 		desk->current = heir;
-	poop_window focused = focused_in(space == current ? space : heir);
 	if (!poop_layout_merge(heir->layout, space->layout))
 		return;
 	while (space->lowest != NULL) {
@@ -255,9 +308,7 @@ static void hand_over(
 		attach(heir, floating);
 		bring_to_front(heir, floating);
 	}
-	current = desk->current;
-	focus_in(desk, heir, focused);
-	desk->current = current;
+	focus_only_in(desk, heir, focused);
 	remove_space(desk, space);
 }
 
@@ -319,10 +370,13 @@ void poop_desk_remove_monitor(struct poop_desk *desk, poop_monitor monitor) {
 }
 
 bool poop_desk_open(struct poop_desk *desk, poop_window window) {
+	struct space *space = desk->current;
 	if (space_of(desk, window) != NULL ||
-		!poop_layout_open(desk->current->layout, window))
+		!poop_layout_open(space->layout, window))
 		return false;
-	focus_layout(desk, desk->current);
+	focus_fullscreen_tile(space);
+	if (is_uncovered(space, window))
+		focus_layout(desk, space);
 	return true;
 }
 
@@ -338,10 +392,12 @@ bool poop_desk_open_floating(struct poop_desk *desk, poop_window window,
 	if (poop_desk_find(desk, owner, &around))
 		space = space_of(desk, owner);
 	floating->window = window;
-	floating->owner = owner;
+	// So that nobody can belong to themselves in the end.
+	floating->owner = space_of(desk, owner) != NULL ? owner : 0;
 	floating->wish = center(&around, width, height);
 	attach(space, floating);
-	focus_floating(desk, space, floating);
+	if (is_uncovered(space, window))
+		focus_floating(desk, space, floating);
 	return true;
 }
 
@@ -366,6 +422,8 @@ bool poop_desk_close(struct poop_desk *desk, poop_window window) {
 	if (space == NULL)
 		return false;
 	disown(desk, window);
+	if (space->fullscreen == window)
+		space->fullscreen = 0;
 	struct floating *floating = find_floating(space, window);
 	if (floating == NULL)
 		return poop_layout_remove(space->layout, window);
@@ -380,9 +438,39 @@ bool poop_desk_find(
 	if (space == NULL || space->monitor == 0)
 		return false;
 	const struct floating *floating = find_floating(space, window);
-	if (floating == NULL)
+	if (space->fullscreen == window)
+		*place = space->place;
+	else if (floating != NULL)
+		*place = fit(floating->wish, &space->place);
+	else
 		return poop_layout_find(space->layout, window, place);
-	*place = fit(floating->wish, &space->place);
+	return true;
+}
+
+bool poop_desk_is_visible(const struct poop_desk *desk, poop_window window) {
+	const struct space *space = space_of(desk, window);
+	return space != NULL && space->monitor != 0 && is_uncovered(space, window);
+}
+
+bool poop_desk_is_fullscreen(const struct poop_desk *desk, poop_window window) {
+	const struct space *space = space_of(desk, window);
+	return space != NULL && space->fullscreen == window;
+}
+
+bool poop_desk_set_fullscreen(
+	struct poop_desk *desk, poop_window window, bool is_fullscreen) {
+	struct space *space = space_of(desk, window);
+	if (space == NULL)
+		return false;
+	if (is_fullscreen) {
+		poop_window focused = focused_in(space);
+		space->fullscreen = window;
+		focus_fullscreen_tile(space);
+		if (is_uncovered(space, focused))
+			focus_only_in(desk, space, focused);
+	} else if (space->fullscreen == window) {
+		end_fullscreen(desk, space);
+	}
 	return true;
 }
 
@@ -412,7 +500,7 @@ poop_window poop_desk_next_floating(
 bool poop_desk_toggle_floating(struct poop_desk *desk) {
 	struct space *space = desk->current;
 	poop_window window = focused_in(space);
-	if (window == 0 || space->monitor == 0)
+	if (window == 0 || space->monitor == 0 || space->fullscreen != 0)
 		return false;
 	struct floating *floating = focused_floating(space);
 	if (floating != NULL) {
@@ -440,7 +528,7 @@ bool poop_desk_resize(
 	const struct space *space = space_of(desk, window);
 	struct floating *floating =
 		space != NULL ? find_floating(space, window) : NULL;
-	if (floating == NULL)
+	if (floating == NULL || space->fullscreen == window)
 		return false;
 	struct poop_rect *wish = &floating->wish;
 	if (wish->width == width && wish->height == height)
@@ -459,19 +547,25 @@ bool poop_desk_focus(struct poop_desk *desk, poop_window window) {
 	struct space *space = space_of(desk, window);
 	if (space == NULL || space->monitor == 0)
 		return false;
+	uncover(desk, space, window);
 	focus_in(desk, space, window);
 	return true;
 }
 
 bool poop_desk_switch_focus(struct poop_desk *desk) {
 	struct space *space = desk->current;
-	if (focused_floating(space) != NULL) {
-		if (poop_layout_count(space->layout) == 0)
+	// A fullscreen window counts as one of the others, even if it floats.
+	const struct floating *floating = focused_floating(space);
+	if (floating != NULL && floating->window != space->fullscreen) {
+		if (space->fullscreen != 0)
+			focus_in(desk, space, space->fullscreen);
+		else if (shows_layout(space))
+			focus_layout(desk, space);
+		else
 			return false;
-		focus_layout(desk, space);
 		return true;
 	}
-	struct floating *last = last_floating(space);
+	struct floating *last = last_floating(space, space->fullscreen);
 	if (last == NULL)
 		return false;
 	focus_floating(desk, space, last);
@@ -556,7 +650,7 @@ static bool is_beyond(const struct poop_rect *place,
 	return false;
 }
 
-// The closest one to floating in that direction, or NULL.
+// The closest one to floating in that direction, or NULL. None that is covered.
 static struct floating *find_floating_beside(const struct space *space,
 	const struct floating *floating, enum poop_direction direction) {
 	struct poop_rect from = fit(floating->wish, &space->place);
@@ -567,7 +661,8 @@ static struct floating *find_floating_beside(const struct space *space,
 		struct poop_rect to = fit(each->wish, &space->place);
 		int64_t distance = distance_between(&from, &to);
 		if (!is_beyond(&from, &to, direction) ||
-			(best != NULL && distance >= shortest))
+			(best != NULL && distance >= shortest) ||
+			!is_uncovered(space, each->window))
 			continue;
 		best = each;
 		shortest = distance;
@@ -580,7 +675,8 @@ static bool focus_beside(
 	struct space *space = desk->current;
 	const struct floating *floating = focused_floating(space);
 	if (floating == NULL)
-		return poop_layout_focus_direction(space->layout, direction);
+		return space->fullscreen == 0 &&
+			poop_layout_focus_direction(space->layout, direction);
 	struct floating *beside = find_floating_beside(space, floating, direction);
 	if (beside == NULL)
 		return false;
@@ -596,7 +692,8 @@ bool poop_desk_focus_direction(
 	if (space == NULL)
 		return false;
 	desk->current = space;
-	if (poop_layout_focus_side(space->layout, opposite_of(direction)))
+	if (space->fullscreen == 0 &&
+		poop_layout_focus_side(space->layout, opposite_of(direction)))
 		focus_layout(desk, space);
 	return true;
 }
@@ -636,12 +733,44 @@ static bool move_floating(struct poop_desk *desk, struct floating *floating,
 	floating->wish.y = after.y;
 	detach(from, floating);
 	attach(to, floating);
+	uncover(desk, to, floating->window);
 	focus_floating(desk, to, floating);
+	return true;
+}
+
+// Whether the window with the focus is a fullscreen one.
+static bool focuses_fullscreen(const struct space *space) {
+	return space->fullscreen != 0 && focused_in(space) == space->fullscreen;
+}
+
+// A fullscreen window has no place to go but the next monitor.
+static bool move_fullscreen(
+	struct poop_desk *desk, enum poop_direction direction) {
+	struct space *from = desk->current;
+	struct space *to = find_beside(desk, direction);
+	if (to == NULL)
+		return false;
+	poop_window window = from->fullscreen;
+	struct floating *floating = find_floating(from, window);
+	if (floating != NULL) {
+		detach(from, floating);
+		move_along(floating, &from->place, &to->place);
+		attach(to, floating);
+	} else if (poop_layout_enter(to->layout, window, opposite_of(direction))) {
+		(void)poop_layout_remove(from->layout, window);
+	} else {
+		return false;
+	}
+	from->fullscreen = 0;
+	to->fullscreen = window;
+	focus_in(desk, to, window);
 	return true;
 }
 
 bool poop_desk_move(
 	struct poop_desk *desk, enum poop_direction direction, int pixels) {
+	if (focuses_fullscreen(desk->current))
+		return move_fullscreen(desk, direction);
 	struct floating *floating = focused_floating(desk->current);
 	if (floating != NULL)
 		return move_floating(desk, floating, direction, pixels);
@@ -654,7 +783,8 @@ bool poop_desk_move(
 		!poop_layout_enter(space->layout, window, opposite_of(direction)))
 		return false;
 	(void)poop_layout_remove(from, window);
-	focus_layout(desk, space);
+	uncover(desk, space, window);
+	focus_in(desk, space, window);
 	return true;
 }
 
@@ -689,6 +819,8 @@ static bool push_floating(const struct space *space, struct floating *floating,
 bool poop_desk_push(
 	struct poop_desk *desk, enum poop_direction direction, int pixels) {
 	const struct space *space = desk->current;
+	if (focuses_fullscreen(space))
+		return false;
 	struct floating *floating = focused_floating(space);
 	if (floating != NULL)
 		return push_floating(space, floating, direction, pixels);
@@ -696,6 +828,7 @@ bool poop_desk_push(
 }
 
 bool poop_desk_split(struct poop_desk *desk, enum poop_split split) {
-	return focused_floating(desk->current) == NULL &&
+	return desk->current->fullscreen == 0 &&
+		focused_floating(desk->current) == NULL &&
 		poop_layout_split(desk->current->layout, split);
 }

@@ -25,6 +25,20 @@ struct poop_frame poop_frame_divide(struct poop_rect place, int border) {
 	return frame;
 }
 
+struct poop_rect poop_frame_center(
+	struct poop_rect place, int width, int height) {
+	struct poop_rect middle = place;
+	if (width < place.width) {
+		middle.x += (place.width - width) / 2;
+		middle.width = width;
+	}
+	if (height < place.height) {
+		middle.y += (place.height - height) / 2;
+		middle.height = height;
+	}
+	return middle;
+}
+
 int poop_frame_length(int inside, int border) {
 	static const int end = 1000000;
 	if (inside < 1)

@@ -69,8 +69,11 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
   [design](docs/architecture.md#floating-windows)
 - [ ] **Move and resize floating windows with the mouse,** also if the app asks for it\
   C, wlroots
-- [ ] **Fullscreen windows**\
-  C, wlroots · needs app windows
+- [x] **Fullscreen windows:** an app can ask for it, and a shortcut does it for any window\
+  [design](docs/architecture.md#fullscreen-windows)
+- [ ] **Fullscreen on a chosen monitor:** an app can name one, such as mpv with
+  `--fs-screen`. Until then, it covers the one that it is on\
+  C, wlroots
 - [ ] **Workspaces**\
   C · needs the layout tree
 - [ ] **X11 apps** through Xwayland. Without systemd, the session has to end it after the
