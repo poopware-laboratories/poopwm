@@ -238,7 +238,7 @@ test(
 
 # With the functions that a test replaces, so that they can fail.
 foreach name, replaced : {
-	'activation': ['calloc', 'read'],
+	'activation': ['calloc', 'read', '__read_chk'],
 	'app_input': ['calloc'],
 	'capture': ['calloc'],
 	'clipboard_manager': ['calloc'],
