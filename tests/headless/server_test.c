@@ -73,8 +73,41 @@ FAULT(POOP_ERR_SIGNAL, struct wl_event_source *, wl_event_loop_add_signal,
 	(struct wl_event_loop * loop, int number,
 		wl_event_loop_signal_func_t handler, void *data),
 	(loop, number, handler, data), NULL)
-FAULT(POOP_ERR_RENDERER, struct wlr_renderer *, wlr_renderer_autocreate,
-	(struct wlr_backend * backend), (backend), NULL)
+
+// What the server has asked wlroots to draw with, through WLR_RENDERER. The
+// tests always get the one that needs no GPU.
+enum { ATTEMPTS = 4 };
+static struct {
+	bool has_no_vulkan;
+	int count; // the first ones since it was 0
+	char names[ATTEMPTS][16]; // empty if wlroots had the choice
+} attempts;
+
+struct wlr_renderer *__real_wlr_renderer_autocreate(
+	struct wlr_backend *backend);
+struct wlr_renderer *__wrap_wlr_renderer_autocreate(
+	struct wlr_backend *backend);
+struct wlr_renderer *__wrap_wlr_renderer_autocreate(
+	struct wlr_backend *backend) {
+	const char *given = getenv("WLR_RENDERER");
+	char name[16] = "";
+	if (given != NULL)
+		(void)snprintf(name, sizeof(name), "%s", given);
+	if (attempts.count < ATTEMPTS)
+		(void)snprintf(
+			attempts.names[attempts.count++], sizeof(name), "%s", name);
+	if (fault == POOP_ERR_RENDERER ||
+		(attempts.has_no_vulkan && strcmp(name, "vulkan") == 0))
+		return NULL;
+	setenv("WLR_RENDERER", "pixman", 1);
+	struct wlr_renderer *renderer = __real_wlr_renderer_autocreate(backend);
+	if (given != NULL)
+		setenv("WLR_RENDERER", name, 1);
+	else
+		unsetenv("WLR_RENDERER");
+	return renderer;
+}
+
 FAULT(POOP_ERR_ALLOCATOR, struct wlr_allocator *, wlr_allocator_autocreate,
 	(struct wlr_backend * backend, struct wlr_renderer *renderer),
 	(backend, renderer), NULL)
@@ -225,11 +258,77 @@ POOP_TEST(server_create, failure, each_step_reports_its_own_error) {
 		// Any non-NULL value, to see that it gets cleared.
 		struct poop_server *server = (struct poop_server *)&server;
 		fault = steps[i];
+		attempts.count = 0;
 		enum poop_error error = poop_server_create(&server);
 		fault = POOP_OK;
 		assert_int_equal(error, steps[i]);
 		assert_null(server);
 	}
+}
+
+// Creates a server while WLR_RENDERER is this, or not set.
+static enum poop_error create_with(const char *renderer) {
+	if (renderer != NULL)
+		setenv("WLR_RENDERER", renderer, 1);
+	else
+		unsetenv("WLR_RENDERER");
+	attempts.count = 0;
+	struct poop_server *server = NULL;
+	enum poop_error error = poop_server_create(&server);
+	poop_server_destroy(server);
+	return error;
+}
+
+// Whether WLR_RENDERER is this now, or not set. Puts it back as the other tests
+// need it.
+static bool leaves(const char *renderer) {
+	const char *now = getenv("WLR_RENDERER");
+	bool is_same = renderer == NULL ? now == NULL
+									: now != NULL && strcmp(now, renderer) == 0;
+	setenv("WLR_RENDERER", "pixman", 1);
+	return is_same;
+}
+
+// Only Vulkan can convert colors.
+POOP_TEST(server_renderer, normal, vulkan_comes_first) {
+	enum poop_error error = create_with(NULL);
+	bool is_unchanged = leaves(NULL);
+	assert_int_equal(error, POOP_OK);
+	assert_int_equal(attempts.count, 1);
+	assert_string_equal(attempts.names[0], "vulkan");
+	assert_true(is_unchanged); // or apps would inherit it
+}
+
+POOP_TEST(server_renderer, edge, the_user_can_choose_another_one) {
+	enum poop_error error = create_with("gles2");
+	bool is_unchanged = leaves("gles2");
+	assert_int_equal(error, POOP_OK);
+	assert_int_equal(attempts.count, 1);
+	assert_string_equal(attempts.names[0], "gles2");
+	assert_true(is_unchanged);
+	// Empty is no choice.
+	error = create_with("");
+	(void)leaves("");
+	assert_int_equal(error, POOP_OK);
+	assert_int_equal(attempts.count, 1);
+	assert_string_equal(attempts.names[0], "vulkan");
+}
+
+POOP_TEST(server_renderer, failure, without_vulkan_wlroots_chooses) {
+	attempts.has_no_vulkan = true;
+	enum poop_error error = create_with(NULL);
+	bool is_unchanged = leaves(NULL);
+	int count = attempts.count;
+	// Whoever asks for Vulkan wants to know that it does not work.
+	enum poop_error chosen = create_with("vulkan");
+	(void)leaves("vulkan");
+	attempts.has_no_vulkan = false;
+	assert_int_equal(error, POOP_OK);
+	assert_int_equal(count, 2);
+	assert_true(is_unchanged);
+	assert_int_equal(chosen, POOP_ERR_RENDERER);
+	assert_int_equal(attempts.count, 1);
+	assert_string_equal(attempts.names[0], "vulkan");
 }
 
 // Nobody could use it, and the user would not know why.
@@ -1000,6 +1099,9 @@ int main(void) {
 		POOP_CASE(server_start, normal, accepts_clients),
 		POOP_CASE(server_start, edge, second_instance_gets_its_own_socket),
 		POOP_CASE(server_start, failure, reports_socket_and_backend_errors),
+		POOP_CASE(server_renderer, normal, vulkan_comes_first),
+		POOP_CASE(server_renderer, edge, the_user_can_choose_another_one),
+		POOP_CASE(server_renderer, failure, without_vulkan_wlroots_chooses),
 		POOP_CASE(server_sync, normal, offered_once_when_supported),
 		POOP_CASE(server_sync, edge, offered_only_with_a_gpu),
 		POOP_CASE(server_sync, failure, server_works_without_the_global),
