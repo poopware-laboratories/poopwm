@@ -143,13 +143,17 @@ loop must never wait for an answer. With `--safe`, it wants neither.
 
 ### Monitors
 
-Every output of the backend is switched on with its preferred mode and placed left
-to right in an output layout, in the order it arrives. `wlr_scene` draws each one
-at its own scale. On every frame the scene is committed, and clients are told that
+Every output of the backend is switched on and placed left to right in an output layout, in
+the order it arrives. `wlr_scene` draws each one at its own scale. On every frame the scene is committed, and clients are told that
 their frame is done. Those that ask, such as video players, also learn when it was
 visible. A monitor that cannot be set up costs one line, and the others still work. A
 monitor that arrives later is added, and one that goes away is forgotten. Apps can ask
 where monitors are and how much fits on them.
+
+**The mode** is the fastest one at the size that the monitor prefers, because many prefer 60 Hz
+and can do more. If the cable or the GPU can't do that, `poopwm` tries slower ones, and then
+other sizes, the largest first. `src/core/mode.c` has the order, `src/platform/monitor.c` tries
+them, and the log says what works.
 
 ### Input
 
