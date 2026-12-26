@@ -32,6 +32,8 @@ makes them worse.
   The memory sanitizer covers `src/core` only.
 - Release builds use PIE, full RELRO, stack protectors and `_FORTIFY_SOURCE=3`,
   for wlroots too. System libraries are built by your distribution.
+- Release builds use [mimalloc's hardening](docs/decisions/0003-mimalloc.md), also for the
+  memory that system libraries allocate.
 - Dependencies built from source are pinned.
 - Apps in a sandbox that says so, such as Flatpak, don't get
   [protocols that watch or control other apps](docs/architecture.md#sandboxed-apps).

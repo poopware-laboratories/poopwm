@@ -8,9 +8,10 @@ project(
 
 mimalloc_args = ['-DMI_MALLOC_OVERRIDE=1', '-w']
 # Without this, mimalloc checks itself all the time, which makes it slower than glibc. Debug
-# builds keep that, because it also finds mistakes in how we use it.
+# builds keep that, because it also finds mistakes in how we use it. The others get guard pages
+# around mimalloc's own data, checked frees and protected free lists instead.
 if get_option('optimization') != '0'
-	mimalloc_args += '-DNDEBUG'
+	mimalloc_args += ['-DNDEBUG', '-DMI_SECURE=2']
 endif
 
 # static.c is upstream's single-file build. Warnings are off: this is not our code.
