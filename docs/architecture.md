@@ -132,6 +132,10 @@ can't run it, only the journal says so.
 
 Super+Return sends such a message for `poopterm`. Without a session, it only logs that.
 
+Another message right before it can hold a token, which the app finds in
+`XDG_ACTIVATION_TOKEN`. It says [where its window opens](#where-a-window-opens). An older
+session that still runs after an update refuses that message, and starts the app without it.
+
 ### Priority
 
 `poopwm` gives itself realtime priority if the user's limits allow it. If they don't, it
@@ -403,6 +407,30 @@ share the numbers instead.
 - **When a monitor goes,** each workspace joins the one with the same number on the closest
   monitor. If it had the focus, that one shows the same workspace, so that the user can go
   on, but it does not interrupt a fullscreen window.
+
+### Where a window opens
+
+A window opens where the user has started its app. If they have gone on to another workspace
+by then, they stay there with their focus, and the window waits with an orange border.
+`src/platform/starts.c` finds out where that was, in this order:
+
+1. **By the token** of `xdg-activation-v1`. Each start has a ticket in `src/core/ticket.c`,
+   and the token is its text. If an app starts another one, the workspace of that app counts.
+2. **By the process.** The first window of an app without a token opens at the closest
+   process above it that has windows: a command at its terminal, for example.
+3. **By the name of the program,** if we have started it within the last minute. `poopterm`
+   needs that, because it ignores tokens.
+
+- **A ticket counts for one window.** A shell has the token of its terminal, and would
+  otherwise send all later apps to where that was opened.
+- **All other windows** open where the user is: further ones of the same app, those of a
+  program that was started in another way, and those whose monitor is gone. A dialog opens
+  where its window is.
+- **A window that opens fullscreen** covers its own workspace, not that of the user.
+- **Inside of `tmux`,** a command has no terminal above it, only the server of `tmux`. So its
+  window opens where the user is.
+- **We read only `/proc/<pid>/stat`.** The token is in `/proc/<pid>/environ`, too, but the
+  kernel can make us wait there for the memory of the app.
 
 ### Floating windows
 
