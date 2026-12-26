@@ -3,6 +3,7 @@
 #include "poopwm/core/pull.h"
 #include "poopwm/core/x11_hints.h"
 #include "poopwm/x11/atoms.h"
+#include "poopwm/x11/send.h"
 #include "poopwm/x11/traits.h"
 
 #include <wayland-util.h>
@@ -159,11 +160,6 @@ static void tell_serial(struct window *window) {
 
 // Where poopwm wants the window.
 
-static void send_event(
-	const struct window *window, uint32_t mask, const void *event) {
-	xcb_send_event(window->manager->x11, 0, window->id, mask, event);
-}
-
 // An app that has asked for a place wants to hear of it, even if nothing has
 // changed.
 static void repeat_place(const struct window *window) {
@@ -176,7 +172,8 @@ static void repeat_place(const struct window *window) {
 		.width = (uint16_t)window->place.width,
 		.height = (uint16_t)window->place.height,
 	};
-	send_event(window, XCB_EVENT_MASK_STRUCTURE_NOTIFY, &event);
+	poop_x11_send(window->manager->x11, window->id,
+		XCB_EVENT_MASK_STRUCTURE_NOTIFY, &event, sizeof(event));
 }
 
 static void put(struct window *window, struct place place) {
@@ -221,7 +218,8 @@ static void send_message(const struct window *window, enum poop_atom message) {
 		.type = atom(manager, POOP_ATOM_WM_PROTOCOLS),
 		.data = {.data32 = {atom(manager, message), XCB_CURRENT_TIME}},
 	};
-	send_event(window, XCB_EVENT_MASK_NO_EVENT, &event);
+	poop_x11_send(manager->x11, window->id, XCB_EVENT_MASK_NO_EVENT, &event,
+		sizeof(event));
 }
 
 static void close_window(const struct window *window) {

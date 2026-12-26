@@ -184,6 +184,7 @@ if 'memory' not in get_option('b_sanitize')
 		'x11/atoms.c',
 		'x11/helper.c',
 		'x11/manager.c',
+		'x11/send.c',
 		'x11/traits.c',
 		x11_client_protocol,
 		c_args: session_c_args,
