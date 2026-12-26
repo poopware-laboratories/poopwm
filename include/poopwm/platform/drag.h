@@ -5,6 +5,7 @@
 
 struct wlr_scene;
 struct wlr_seat;
+struct wlr_surface;
 
 // Drag and drop between apps, with the mouse.
 struct poop_drags;
@@ -15,6 +16,19 @@ struct poop_drags;
 enum poop_error poop_drags_create(struct poop_drags **out,
 	struct wlr_seat *seat, struct wlr_scene *scene, void (*ended)(void *data),
 	void *data);
+
+// Which surface hears what is dragged over this one. Usually, that is the same.
+typedef struct wlr_surface *poop_drop_finder(
+	void *data, struct wlr_surface *surface);
+
+// Lets others take part in drags instead of surfaces that can't.
+void poop_drags_set_finder(
+	struct poop_drags *drags, poop_drop_finder *find, void *data);
+
+// The surface that gets the pointer when the cursor is over this one. Without a
+// drag, that is always the same. NULL is allowed.
+struct wlr_surface *poop_drags_find(
+	const struct poop_drags *drags, struct wlr_surface *surface);
 
 // Tells where the cursor is, so that the picture is there, too.
 void poop_drags_move(struct poop_drags *drags, double x, double y);

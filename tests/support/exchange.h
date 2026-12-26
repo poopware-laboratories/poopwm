@@ -35,6 +35,13 @@ struct poop_exchange {
 	struct wl_data_source *copy;
 	struct zwp_primary_selection_source_v1 *selection;
 	struct wl_data_source *drag;
+	uint32_t allowed; // what others may do with that. 0 is a copy
+	bool is_old; // it doesn't know that it can say so
+	int more_types; // so many useless ones come behind the text
+	bool is_wanted; // by whoever is below the cursor
+	uint32_t action; // what that one would do
+	bool is_performed; // the user has let go
+	int finishes; // how often somebody has got it
 	struct wl_surface *picture;
 	struct wl_buffer *picture_buffer;
 	int refusals; // how often the compositor took no interest any more

@@ -68,6 +68,8 @@ static void hear(struct poop_x11_app *app, const xcb_generic_event_t *event) {
 		hear_place(app, any, event->pad[LAST_PAD]);
 	if (type == XCB_CLIENT_MESSAGE)
 		hear_message(app, any);
+	if (app->listener != NULL)
+		app->listener(app->listener_data, event);
 	if (type != XCB_MAP_NOTIFY && type != XCB_UNMAP_NOTIFY)
 		return;
 	// Both begin in the same way.
@@ -81,7 +83,7 @@ static void hear(struct poop_x11_app *app, const xcb_generic_event_t *event) {
 		window->width_at_start = window->width;
 }
 
-static void read_events(struct poop_x11_app *app) {
+void poop_x11_app_read(struct poop_x11_app *app) {
 	for (;;) {
 		xcb_generic_event_t *event = xcb_poll_for_event(app->x11);
 		if (event == NULL)
@@ -151,7 +153,7 @@ void poop_x11_app_sync(struct poop_x11_app *app) {
 	}
 	xcb_destroy_window(app->x11, window);
 	assert_true(xcb_flush(app->x11) > 0);
-	read_events(app);
+	poop_x11_app_read(app);
 }
 
 static void create(struct poop_x11_app *app, struct poop_x11_app_window *window,
@@ -185,7 +187,7 @@ void poop_x11_app_create_menu(struct poop_x11_app *app,
 }
 
 static bool is_mapped(struct poop_x11_app_window *window) {
-	read_events(window->app);
+	poop_x11_app_read(window->app);
 	return window->is_mapped;
 }
 

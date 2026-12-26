@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -21,11 +22,11 @@ static void write_text(const char *text, int32_t fd) {
 	close(fd);
 }
 
-static void ignore_target(
+static void handle_target(
 	void *data, struct wl_data_source *source, const char *type) {
-	(void)data;
 	(void)source;
-	(void)type;
+	struct poop_exchange *exchange = data;
+	exchange->is_wanted = type != NULL;
 }
 
 static void handle_send(
@@ -46,25 +47,34 @@ static void handle_cancelled(void *data, struct wl_data_source *source) {
 	wl_data_source_destroy(source);
 }
 
-static void ignore_drop(void *data, struct wl_data_source *source) {
-	(void)data;
+static void handle_performed(void *data, struct wl_data_source *source) {
 	(void)source;
+	struct poop_exchange *exchange = data;
+	exchange->is_performed = true;
 }
 
-static void ignore_action(
+static void handle_finished(void *data, struct wl_data_source *source) {
+	struct poop_exchange *exchange = data;
+	exchange->finishes++;
+	if (source == exchange->drag)
+		exchange->drag = NULL;
+	wl_data_source_destroy(source);
+}
+
+static void handle_action(
 	void *data, struct wl_data_source *source, uint32_t action) {
-	(void)data;
 	(void)source;
-	(void)action;
+	struct poop_exchange *exchange = data;
+	exchange->action = action;
 }
 
 static const struct wl_data_source_listener source_listener = {
-	.target = ignore_target,
+	.target = handle_target,
 	.send = handle_send,
 	.cancelled = handle_cancelled,
-	.dnd_drop_performed = ignore_drop,
-	.dnd_finished = ignore_drop,
-	.action = ignore_action,
+	.dnd_drop_performed = handle_performed,
+	.dnd_finished = handle_finished,
+	.action = handle_action,
 };
 
 static void drop_offer(struct wl_data_offer **offer) {
@@ -228,6 +238,9 @@ static void forget_drag(struct poop_exchange *exchange) {
 	exchange->drag = NULL;
 	exchange->picture = NULL;
 	exchange->picture_buffer = NULL;
+	exchange->is_wanted = false;
+	exchange->is_performed = false;
+	exchange->action = 0;
 }
 
 void poop_exchange_finish(struct poop_exchange *exchange) {
@@ -342,8 +355,16 @@ void poop_app_drag(struct poop_app_window *window, const char *text,
 	exchange->dragged = text;
 	if (text != NULL) {
 		exchange->drag = create_source(exchange);
-		wl_data_source_set_actions(
-			exchange->drag, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
+		for (int i = 0; i < exchange->more_types; i++) {
+			char type[32];
+			(void)snprintf(type, sizeof(type), "application/x-%d", i);
+			wl_data_source_offer(exchange->drag, type);
+		}
+		uint32_t allowed = exchange->allowed;
+		if (allowed == 0)
+			allowed = WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY;
+		if (!exchange->is_old)
+			wl_data_source_set_actions(exchange->drag, allowed);
 	}
 	if (size > 0) {
 		exchange->picture = wl_compositor_create_surface(app->compositor);

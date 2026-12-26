@@ -2,7 +2,7 @@
 
 #include "poopwm/core/error.h"
 #include "poopwm/platform/spawn.h"
-#include "poopwm/x11/clipboard.h"
+#include "poopwm/x11/access.h"
 #include "poopwm/x11/manager.h"
 
 #include <wayland-client-core.h>
@@ -29,6 +29,7 @@
 enum {
 	NUMBER_SIZE = 12,
 	END_MS = 5000, // how long Xwayland may take to end
+	DRAGS_VERSION = 3, // the first one that knows of moving instead of copying
 };
 
 // How many seconds Xwayland stays after the last app. Scripts often start one
@@ -46,6 +47,8 @@ struct helper {
 	struct wl_display *poopwm;
 	struct poopwm_x11_v1 *windows;
 	struct ext_data_control_manager_v1 *clipboards;
+	struct wl_compositor *compositor;
+	struct wl_data_device_manager *drags;
 	struct wl_seat *seat;
 	struct poopwm_x11_server_v1 *server; // only while Xwayland runs
 	pid_t xwayland; // or 0
@@ -145,11 +148,13 @@ static bool flush(struct wl_display *display) {
 static void manage(struct helper *helper, int fd) {
 	// Xwayland needs poopwm to get ready.
 	(void)flush(helper->poopwm);
-	const struct poop_clipboard_access access = {
+	const struct poop_access access = {
 		.loop = helper->loop,
 		.poopwm = helper->poopwm,
 		.seat = helper->seat,
-		.manager = helper->clipboards,
+		.clipboards = helper->clipboards,
+		.compositor = helper->compositor,
+		.drags = helper->drags,
 	};
 	helper->manager = poop_manager_create(fd, helper->server, &access);
 	if (helper->manager != NULL)
@@ -260,6 +265,12 @@ static void handle_global(void *data, struct wl_registry *registry,
 	if (strcmp(interface, ext_data_control_manager_v1_interface.name) == 0)
 		helper->clipboards = wl_registry_bind(
 			registry, name, &ext_data_control_manager_v1_interface, 1);
+	if (strcmp(interface, wl_compositor_interface.name) == 0)
+		helper->compositor =
+			wl_registry_bind(registry, name, &wl_compositor_interface, 1);
+	if (strcmp(interface, wl_data_device_manager_interface.name) == 0)
+		helper->drags = wl_registry_bind(
+			registry, name, &wl_data_device_manager_interface, DRAGS_VERSION);
 	if (strcmp(interface, wl_seat_interface.name) == 0 && helper->seat == NULL)
 		helper->seat = wl_registry_bind(registry, name, &wl_seat_interface, 1);
 }
@@ -342,6 +353,10 @@ enum poop_error poop_helper_run(int listen_fd, const char *display_name) {
 		poopwm_x11_v1_destroy(helper.windows);
 	if (helper.clipboards != NULL)
 		ext_data_control_manager_v1_destroy(helper.clipboards);
+	if (helper.compositor != NULL)
+		wl_compositor_destroy(helper.compositor);
+	if (helper.drags != NULL)
+		wl_data_device_manager_destroy(helper.drags);
 	if (helper.seat != NULL)
 		wl_seat_destroy(helper.seat);
 	if (helper.poopwm != NULL)

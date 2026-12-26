@@ -4,6 +4,7 @@
 #include "poopwm/core/x11_hints.h"
 #include "poopwm/x11/atoms.h"
 #include "poopwm/x11/clipboard.h"
+#include "poopwm/x11/drops.h"
 #include "poopwm/x11/send.h"
 #include "poopwm/x11/traits.h"
 
@@ -40,6 +41,7 @@ struct poop_manager {
 	xcb_connection_t *x11;
 	struct poopwm_x11_server_v1 *server; // the same one for poopwm
 	struct poop_clipboard *clipboard; // NULL if there is none
+	struct poop_drops *drops; // the same
 	struct poop_atoms atoms;
 	xcb_window_t root;
 	xcb_window_t self; // a window that shows that we are here
@@ -58,6 +60,7 @@ struct window {
 	struct poop_traits traits; // only while one of these two is there
 	struct poopwm_x11_window_v1 *shown; // as poopwm knows it, or NULL
 	struct poopwm_x11_popup_v1 *popup; // or as this, or NULL
+	struct poop_drop_site *site; // for drops, or NULL
 	bool is_stale; // the traits have changed
 	bool has_place; // poopwm has answered, so it is mapped
 	bool is_fullscreen;
@@ -358,6 +361,10 @@ static void show_window(struct window *window) {
 		return;
 	poopwm_x11_window_v1_add_listener(window->shown, &window_listener, window);
 	poopwm_x11_window_v1_set_process(window->shown, traits->process);
+	window->site = poop_drops_add(window->manager->drops, window->id);
+	if (window->site != NULL)
+		poopwm_x11_window_v1_set_drop_surface(
+			window->shown, poop_drop_site_surface(window->site));
 	tell_traits(window);
 	poopwm_x11_window_v1_set_fullscreen(
 		window->shown, traits->is_fullscreen ? 1 : 0);
@@ -379,6 +386,10 @@ static void show_popup(struct window *window) {
 	poopwm_x11_popup_v1_set_owner(
 		window->popup, owner != NULL ? owner->shown : NULL);
 	poopwm_x11_popup_v1_place(window->popup, window->place.x, window->place.y);
+	window->site = poop_drops_add(manager->drops, window->id);
+	if (window->site != NULL)
+		poopwm_x11_popup_v1_set_drop_surface(
+			window->popup, poop_drop_site_surface(window->site));
 }
 
 static void hide(struct window *window) {
@@ -387,6 +398,8 @@ static void hide(struct window *window) {
 		poopwm_x11_popup_v1_destroy(window->popup);
 	if (window->shown != NULL)
 		poopwm_x11_window_v1_destroy(window->shown);
+	poop_drops_remove(window->site);
+	window->site = NULL;
 	bool was_shown = window->shown != NULL;
 	window->popup = NULL;
 	window->shown = NULL;
@@ -675,6 +688,7 @@ static void handle_event(
 	}
 	if (manager->clipboard != NULL)
 		poop_clipboard_handle(manager->clipboard, event);
+	poop_drops_handle(manager->drops, event);
 }
 
 // How we become the window manager.
@@ -744,8 +758,7 @@ static void introduce(struct poop_manager *manager) {
 }
 
 struct poop_manager *poop_manager_create(int fd,
-	struct poopwm_x11_server_v1 *server,
-	const struct poop_clipboard_access *access) {
+	struct poopwm_x11_server_v1 *server, const struct poop_access *access) {
 	xcb_connection_t *x11 = xcb_connect_to_fd(fd, NULL);
 	struct poop_manager *manager = calloc(1, sizeof(*manager));
 	if (manager == NULL || xcb_connection_has_error(x11) != 0) {
@@ -767,6 +780,7 @@ struct poop_manager *poop_manager_create(int fd,
 	do_not_count(manager);
 	take_windows(manager);
 	manager->clipboard = poop_clipboard_create(x11, &manager->atoms, access);
+	manager->drops = poop_drops_create(x11, &manager->atoms, access);
 	introduce(manager);
 	(void)xcb_flush(x11);
 	return manager;
@@ -780,6 +794,7 @@ void poop_manager_destroy(struct poop_manager *manager) {
 	wl_list_for_each_safe(window, next, &manager->windows, link)
 		remove_window(window);
 	poop_clipboard_destroy(manager->clipboard);
+	poop_drops_destroy(manager->drops);
 	poopwm_x11_server_v1_set_user_data(manager->server, NULL);
 	xcb_disconnect(manager->x11);
 	free(manager);

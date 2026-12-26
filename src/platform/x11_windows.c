@@ -51,6 +51,8 @@ struct picture {
 	struct wlr_surface *surface; // or NULL while there is nothing to see
 	struct wl_listener commit;
 	struct wl_listener unmap;
+	struct wlr_surface *drop_surface; // of the helper, or NULL
+	struct wl_listener drop_surface_destroy;
 };
 
 struct x11_window {
@@ -289,9 +291,34 @@ static void set_serial(struct picture *picture, uint32_t high, uint32_t low) {
 		show(picture, surface);
 }
 
+static void change_drop_surface(
+	struct picture *picture, struct wlr_surface *surface) {
+	if (picture->drop_surface != NULL)
+		wl_list_remove(&picture->drop_surface_destroy.link);
+	picture->drop_surface = surface;
+	if (surface != NULL)
+		wl_signal_add(&surface->events.destroy, &picture->drop_surface_destroy);
+}
+
+static void handle_drop_surface_destroy(
+	struct wl_listener *listener, void *data) {
+	(void)data;
+	struct picture *picture =
+		wl_container_of(listener, picture, drop_surface_destroy);
+	change_drop_surface(picture, NULL);
+}
+
+static void set_drop_surface(
+	struct picture *picture, struct wl_resource *resource) {
+	picture->drop_surface_destroy.notify = handle_drop_surface_destroy;
+	change_drop_surface(
+		picture, resource != NULL ? wlr_surface_from_resource(resource) : NULL);
+}
+
 // Nobody can use it after that, but the helper may not know yet.
 static void retire(struct picture *picture) {
 	hide(picture);
+	change_drop_surface(picture, NULL);
 	wl_list_remove(&picture->link);
 	wl_resource_set_user_data(picture->resource, NULL);
 }
@@ -478,6 +505,14 @@ static void handle_ask_for_focus(
 		poop_view_ask_for_focus(&window->view);
 }
 
+static void handle_set_window_drop_surface(struct wl_client *client,
+	struct wl_resource *resource, struct wl_resource *surface) {
+	(void)client;
+	struct x11_window *window = wl_resource_get_user_data(resource);
+	if (window != NULL)
+		set_drop_surface(&window->picture, surface);
+}
+
 static const struct poopwm_x11_window_v1_interface window_calls = {
 	.destroy = handle_destroy,
 	.set_process = handle_set_process,
@@ -490,6 +525,7 @@ static const struct poopwm_x11_window_v1_interface window_calls = {
 	.resize = handle_resize,
 	.take = handle_take,
 	.ask_for_focus = handle_ask_for_focus,
+	.set_drop_surface = handle_set_window_drop_surface,
 };
 
 // Requests about a popup.
@@ -527,11 +563,20 @@ static void handle_set_popup_serial(struct wl_client *client,
 		set_serial(&popup->picture, high, low);
 }
 
+static void handle_set_popup_drop_surface(struct wl_client *client,
+	struct wl_resource *resource, struct wl_resource *surface) {
+	(void)client;
+	struct popup *popup = wl_resource_get_user_data(resource);
+	if (popup != NULL)
+		set_drop_surface(&popup->picture, surface);
+}
+
 static const struct poopwm_x11_popup_v1_interface popup_calls = {
 	.destroy = handle_destroy,
 	.set_owner = handle_set_popup_owner,
 	.place = handle_place_popup,
 	.set_serial = handle_set_popup_serial,
+	.set_drop_surface = handle_set_popup_drop_surface,
 };
 
 // X servers.
@@ -691,6 +736,19 @@ struct poop_x11_windows *poop_x11_windows_create(
 		return NULL;
 	}
 	return x11;
+}
+
+struct wlr_surface *poop_x11_windows_find_drop(
+	const struct poop_x11_windows *x11, struct wlr_surface *surface) {
+	const struct server *server = NULL;
+	const struct picture *picture = NULL;
+	wl_list_for_each(server, &x11->servers, link) {
+		wl_list_for_each(picture, &server->pictures, link) {
+			if (picture->surface == surface && picture->drop_surface != NULL)
+				return picture->drop_surface;
+		}
+	}
+	return surface;
 }
 
 void poop_x11_windows_destroy(struct poop_x11_windows *x11) {
