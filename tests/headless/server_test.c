@@ -740,15 +740,34 @@ POOP_TEST(server_shortcuts, normal, one_asks_for_a_terminal) {
 	close(ends[1]);
 }
 
-POOP_TEST(server_shortcuts, normal, one_logs_out) {
+// Which signal ends the server after these presses together with Super and
+// Shift: SIGTERM if they log out, or SIGINT from the watchdog.
+static int press_and_run(unsigned key, int presses) {
 	struct poop_server *server = start_server();
 	poop_plug_keyboard(last_backend, 0);
 	poop_press(0, KEY_LEFTMETA);
 	poop_press(0, KEY_LEFTSHIFT);
-	poop_press(0, KEY_Q);
-	assert_int_equal(run_with_watchdog(server), SIGTERM);
+	for (int i = 0; i < presses; i++)
+		poop_tap(0, key);
+	int number = run_with_watchdog(server);
 	poop_server_destroy(server);
 	poop_unplug_keyboard(0); // some devices outlive the server
+	return number;
+}
+
+POOP_TEST(server_shortcuts, normal, two_presses_log_out) {
+	assert_int_equal(press_and_run(KEY_E, 2), SIGTERM);
+}
+
+// That ends every app, so a slip must not be enough.
+POOP_TEST(server_shortcuts, edge, one_press_does_not_log_out) {
+	assert_int_equal(press_and_run(KEY_E, 1), SIGINT);
+	assert_int_equal(press_and_run(KEY_E, 2), SIGTERM);
+}
+
+// In Sway, these keys close a window.
+POOP_TEST(server_shortcuts, edge, closing_with_shift_does_not_log_out) {
+	assert_int_equal(press_and_run(KEY_Q, 2), SIGINT);
 }
 
 // It would be easy to press by accident.
@@ -1258,7 +1277,9 @@ int main(void) {
 		POOP_CASE(server_run, failure, stops_when_no_backend_is_left),
 		POOP_CASE(server_run, failure, connected_clients_do_not_block_shutdown),
 		POOP_CASE(server_shortcuts, normal, one_asks_for_a_terminal),
-		POOP_CASE(server_shortcuts, normal, one_logs_out),
+		POOP_CASE(server_shortcuts, normal, two_presses_log_out),
+		POOP_CASE(server_shortcuts, edge, one_press_does_not_log_out),
+		POOP_CASE(server_shortcuts, edge, closing_with_shift_does_not_log_out),
 		POOP_CASE(server_shortcuts, edge, closing_nothing_does_not_log_out),
 		POOP_CASE(server_shortcuts, edge, the_mouse_moves_on_its_monitors),
 		POOP_CASE(server_shortcuts, failure, no_terminal_is_no_reason_to_end),

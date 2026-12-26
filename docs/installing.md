@@ -13,7 +13,8 @@ The build is tuned for the CPU it runs on and may not start on another one.
 ## Log in
 
 Choose "PoopWM" on the login screen, or log in on a TTY and run `poopwm-session`. So far,
-this has only been tried in a virtual machine, so save your work before the first time.
+the TTY has been tried on a single computer, with an AMD GPU and one monitor, and the login
+screen only in a virtual machine. So save your work before the first time.
 
 **To try it next to your desktop,** which keeps running:
 
@@ -21,7 +22,7 @@ this has only been tried in a virtual machine, so save your work before the firs
 2. Press Ctrl+Alt+F3, or another number that is free. Log in and run `poopwm-session`.
 3. Ctrl+Alt+F2, with the number from step 1, shows your desktop again. In PoopWM,
    Super+Ctrl+Alt+2 does the same, for keyboards without F keys.
-4. Super+Shift+Q logs out of PoopWM.
+4. Super+Shift+E, pressed twice, logs out of PoopWM.
 
 Autostart apps and portals stay with your desktop meanwhile, because both sessions share
 one message bus. If PoopWM hangs and no shortcut works, log in over SSH, or press the power

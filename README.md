@@ -5,7 +5,7 @@ A Wayland compositor in strict C11, built on the development branch of
 
 **Status: early.** It shows the windows of apps side by side on every monitor, lets you
 copy and drag things from one to another, and restarts after a crash. You can log in to
-it, but so far that has only been tried in a virtual machine, and much is missing, such as
+it, but so far that has been tried on a single computer, and much is missing, such as
 a lock screen, bars and settings. The first release will be 0.1.0. See
 [versions](docs/decisions/0008-semantic-versioning.md).
 
@@ -25,8 +25,8 @@ Nothing gets installed. It prints the name of its socket, so
 PoopWM. Turn them off meanwhile, for example with a `mode` of its own in Sway.
 
 `WLR_BACKENDS=headless make run` needs no desktop and draws nothing. On a TTY, `make run`
-takes the whole screen. Super+Shift+Q ends it, and [Ctrl+Alt+F2](#shortcuts) and the like
-show another TTY.
+takes the whole screen. Super+Shift+E, pressed twice, ends it, and [Ctrl+Alt+F2](#shortcuts)
+and the like show another TTY.
 
 `make` lists what else there is.
 
@@ -47,8 +47,8 @@ work on a 60 % keyboard.
 | Super+F | Let the window cover its monitor, or end that |
 | Super+1 to 9 | Show another workspace. Each monitor has its own |
 | Super+Shift+1 to 9 | Move the window there, together with its dialogs |
-| Super+Q | Close the window |
-| Super+Shift+Q | Log out |
+| Super+Q, Super+Shift+Q | Close the window |
+| Super+Shift+E, twice within two seconds | Log out. All apps end |
 | Ctrl+Alt+F1 to F12, or Super+Ctrl+Alt+1 to 9 | Show another TTY |
 
 A click also focuses a window, and the app gets it, too. Moving the mouse alone doesn't.

@@ -1,5 +1,6 @@
 #include "poopwm/core/shortcut.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -12,6 +13,9 @@ enum {
 	ARROW_DOWN = 0xff54,
 	F1 = 0xffbe, // the others follow
 };
+
+// How long a shortcut that takes two presses waits for the second one.
+enum { PATIENCE_MS = 2000 };
 
 // As in linux/input-event-codes.h, which other systems lack.
 enum {
@@ -53,7 +57,8 @@ static const struct {
 } defaults[] = {
 	{RETURN, POOP_MODIFIER_LOGO, POOP_SHORTCUT_TERMINAL},
 	{'q', POOP_MODIFIER_LOGO, POOP_SHORTCUT_CLOSE},
-	{'q', POOP_MODIFIER_LOGO | POOP_MODIFIER_SHIFT, POOP_SHORTCUT_QUIT},
+	{'q', POOP_MODIFIER_LOGO | POOP_MODIFIER_SHIFT, POOP_SHORTCUT_CLOSE},
+	{'e', POOP_MODIFIER_LOGO | POOP_MODIFIER_SHIFT, POOP_SHORTCUT_QUIT},
 	POOP_DIRECTION_KEY('h', LEFT),
 	POOP_DIRECTION_KEY('j', DOWN),
 	POOP_DIRECTION_KEY('k', UP),
@@ -105,6 +110,16 @@ enum poop_shortcut poop_shortcut_find(uint32_t symbol, unsigned modifiers) {
 		if (defaults[i].symbol == symbol && defaults[i].modifiers == modifiers)
 			return defaults[i].shortcut;
 	return POOP_SHORTCUT_NONE;
+}
+
+bool poop_shortcut_is_meant(struct poop_shortcut_guard *guard,
+	enum poop_shortcut shortcut, int64_t now_ms) {
+	bool is_second =
+		guard->is_waiting && now_ms - guard->since_ms <= PATIENCE_MS;
+	bool is_meant = shortcut != POOP_SHORTCUT_QUIT || is_second;
+	guard->is_waiting = !is_meant;
+	guard->since_ms = now_ms;
+	return is_meant;
 }
 
 enum poop_grip poop_shortcut_find_grip(uint32_t button, unsigned modifiers) {

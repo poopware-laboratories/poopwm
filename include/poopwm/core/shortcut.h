@@ -1,6 +1,7 @@
 #ifndef POOPWM_CORE_SHORTCUT_H
 #define POOPWM_CORE_SHORTCUT_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 // The modifiers of a shortcut. They can be combined.
@@ -14,8 +15,8 @@
 enum poop_shortcut {
 	POOP_SHORTCUT_NONE,
 	POOP_SHORTCUT_TERMINAL, // Super+Return
-	POOP_SHORTCUT_CLOSE, // Super+Q, the focused window
-	POOP_SHORTCUT_QUIT, // Super+Shift+Q, logs out
+	POOP_SHORTCUT_CLOSE, // Super+Q, also with Shift, the focused window
+	POOP_SHORTCUT_QUIT, // Super+Shift+E, twice, logs out
 	// Super and H, J, K or L, as in Vim, or an arrow: where the focus goes
 	POOP_SHORTCUT_FOCUS_LEFT,
 	POOP_SHORTCUT_FOCUS_DOWN,
@@ -78,6 +79,21 @@ enum poop_shortcut {
 // symbol is the X11 keysym that the key has without any modifiers. Those of
 // ASCII characters are the characters themselves.
 enum poop_shortcut poop_shortcut_find(uint32_t symbol, unsigned modifiers);
+
+// Remembers the first press of a shortcut that takes two. Starts out empty.
+struct poop_shortcut_guard {
+	bool is_waiting; // for the second press
+	int64_t since_ms;
+};
+
+// Whether to do what this shortcut stands for. Logging out ends every app, so
+// it takes a second press within two seconds, with no other shortcut in
+// between. All others are meant at once.
+//
+// Call it for every shortcut. now_ms is the time of any clock that never goes
+// back.
+bool poop_shortcut_is_meant(struct poop_shortcut_guard *guard,
+	enum poop_shortcut shortcut, int64_t now_ms);
 
 // What the mouse does with the window below it while a button is held.
 enum poop_grip {
