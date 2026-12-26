@@ -5,11 +5,13 @@ source of truth for how to work here, for agents and people alike.
 
 ## Commands
 
-Use `tools/dev` for everything. Don't call Meson or Ninja directly.
+Use `tools/dev` for everything. Don't call Meson or Ninja directly. The `Makefile` only has
+short names for people, and passes them on.
 
 | Command | Does |
 |---|---|
 | `tools/dev build` | Debug build in `build/debug` |
+| `tools/dev run` | Build, then run a session in a window. **With `WLR_BACKENDS=headless`, unless the user asks** |
 | `tools/dev test` | Build, then run all tests. `--no-dbus` leaves D-Bus support out |
 | `tools/dev sanitize [name...]` | Run tests under `address`, `undefined`, `thread`, `memory`; all by default |
 | `tools/dev commits` | Check commit messages against Conventional Commits, and for a description |
@@ -19,6 +21,7 @@ Use `tools/dev` for everything. Don't call Meson or Ninja directly.
 | `tools/dev check` | `commits`, `lint`, `test`, `sanitize` and `tdd`. **Required before a pull request** |
 | `tools/dev release` | ThinLTO, PGO and BOLT build in `build/release` |
 | `tools/dev install`, `uninstall` | What `make install` and `make uninstall` run. **Only with `--destdir`, unless the user asks** |
+| `tools/dev clean` | Remove what was built. `--downloads` also removes the subprojects, except those with work that a download would not bring back |
 | `tools/dev bump-wlroots` | Pin the latest wlroots commit, then run `check` |
 
 ## Layout

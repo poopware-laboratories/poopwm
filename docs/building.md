@@ -4,6 +4,22 @@
 other than Clang and LLD. `CFLAGS`, `CPPFLAGS` and `LDFLAGS` from your shell are
 ignored, so that builds don't differ between machines.
 
+`make` lists short names for the most common commands. They only call `tools/dev`, and
+`ARGS` passes options on, such as `make sanitize ARGS=address`.
+
+## Clean up
+
+| Command | Removes |
+|---|---|
+| `make clean` | `build/` and Python's caches. The next build starts over |
+| `make distclean` | The downloaded libraries too. The next build needs the network |
+
+Neither touches an installed PoopWM; `make uninstall` removes that. While something is
+being compiled, both refuse and remove nothing.
+
+`distclean` keeps a library, and says why, if it holds something that a download would not
+bring back: changes, new files, commits or a `git stash`.
+
 ## CPU target
 
 | Build | Runs on |
