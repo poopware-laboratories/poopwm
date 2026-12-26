@@ -167,6 +167,12 @@ a game or a video. `poopwm` uses it while the monitor shows a
 brightness flickers when the rate changes. If the monitor refuses, it gets its pictures at a
 fixed rate.
 
+**Tearing** shows a picture at once, even if the monitor is in the middle of the last one. The
+upper part is then older than the lower one, but a fast game reacts sooner. It happens only
+while a fullscreen window asks for it through `tearing-control-v1`, which games do if you turn
+off "VSync" in them. If a variable refresh rate is on, too, only pictures that come faster than
+the monitor can show them tear. The driver may refuse any picture, and that one waits as usual.
+
 ### The TTY
 
 Without a desktop around it, PoopWM takes the screen of the computer. wlroots asks logind

@@ -151,7 +151,8 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
 - [ ] **Variable refresh rate** while a window is fullscreen. The
   [code](docs/architecture.md#monitors) is there, but nobody has tried it on a monitor yet\
   C, wlroots, a monitor to test with · needs real screens
-- [ ] **Tearing** for games that ask for it, with `tearing-control-v1`\
+- [ ] **Tearing** for games that ask for it. The [code](docs/architecture.md#monitors) is there, but
+  nobody has tried it on a monitor yet\
   C, wlroots, a monitor to test with · needs real screens
 - [ ] **10-bit color,** where the monitor can show it. The
   [code](docs/architecture.md#monitors) is there, but nobody has tried it on a monitor yet\
@@ -306,7 +307,7 @@ and devices. All of it takes C and wlroots.
 - [ ] `xdg-toplevel-tag-v1`: names for windows that stay the same, for rules
 - [ ] `xdg-system-bell-v1`: the bell, which also has to be visible
 - [ ] `content-type-v1`: whether a window shows a game, a video or a photo
-- [ ] `tearing-control-v1`: tearing for games
+- [x] `tearing-control-v1`: tearing for games
 - [ ] `ext-background-effect-v1`: blur behind a window. The effect itself is up to us
 - [ ] `xwayland-shell-v1`: windows of X11 apps
 
