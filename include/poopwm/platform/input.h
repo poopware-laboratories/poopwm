@@ -64,9 +64,10 @@ bool poop_input_is_held(const struct poop_input *input,
 bool poop_input_is_pressed(
 	const struct poop_input *input, const struct wlr_surface *surface);
 
-// As poop_drags_set_finder().
-void poop_input_set_drop_finder(
-	struct poop_input *input, poop_drop_finder *find, void *data);
+// As poop_drags_set_agent() and poop_drags_drop().
+void poop_input_set_drag_agent(
+	struct poop_input *input, const struct poop_drag_agent *agent);
+void poop_input_drop(struct poop_input *input, const struct wl_client *client);
 
 // As poop_pointers_grab(), poop_pointers_end_grab() and poop_pointers_cursor().
 void poop_input_grab(

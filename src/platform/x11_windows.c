@@ -3,6 +3,8 @@
 #include "poopwm/core/frame.h"
 #include "poopwm/core/layout.h"
 #include "poopwm/core/pull.h"
+#include "poopwm/platform/drag.h"
+#include "poopwm/platform/input.h"
 #include "poopwm/platform/view.h"
 #include "poopwm/platform/xwayland.h"
 
@@ -25,6 +27,8 @@ enum { VERSION = 1 };
 struct poop_x11_windows {
 	struct wl_display *display;
 	struct poop_windows *windows;
+	struct poop_input *input;
+	struct poop_drag_agent agent;
 	struct poop_xwayland *xwayland; // goes with the display
 	struct wl_global *global;
 	struct wl_list servers; // server.link
@@ -38,6 +42,9 @@ struct server {
 	struct wl_listener client_destroy;
 	struct wl_list pictures; // picture.link
 	const struct x11_window *focused; // or NULL
+	const struct picture *held; // on which the user holds a button, or NULL
+	enum poopwm_x11_server_v1_below below; // the cursor, while there is one
+	bool may_start; // a drag, because an app could want that
 };
 
 // What a window and a popup have in common.
@@ -72,6 +79,9 @@ struct popup {
 	struct picture picture;
 	struct x11_window *owner; // or NULL
 	struct wlr_scene_tree *tree; // or NULL while there is nothing to see
+	// It shows what an app drags, so the mouse is for what is below it.
+	bool is_dragged;
+	wlr_scene_buffer_point_accepts_input_func_t accepts; // otherwise
 	int x;
 	int y;
 };
@@ -201,9 +211,43 @@ static bool show_popup(struct popup *popup) {
 	return popup->tree != NULL;
 }
 
+static bool accept_nothing(
+	struct wlr_scene_buffer *buffer, double *x, double *y) {
+	(void)buffer;
+	(void)x;
+	(void)y;
+	return false;
+}
+
+static void let_pass(
+	struct wlr_scene_buffer *buffer, int x, int y, void *data) {
+	(void)x;
+	(void)y;
+	struct popup *popup = data;
+	popup->accepts = buffer->point_accepts_input;
+	buffer->point_accepts_input = accept_nothing;
+}
+
+static void stop_passing(
+	struct wlr_scene_buffer *buffer, int x, int y, void *data) {
+	(void)x;
+	(void)y;
+	const struct popup *popup = data;
+	buffer->point_accepts_input = popup->accepts;
+}
+
+static void set_dragged(struct popup *popup, bool is_dragged) {
+	if (popup->tree == NULL || popup->is_dragged == is_dragged)
+		return;
+	popup->is_dragged = is_dragged;
+	wlr_scene_node_for_each_buffer(
+		&popup->tree->node, is_dragged ? let_pass : stop_passing, popup);
+}
+
 static void hide_popup(struct popup *popup) {
 	wlr_scene_node_destroy(&popup->tree->node);
 	popup->tree = NULL;
+	popup->is_dragged = false;
 }
 
 static void hide(struct picture *picture) {
@@ -216,6 +260,8 @@ static void hide(struct picture *picture) {
 	else
 		hide_popup(picture->popup);
 	picture->surface = NULL;
+	if (picture->server->held == picture)
+		picture->server->held = NULL;
 }
 
 static void handle_commit(struct wl_listener *listener, void *data) {
@@ -550,6 +596,10 @@ static void handle_place_popup(struct wl_client *client,
 	struct popup *popup = wl_resource_get_user_data(resource);
 	if (popup == NULL)
 		return;
+	const struct picture *held = popup->picture.server->held;
+	if (held != NULL && held != &popup->picture &&
+		(popup->x != x || popup->y != y))
+		set_dragged(popup, true);
 	popup->x = x;
 	popup->y = y;
 	place_popup(popup);
@@ -640,8 +690,8 @@ static void handle_create_popup(
 
 static void handle_drop(
 	struct wl_client *client, struct wl_resource *resource) {
-	(void)client;
-	(void)resource;
+	const struct server *server = wl_resource_get_user_data(resource);
+	poop_input_drop(server->x11->input, client);
 }
 
 static const struct poopwm_x11_server_v1_interface server_calls = {
@@ -726,13 +776,81 @@ static void handle_bind(
 	wl_resource_set_implementation(resource, &calls, data, NULL);
 }
 
-struct poop_x11_windows *poop_x11_windows_create(
-	struct wl_display *display, struct poop_windows *windows) {
+// Drag and drop.
+
+static const struct picture *find_shown(
+	const struct server *server, const struct wlr_surface *surface) {
+	const struct picture *picture = NULL;
+	if (surface == NULL)
+		return NULL;
+	wl_list_for_each(picture, &server->pictures, link) {
+		if (picture->surface == surface)
+			return picture;
+	}
+	return NULL;
+}
+
+static struct wlr_surface *find_drop(void *data, struct wlr_surface *surface) {
+	const struct poop_x11_windows *x11 = data;
+	const struct server *server = NULL;
+	wl_list_for_each(server, &x11->servers, link) {
+		const struct picture *picture = find_shown(server, surface);
+		if (picture != NULL && picture->drop_surface != NULL)
+			return picture->drop_surface;
+	}
+	return surface;
+}
+
+static void take_back_popups(const struct server *server) {
+	const struct picture *picture = NULL;
+	wl_list_for_each(picture, &server->pictures, link) {
+		if (picture->popup != NULL)
+			set_dragged(picture->popup, false);
+	}
+}
+
+static void handle_held(void *data, const struct wlr_surface *holder,
+	const struct wlr_surface *over) {
+	const struct poop_x11_windows *x11 = data;
+	struct server *server = NULL;
+	wl_list_for_each(server, &x11->servers, link) {
+		enum poopwm_x11_server_v1_below below =
+			POOPWM_X11_SERVER_V1_BELOW_NOTHING;
+		server->held = find_shown(server, holder);
+		if (server->held == NULL)
+			take_back_popups(server);
+		else if (find_shown(server, over) != NULL)
+			below = POOPWM_X11_SERVER_V1_BELOW_ITSELF;
+		else
+			below = POOPWM_X11_SERVER_V1_BELOW_OTHER;
+		// Some apps only say what they drag when the user has let go already.
+		if (holder != NULL)
+			server->may_start = below == POOPWM_X11_SERVER_V1_BELOW_OTHER;
+		if (server->below != below)
+			poopwm_x11_server_v1_send_held(server->resource, below);
+		server->below = below;
+	}
+}
+
+static bool may_start(void *data, const struct wl_client *client) {
+	const struct poop_x11_windows *x11 = data;
+	const struct server *server = NULL;
+	wl_list_for_each(server, &x11->servers, link) {
+		if (server->may_start &&
+			wl_resource_get_client(server->resource) == client)
+			return true;
+	}
+	return false;
+}
+
+struct poop_x11_windows *poop_x11_windows_create(struct wl_display *display,
+	struct poop_windows *windows, struct poop_input *input) {
 	struct poop_x11_windows *x11 = calloc(1, sizeof(*x11));
 	if (x11 == NULL)
 		return NULL;
 	x11->display = display;
 	x11->windows = windows;
+	x11->input = input;
 	wl_list_init(&x11->servers);
 	x11->xwayland = poop_xwayland_create(display, handle_picture, x11);
 	if (x11->xwayland != NULL)
@@ -742,25 +860,18 @@ struct poop_x11_windows *poop_x11_windows_create(
 		free(x11);
 		return NULL;
 	}
+	x11->agent = (struct poop_drag_agent){.find = find_drop,
+		.held = handle_held,
+		.may_start = may_start,
+		.data = x11};
+	poop_input_set_drag_agent(input, &x11->agent);
 	return x11;
-}
-
-struct wlr_surface *poop_x11_windows_find_drop(
-	const struct poop_x11_windows *x11, struct wlr_surface *surface) {
-	const struct server *server = NULL;
-	const struct picture *picture = NULL;
-	wl_list_for_each(server, &x11->servers, link) {
-		wl_list_for_each(picture, &server->pictures, link) {
-			if (picture->surface == surface && picture->drop_surface != NULL)
-				return picture->drop_surface;
-		}
-	}
-	return surface;
 }
 
 void poop_x11_windows_destroy(struct poop_x11_windows *x11) {
 	if (x11 == NULL)
 		return;
+	poop_input_set_drag_agent(x11->input, NULL);
 	wl_global_destroy(x11->global);
 	free(x11);
 }

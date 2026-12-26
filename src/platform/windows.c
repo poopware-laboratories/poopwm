@@ -751,10 +751,6 @@ static bool create_area(struct area *area, struct wlr_scene_tree *parent) {
 	return area->inside != NULL;
 }
 
-static struct wlr_surface *find_drop(void *data, struct wlr_surface *surface) {
-	return poop_x11_windows_find_drop(data, surface);
-}
-
 enum poop_error poop_windows_create(struct poop_windows **out,
 	struct wl_display *display, struct wlr_scene *scene,
 	struct wlr_output_layout *layout, struct poop_input *input) {
@@ -781,12 +777,11 @@ enum poop_error poop_windows_create(struct poop_windows **out,
 	if (windows->tearing != NULL)
 		windows->xdg = poop_xdg_windows_create(display, windows, layout);
 	if (windows->xdg != NULL)
-		windows->x11 = poop_x11_windows_create(display, windows);
+		windows->x11 = poop_x11_windows_create(display, windows, input);
 	if (windows->x11 == NULL) {
 		poop_windows_destroy(windows);
 		return POOP_ERR_MEMORY;
 	}
-	poop_input_set_drop_finder(input, find_drop, windows->x11);
 	enum poop_error error =
 		poop_starts_create(&windows->starts, find_home, windows);
 	if (error == POOP_OK)

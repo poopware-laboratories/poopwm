@@ -91,6 +91,17 @@ static struct wlr_surface *find_surface(
 	return surface != NULL ? surface->surface : NULL;
 }
 
+// Tells drags what is below the cursor, even if an app keeps the pointer.
+static struct wlr_surface *watch(
+	const struct poop_pointers *pointers, double *x, double *y, uint32_t time) {
+	const struct wlr_seat *seat = pointers->seat;
+	struct wlr_surface *surface = find_surface(pointers, x, y);
+	poop_drags_watch(pointers->drags,
+		is_held(seat) ? seat->pointer_state.focused_surface : NULL, surface, *x,
+		*y, time);
+	return surface;
+}
+
 // Tells the app below the cursor where that is.
 static void point(struct poop_pointers *pointers, uint32_t time) {
 	struct wlr_seat *seat = pointers->seat;
@@ -98,11 +109,13 @@ static void point(struct poop_pointers *pointers, uint32_t time) {
 	if (wl_list_empty(&pointers->members) || pointers->grab.move != NULL)
 		return;
 	poop_drags_move(pointers->drags, cursor->x, cursor->y);
+	double x = 0;
+	double y = 0;
+	struct wlr_surface *surface = watch(pointers, &x, &y, time);
+	if (poop_drags_waits(pointers->drags))
+		return;
 	if (!is_held(seat)) {
-		double x = 0;
-		double y = 0;
-		struct wlr_surface *surface =
-			poop_drags_find(pointers->drags, find_surface(pointers, &x, &y));
+		surface = poop_drags_find(pointers->drags, surface);
 		if (surface == NULL) {
 			show_usual_cursor(pointers);
 			wlr_seat_pointer_notify_clear_focus(seat);
@@ -224,6 +237,7 @@ static void handle_button(struct wl_listener *listener, void *data) {
 		return;
 	}
 	if (is_press) {
+		poop_drags_give_up(pointers->drags);
 		pointers->last_button = event->button;
 		if (begin_grip(pointers, event->button))
 			return;
@@ -235,6 +249,9 @@ static void handle_button(struct wl_listener *listener, void *data) {
 	}
 	wlr_seat_pointer_notify_button(
 		seat, event->time_msec, event->button, event->state);
+	double x = 0;
+	double y = 0;
+	(void)watch(pointers, &x, &y, event->time_msec);
 	if (is_press) {
 		poop_press_give(pointers->press, seat->pointer_state.focused_client);
 		return;

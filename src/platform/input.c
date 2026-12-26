@@ -75,11 +75,17 @@ static void handle_backend_destroy(struct wl_listener *listener, void *data) {
 	forget_backend(input);
 }
 
-// No app got any keys or the pointer meanwhile, and the focus may have moved.
-// The app also has to learn which keys are held now.
-static void handle_drag_end(void *data) {
+static void handle_drag_begin(void *data) {
+	const struct poop_input *input = data;
+	poop_pointers_look_again(input->pointers);
+}
+
+// Usually, no app got any keys or the pointer meanwhile, and the focus may have
+// moved. The app also has to learn which keys are held now.
+static void handle_drag_end(void *data, bool has_kept_keys) {
 	struct poop_input *input = data;
-	poop_keyboards_focus(input->keyboards, NULL);
+	if (!has_kept_keys)
+		poop_keyboards_focus(input->keyboards, NULL);
 	poop_keyboards_focus(input->keyboards, input->focus);
 	poop_pointers_look_again(input->pointers);
 }
@@ -103,9 +109,10 @@ enum poop_error poop_input_create(struct poop_input **out,
 	if (error == POOP_OK)
 		error =
 			poop_selections_create(&input->selections, display, input->seat);
+	const struct poop_drags_handler drags = {
+		.began = handle_drag_begin, .ended = handle_drag_end, .data = input};
 	if (error == POOP_OK)
-		error = poop_drags_create(
-			&input->drags, input->seat, scene, handle_drag_end, input);
+		error = poop_drags_create(&input->drags, input->seat, scene, &drags);
 	if (error == POOP_OK)
 		error = poop_pointers_create(&input->pointers, input->seat, layout,
 			scene, input->drags, input->press, handler);
@@ -163,9 +170,13 @@ bool poop_input_is_pressed(
 		seat->pointer_state.focused_surface == surface;
 }
 
-void poop_input_set_drop_finder(
-	struct poop_input *input, poop_drop_finder *find, void *data) {
-	poop_drags_set_finder(input->drags, find, data);
+void poop_input_set_drag_agent(
+	struct poop_input *input, const struct poop_drag_agent *agent) {
+	poop_drags_set_agent(input->drags, agent);
+}
+
+void poop_input_drop(struct poop_input *input, const struct wl_client *client) {
+	poop_drags_drop(input->drags, client);
 }
 
 void poop_input_grab(
