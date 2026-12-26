@@ -18,6 +18,7 @@
 #include <wlr/backend/headless.h>
 #include <wlr/backend/multi.h>
 #include <wlr/backend/session.h>
+#include <wlr/config.h>
 #include <wlr/interfaces/wlr_output.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
@@ -166,6 +167,15 @@ struct wl_display *__wrap_wl_display_create(void) {
 	return last_display;
 }
 
+// The tests must not switch the TTY of whoever runs them.
+static struct {
+	bool pretend; // to run on a TTY
+	bool fail; // to switch
+	struct wlr_session session;
+	int changes;
+	unsigned shown;
+} tty_fake;
+
 struct wlr_backend *__real_wlr_backend_autocreate(
 	struct wl_event_loop *loop, struct wlr_session **session);
 struct wlr_backend *__wrap_wlr_backend_autocreate(
@@ -176,7 +186,17 @@ struct wlr_backend *__wrap_wlr_backend_autocreate(
 		return NULL;
 	last_loop = loop;
 	last_backend = __real_wlr_backend_autocreate(loop, session);
+	if (tty_fake.pretend && session != NULL)
+		*session = &tty_fake.session;
 	return last_backend;
+}
+
+bool __wrap_wlr_session_change_vt(struct wlr_session *session, unsigned vt);
+bool __wrap_wlr_session_change_vt(struct wlr_session *session, unsigned vt) {
+	assert_ptr_equal(session, &tty_fake.session);
+	tty_fake.changes++;
+	tty_fake.shown = vt;
+	return !tty_fake.fail;
 }
 
 // Explicit sync needs a GPU, so tests only pretend to have it.
@@ -810,6 +830,73 @@ POOP_TEST(server_apps, normal, they_get_windows_and_keys) {
 	stop_with_app(server, &app);
 }
 
+static struct poop_server *start_on_tty(
+	struct poop_app *app, struct poop_app_window *window, bool pretend) {
+	tty_fake.changes = 0;
+	tty_fake.shown = 0;
+	tty_fake.fail = false;
+	tty_fake.pretend = pretend;
+	struct poop_server *server = start_with_app(app, window);
+	tty_fake.pretend = false;
+	return server;
+}
+
+static void ask_for_tty(struct poop_app *app, uint32_t key) {
+	poop_press(0, KEY_LEFTCTRL);
+	poop_press(0, KEY_LEFTALT);
+	poop_tap(0, key);
+	poop_release(0, KEY_LEFTALT);
+	poop_release(0, KEY_LEFTCTRL);
+	poop_app_sync(app);
+}
+
+// The build for the memory sanitizer has no sessions.
+#if WLR_HAS_SESSION
+POOP_TEST(server_ttys, normal, a_shortcut_shows_another_one) {
+	struct poop_app app;
+	struct poop_app_window window;
+	struct poop_server *server = start_on_tty(&app, &window, true);
+	ask_for_tty(&app, KEY_F2);
+	assert_int_equal(tty_fake.changes, 1);
+	assert_int_equal(tty_fake.shown, 2);
+	ask_for_tty(&app, KEY_F12);
+	assert_int_equal(tty_fake.changes, 2);
+	assert_int_equal(tty_fake.shown, 12);
+	poop_press(0, KEY_LEFTMETA);
+	ask_for_tty(&app, KEY_1);
+	poop_release(0, KEY_LEFTMETA);
+	assert_int_equal(tty_fake.changes, 3);
+	assert_int_equal(tty_fake.shown, 1);
+	stop_with_app(server, &app);
+}
+
+POOP_TEST(server_ttys, failure, nothing_else_happens_if_it_can_not_switch) {
+	struct poop_app app;
+	struct poop_app_window window;
+	struct poop_server *server = start_on_tty(&app, &window, true);
+	tty_fake.fail = true;
+	ask_for_tty(&app, KEY_F3);
+	assert_int_equal(tty_fake.changes, 1);
+	assert_ptr_equal(app.focused, window.surface);
+	poop_tap(0, KEY_A);
+	poop_app_sync(&app);
+	assert_non_null(strstr(app.keys, "+30 -30 "));
+	stop_with_app(server, &app);
+}
+#endif
+
+// Inside another desktop, that one has the TTY.
+POOP_TEST(server_ttys, edge, a_window_has_none) {
+	struct poop_app app;
+	struct poop_app_window window;
+	struct poop_server *server = start_on_tty(&app, &window, false);
+	ask_for_tty(&app, KEY_F2);
+	assert_int_equal(tty_fake.changes, 0);
+	// The app does not learn about the key in either case.
+	assert_null(strstr(app.keys, "+60 "));
+	stop_with_app(server, &app);
+}
+
 POOP_TEST(server_apps, normal, a_click_moves_the_focus) {
 	struct poop_app app;
 	struct poop_app_window left;
@@ -1178,6 +1265,12 @@ int main(void) {
 		POOP_CASE(server_apps, normal, they_get_windows_and_keys),
 		POOP_CASE(server_apps, normal, a_click_moves_the_focus),
 		POOP_CASE(server_apps, normal, a_fullscreen_one_sets_the_pace),
+#if WLR_HAS_SESSION
+		POOP_CASE(server_ttys, normal, a_shortcut_shows_another_one),
+		POOP_CASE(
+			server_ttys, failure, nothing_else_happens_if_it_can_not_switch),
+#endif
+		POOP_CASE(server_ttys, edge, a_window_has_none),
 		POOP_CASE(server_apps, edge, each_frame_looks_below_the_cursor),
 		POOP_CASE(server_apps, edge, a_monitor_can_be_off_for_a_while),
 		POOP_CASE(server_apps, edge, windows_do_not_block_shutdown),

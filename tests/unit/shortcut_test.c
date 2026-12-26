@@ -15,6 +15,7 @@ enum {
 	UP = 0xff52,
 	RIGHT = 0xff53,
 	DOWN = 0xff54,
+	F1 = 0xffbe, // the others follow
 	BUTTON_LEFT = 0x110,
 	BUTTON_RIGHT = 0x111,
 	BUTTON_MIDDLE = 0x112,
@@ -162,6 +163,40 @@ POOP_TEST(shortcut_workspaces, failure, leaves_the_others_to_apps) {
 			poop_shortcut_find('1', others[i]), POOP_SHORTCUT_NONE);
 }
 
+// As on every other desktop and on the console.
+POOP_TEST(shortcut_ttys, normal, f_keys_show_them) {
+	const unsigned modifiers = POOP_MODIFIER_CTRL | POOP_MODIFIER_ALT;
+	for (int i = 0; i < 12; i++) {
+		uint32_t key = (uint32_t)(F1 + i);
+		assert_int_equal(
+			poop_shortcut_find(key, modifiers), (int)POOP_SHORTCUT_TTY_1 + i);
+	}
+}
+
+POOP_TEST(shortcut_ttys, edge, a_small_keyboard_reaches_nine) {
+	expect_workspaces(
+		POOP_MODIFIER_LOGO | POOP_MODIFIER_CTRL | POOP_MODIFIER_ALT,
+		POOP_SHORTCUT_TTY_1);
+	for (int i = POOP_SHORTCUT_TTY_1; i <= POOP_SHORTCUT_TTY_9; i++)
+		assert_true(is_within_reach((enum poop_shortcut)i));
+}
+
+POOP_TEST(shortcut_ttys, failure, leaves_the_others_to_apps) {
+	assert_int_equal(
+		poop_shortcut_find(F1, POOP_MODIFIER_CTRL | POOP_MODIFIER_ALT),
+		POOP_SHORTCUT_TTY_1);
+	assert_int_equal(
+		poop_shortcut_find(F1 + 12, POOP_MODIFIER_CTRL | POOP_MODIFIER_ALT),
+		POOP_SHORTCUT_NONE);
+	assert_int_equal(
+		poop_shortcut_find('1', POOP_MODIFIER_CTRL | POOP_MODIFIER_ALT),
+		POOP_SHORTCUT_NONE);
+	static const unsigned others[] = {0, POOP_MODIFIER_CTRL, POOP_MODIFIER_ALT,
+		POOP_MODIFIER_CTRL | POOP_MODIFIER_ALT | POOP_MODIFIER_SHIFT};
+	for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++)
+		assert_int_equal(poop_shortcut_find(F1, others[i]), POOP_SHORTCUT_NONE);
+}
+
 // Without Super, they belong to Vim and the like.
 POOP_TEST(shortcut_find, failure, leaves_letters_and_arrows_to_apps) {
 	expect_directions(letters, 0, POOP_SHORTCUT_FOCUS_LEFT);
@@ -242,6 +277,9 @@ int main(void) {
 			shortcut_workspaces, normal, with_shift_the_window_goes_there),
 		POOP_CASE(shortcut_workspaces, edge, a_small_keyboard_is_enough),
 		POOP_CASE(shortcut_workspaces, failure, leaves_the_others_to_apps),
+		POOP_CASE(shortcut_ttys, normal, f_keys_show_them),
+		POOP_CASE(shortcut_ttys, edge, a_small_keyboard_reaches_nine),
+		POOP_CASE(shortcut_ttys, failure, leaves_the_others_to_apps),
 		POOP_CASE(shortcut_find, failure, leaves_letters_and_arrows_to_apps),
 		POOP_CASE(shortcut_find, failure, leaves_other_keys_to_apps),
 		POOP_CASE(grip, normal, super_and_a_button_move_or_resize),

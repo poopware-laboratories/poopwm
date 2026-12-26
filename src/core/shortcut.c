@@ -10,6 +10,7 @@ enum {
 	ARROW_UP = 0xff52,
 	ARROW_RIGHT = 0xff53,
 	ARROW_DOWN = 0xff54,
+	F1 = 0xffbe, // the others follow
 };
 
 // As in linux/input-event-codes.h, which other systems lack.
@@ -34,6 +35,16 @@ enum {
 		'0' + (number), POOP_MODIFIER_LOGO | POOP_MODIFIER_SHIFT, \
 			POOP_SHORTCUT_SEND_##number \
 	}
+
+#define POOP_TTY_KEY(number) \
+	{F1 + (number) - 1, POOP_MODIFIER_CTRL | POOP_MODIFIER_ALT, \
+		POOP_SHORTCUT_TTY_##number}
+
+// The same for keyboards without F keys.
+#define POOP_TTY_DIGIT(number) \
+	{'0' + (number), \
+		POOP_MODIFIER_LOGO | POOP_MODIFIER_CTRL | POOP_MODIFIER_ALT, \
+		POOP_SHORTCUT_TTY_##number}
 
 static const struct {
 	uint32_t symbol;
@@ -66,6 +77,27 @@ static const struct {
 	POOP_WORKSPACE_KEY(7),
 	POOP_WORKSPACE_KEY(8),
 	POOP_WORKSPACE_KEY(9),
+	POOP_TTY_KEY(1),
+	POOP_TTY_KEY(2),
+	POOP_TTY_KEY(3),
+	POOP_TTY_KEY(4),
+	POOP_TTY_KEY(5),
+	POOP_TTY_KEY(6),
+	POOP_TTY_KEY(7),
+	POOP_TTY_KEY(8),
+	POOP_TTY_KEY(9),
+	POOP_TTY_KEY(10),
+	POOP_TTY_KEY(11),
+	POOP_TTY_KEY(12),
+	POOP_TTY_DIGIT(1),
+	POOP_TTY_DIGIT(2),
+	POOP_TTY_DIGIT(3),
+	POOP_TTY_DIGIT(4),
+	POOP_TTY_DIGIT(5),
+	POOP_TTY_DIGIT(6),
+	POOP_TTY_DIGIT(7),
+	POOP_TTY_DIGIT(8),
+	POOP_TTY_DIGIT(9),
 };
 
 enum poop_shortcut poop_shortcut_find(uint32_t symbol, unsigned modifiers) {

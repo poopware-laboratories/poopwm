@@ -91,8 +91,8 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 ### Desktop
 
-- [ ] **Real screens:** start from the login screen, and switch to another TTY\
-  C, wlroots, a computer to test on · needs the keyboard and monitors
+- [x] **Real screens:** start from the login screen, and switch to another TTY\
+  [design](docs/architecture.md#the-tty)
 - [ ] **Windows return to their monitor** after a switch of the TTY, sleep or a loose cable. With
   one monitor they do. With several, they all end up on one, because wlroots takes the monitors
   away one after the other\

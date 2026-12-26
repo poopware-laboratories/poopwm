@@ -10,10 +10,25 @@ files. You need the packages in [CONTRIBUTING.md](../CONTRIBUTING.md#set-up).
 
 The build is tuned for the CPU it runs on and may not start on another one.
 
-**You can't log in to it yet.** PoopWM can't switch to another TTY, so it refuses to start
-on a real screen, and the login manager shows its login screen again at once. Its log has
-the reason. To try an installed session, log in to a TTY and run
-`WLR_BACKENDS=headless poopwm-session`. It draws nothing, and Ctrl+C ends it.
+## Log in
+
+Choose "PoopWM" on the login screen, or log in on a TTY and run `poopwm-session`. So far,
+this has only been tried in a virtual machine, so save your work before the first time.
+
+**To try it next to your desktop,** which keeps running:
+
+1. Run `echo $XDG_VTNR` in a terminal there. It prints the number of its TTY, such as 2.
+2. Press Ctrl+Alt+F3, or another number that is free. Log in and run `poopwm-session`.
+3. Ctrl+Alt+F2, with the number from step 1, shows your desktop again. In PoopWM,
+   Super+Ctrl+Alt+2 does the same, for keyboards without F keys.
+4. Super+Shift+Q logs out of PoopWM.
+
+Autostart apps and portals stay with your desktop meanwhile, because both sessions share
+one message bus. If PoopWM hangs and no shortcut works, log in over SSH, or press the power
+button briefly, which shuts most systems down cleanly.
+
+A login over SSH has no screen of its own, so PoopWM doesn't start there. With
+`WLR_BACKENDS=headless poopwm-session` it does, and draws nothing.
 
 ## Check your system
 

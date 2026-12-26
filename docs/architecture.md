@@ -161,6 +161,22 @@ a game or a video. `poopwm` uses it while the monitor shows a
 brightness flickers when the rate changes. If the monitor refuses, it gets its pictures at a
 fixed rate.
 
+### The TTY
+
+Without a desktop around it, PoopWM takes the screen of the computer. wlroots asks logind
+or seatd for it, through libseat. `core/host.c` decides whether there is a screen at all: a
+login that logind knows, but that has no seat, came from afar. Repeating the start would
+not help then, so it has an [exit status](#conventions) of its own.
+
+Shortcuts show another TTY, since the kernel leaves all keys to us. Meanwhile, wlroots takes
+the monitors and input devices away. When the TTY comes back, they do too, as new ones, and
+the windows return to them. If `poopwm` dies, logind resets the TTY, so that the console
+works again.
+
+**logind says that the TTY is back slightly before we may use the GPU.** wlroots looked for
+monitors in between, was denied every mode, and ended up with a wrong one. A
+[patch](building.md#patches) makes it wait, for a second at most.
+
 ### Input
 
 One seat gets the input of all devices, `src/platform/input.c`. Touchscreens, tablets and

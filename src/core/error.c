@@ -1,8 +1,8 @@
 #include "poopwm/core/error.h"
 
 static const char no_host[] =
-	"refusing to start on a bare TTY: real screens are not supported yet; "
-	"run inside a Wayland or X11 session, or set WLR_BACKENDS";
+	"this login has no screen, for example because it came over SSH; "
+	"log in on a TTY of the computer, or set WLR_BACKENDS";
 static const char runtime_dir_unset[] =
 	"XDG_RUNTIME_DIR is not set to an absolute path; "
 	"the login manager should set it up";

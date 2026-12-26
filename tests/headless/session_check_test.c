@@ -160,7 +160,11 @@ POOP_TEST(check_command, edge, works_without_a_bus) {
 POOP_TEST(check_command, failure, says_why_no_session_can_start) {
 	struct computer computer = start_computer(NULL, NULL);
 	unsetenv("WLR_BACKENDS");
+	setenv("XDG_SESSION_ID", "7", 1);
+	setenv("XDG_SEAT", "", 1);
 	const char *text = check(1);
+	unsetenv("XDG_SEAT");
+	unsetenv("XDG_SESSION_ID");
 	setenv("WLR_BACKENDS", "headless", 1);
 	expect(text, "error", "Screen");
 	expect(text, "No session can start", "No session can start");

@@ -87,9 +87,17 @@ POOP_TEST(program, failure, refuses_and_says_why) {
 	expect_refusal(no_runtime_dir, POOP_ERR_SOCKET, 1);
 }
 
-// A session must not start poopwm again if that cannot help.
-POOP_TEST(program, failure, refusing_a_bare_tty_has_its_own_status) {
+// A session must not start poopwm again if that cannot help. It can if somebody
+// else has the screen, as in this test: its libseat finds none.
+POOP_TEST(program, failure, only_a_missing_screen_has_its_own_status) {
+	setenv("XDG_SESSION_ID", "7", 1);
+	setenv("XDG_SEAT", "", 1);
 	expect_refusal(no_host, POOP_ERR_NO_HOST, 3);
+	setenv("XDG_SEAT", "seat0", 1);
+	assert_string_equal(poop_require_env("LIBSEAT_BACKEND"), "none");
+	expect_refusal(no_host, POOP_ERR_BACKEND, 1);
+	unsetenv("XDG_SEAT");
+	unsetenv("XDG_SESSION_ID");
 }
 
 static int policy_with(const char *const *arguments) {
@@ -369,7 +377,7 @@ int main(void) {
 		POOP_CASE(program, normal, serves_clients_until_sigterm),
 		POOP_CASE(program, edge, two_instances_run_side_by_side),
 		POOP_CASE(program, failure, refuses_and_says_why),
-		POOP_CASE(program, failure, refusing_a_bare_tty_has_its_own_status),
+		POOP_CASE(program, failure, only_a_missing_screen_has_its_own_status),
 		POOP_CASE(program, normal, is_realtime_if_allowed_but_not_in_safe_mode),
 		POOP_CASE(program, normal, tells_the_session_its_version),
 		POOP_CASE(core_dump, normal, holds_no_shared_memory_of_poopwm),

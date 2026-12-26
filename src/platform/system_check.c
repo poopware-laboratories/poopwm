@@ -128,6 +128,8 @@ bool poop_system_check(const char *compositor) {
 		.wayland_socket = getenv("WAYLAND_SOCKET"),
 		.x11_display = getenv("DISPLAY"),
 		.wlr_backends = getenv("WLR_BACKENDS"),
+		.session_id = getenv("XDG_SESSION_ID"),
+		.seat = getenv("XDG_SEAT"),
 	};
 	const struct poop_session_env env = {
 		.wayland_display = host.wayland_display,
