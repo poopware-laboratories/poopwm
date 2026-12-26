@@ -119,6 +119,11 @@ static line describe_terminal(const struct poop_check_facts *facts) {
 	return terminal;
 }
 
+static line describe_x11(const struct poop_check_facts *facts) {
+	(void)facts;
+	return (line){POOP_CHECK_GOOD, "X11 apps", "nobody knows"};
+}
+
 bool poop_check_describe(const struct poop_check_facts *facts,
 	struct poop_check_line lines[POOP_CHECK_LINES]) {
 	// What prevents a session comes first.
@@ -132,6 +137,7 @@ bool poop_check_describe(const struct poop_check_facts *facts,
 		describe_autostart,
 		describe_priority,
 		describe_terminal,
+		describe_x11,
 	};
 	bool can_start = true;
 	for (size_t i = 0; i < POOP_CHECK_LINES; i++) {

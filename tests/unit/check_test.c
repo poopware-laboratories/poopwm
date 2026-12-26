@@ -17,6 +17,7 @@ static const struct poop_check_facts complete = {
 	.systemd = POOP_CHECK_HAS_UNITS,
 	.priority = POOP_CHECK_OWN_LIMIT,
 	.has_terminal = true,
+	.x11 = POOP_CHECK_HAS_X11,
 };
 
 static struct poop_check_line find(
@@ -104,6 +105,30 @@ POOP_TEST(session_check, edge, a_window_is_a_screen_too) {
 	assert_null(strstr(find(&facts, "Screen").text, "window"));
 }
 
+POOP_TEST(x11_check, normal, says_when_xwayland_runs) {
+	struct poop_check_line line = find(&complete, "X11 apps");
+	assert_int_equal(line.level, POOP_CHECK_GOOD);
+	assert_non_null(strstr(line.text, "when one needs it"));
+}
+
+POOP_TEST(x11_check, edge, is_never_fatal) {
+	struct poop_check_facts facts = complete;
+	facts.x11 = POOP_CHECK_NO_XWAYLAND;
+	struct poop_check_line lines[POOP_CHECK_LINES];
+	assert_true(poop_check_describe(&facts, lines));
+	expect(&facts, "X11 apps", POOP_CHECK_GAP, "don't start");
+}
+
+// Each is installed in another way.
+POOP_TEST(x11_check, failure, names_the_missing_program) {
+	struct poop_check_facts facts = complete;
+	facts.x11 = POOP_CHECK_NO_XWAYLAND;
+	expect(&facts, "X11 apps", POOP_CHECK_GAP, "Xwayland is not installed");
+	facts.x11 = POOP_CHECK_NO_X11_HELPER;
+	expect(&facts, "X11 apps", POOP_CHECK_GAP, "'make install'");
+	assert_null(strstr(find(&facts, "X11 apps").text, "Xwayland"));
+}
+
 POOP_TEST(session_check, failure, names_all_that_prevents_a_session) {
 	struct poop_check_facts facts = complete;
 	facts.runtime_dir = POOP_ERR_RUNTIME_DIR_MODE;
@@ -148,6 +173,9 @@ int main(void) {
 		POOP_CASE(session_check, failure, each_of_them_is_enough),
 		POOP_CASE(session_check, failure, tells_silent_from_missing),
 		POOP_CASE(session_check, edge, each_level_has_a_word_of_its_own),
+		POOP_CASE(x11_check, normal, says_when_xwayland_runs),
+		POOP_CASE(x11_check, edge, is_never_fatal),
+		POOP_CASE(x11_check, failure, names_the_missing_program),
 	};
 	return POOP_RUN(cases);
 }

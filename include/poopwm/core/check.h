@@ -30,6 +30,11 @@ struct poop_check_facts {
 		POOP_CHECK_OWN_LIMIT,
 	} priority;
 	bool has_terminal;
+	enum {
+		POOP_CHECK_NO_X11_HELPER, // the poopwm-x11 program
+		POOP_CHECK_NO_XWAYLAND,
+		POOP_CHECK_HAS_X11,
+	} x11;
 };
 
 enum poop_check_level {
@@ -44,7 +49,7 @@ struct poop_check_line {
 	const char *text; // what was found, and for a gap what it means
 };
 
-enum { POOP_CHECK_LINES = 8 };
+enum { POOP_CHECK_LINES = 9 };
 
 // Fills in all lines, always in the same order. Returns whether a session can
 // start.
