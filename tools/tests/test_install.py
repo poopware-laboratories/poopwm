@@ -16,6 +16,7 @@ import install
 EVERYTHING = {
     "usr/local/bin/poopwm": 0o755,
     "usr/local/bin/poopwm-session": 0o755,
+    "usr/local/bin/poopwm-x11": 0o755,
     "usr/local/lib/systemd/user/poopwm-session-shutdown.target": 0o644,
     "usr/local/lib/systemd/user/poopwm-session.target": 0o644,
     "usr/local/share/poopwm/manifest": 0o644,
@@ -37,7 +38,7 @@ class InstallTest(unittest.TestCase):
         self.build("first")
 
     def build(self, content):
-        for name in ("poopwm", "poopwm-session"):
+        for name in ("poopwm", "poopwm-session", "poopwm-x11"):
             (self.programs / name).write_text(f"{name} {content}")
 
     def install(self, prefix="/usr/local", files=None):

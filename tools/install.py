@@ -58,6 +58,7 @@ def plan(prefix, programs):
     return [
         File(programs / "poopwm", top / "bin/poopwm", 0o755),
         File(programs / "poopwm-session", top / "bin/poopwm-session", 0o755),
+        File(programs / "poopwm-x11", top / "bin/poopwm-x11", 0o755),
         *(File(data / "systemd" / unit, top / "lib/systemd/user" / unit) for unit in units),
         File(data / "poopwm-portals.conf", top / "share/xdg-desktop-portal/poopwm-portals.conf"),
         File(data / "poopwm.desktop.in", SESSIONS / "poopwm.desktop", template=True),

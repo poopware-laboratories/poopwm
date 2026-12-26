@@ -4,7 +4,7 @@ Both profiles come from tests/headless/program_test.c, which runs the real
 program on the headless backend. That does not exercise DRM or GPU rendering,
 so make no claims about speed without a benchmark.
 
-poopwm-session gets ThinLTO and hardening only: it sleeps almost all the time.
+poopwm-session and poopwm-x11 get ThinLTO and hardening only: they sleep almost all the time.
 
 BOLT profiles by instrumentation because not every CPU can record branches.
 """
@@ -148,7 +148,8 @@ def build(native=False, prefix="/usr/local"):
 
     print("release: 6/6 testing the final programs", flush=True)
     session = OUTPUT / "poopwm-session"
-    shutil.copy2(optimized / "src" / "poopwm-session", session)
+    for program in ("poopwm-session", "poopwm-x11"):
+        shutil.copy2(optimized / "src" / program, OUTPUT / program)
     exercise(optimized, final)
     exercise(
         optimized,
@@ -157,4 +158,4 @@ def build(native=False, prefix="/usr/local"):
         POOPWM_SESSION_BINARY=str(session),
         FAKE_COMPOSITOR=str(optimized / "tests" / "fake-compositor"),
     )
-    print(f"release: {os.path.relpath(final)} and {session.name} are ready")
+    print(f"release: {os.path.relpath(final)}, poopwm-session and poopwm-x11 are ready")
