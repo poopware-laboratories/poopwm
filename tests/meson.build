@@ -98,7 +98,7 @@ foreach name : [
 	)
 endforeach
 
-foreach name : ['desk', 'drop', 'floating', 'fullscreen', 'layout', 'tiles']
+foreach name : ['desk', 'drop', 'floating', 'fullscreen', 'layout', 'tiles', 'workspace']
 	test(
 		name,
 		executable(
@@ -253,6 +253,7 @@ foreach name, replaced : {
 	'surfaces': ['calloc'],
 	'virtual_input': ['calloc'],
 	'windows': ['calloc'],
+	'workspaces': ['calloc'],
 }
 	link_args = []
 	foreach function : replaced

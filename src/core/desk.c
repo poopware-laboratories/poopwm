@@ -872,6 +872,18 @@ bool poop_desk_focus(struct poop_desk *desk, poop_window window) {
 	return true;
 }
 
+bool poop_desk_show_workspace(struct poop_desk *desk, int number) {
+	(void)desk;
+	(void)number;
+	return false;
+}
+
+bool poop_desk_send_to_workspace(struct poop_desk *desk, int number) {
+	(void)desk;
+	(void)number;
+	return false;
+}
+
 bool poop_desk_switch_focus(struct poop_desk *desk) {
 	struct space *space = desk->current;
 	// A fullscreen window counts as one of the others, even if it floats.

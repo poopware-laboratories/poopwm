@@ -824,6 +824,54 @@ POOP_TEST(shortcuts, edge, work_with_every_script) {
 	set_layout("us", "");
 }
 
+// On a French keyboard, the digits need Shift.
+static void log_in_french(void) {
+	set_layout("fr", "");
+	log_in();
+	poop_plug_keyboard(backend, 0);
+	set_layout("us", ""); // for the next one
+}
+
+POOP_TEST(digit_keys, normal, they_choose_a_workspace) {
+	log_in();
+	poop_plug_keyboard(backend, 0);
+	poop_press(0, KEY_LEFTMETA);
+	poop_tap(0, KEY_1);
+	assert_int_equal(last_shortcut, POOP_SHORTCUT_WORKSPACE_1);
+	poop_press(0, KEY_LEFTSHIFT);
+	poop_tap(0, KEY_9);
+	assert_int_equal(last_shortcut, POOP_SHORTCUT_SEND_9);
+	assert_int_equal(shortcut_count, 2);
+	log_out();
+}
+
+POOP_TEST(digit_keys, edge, also_where_they_need_shift) {
+	log_in_french();
+	poop_press(0, KEY_LEFTMETA);
+	poop_tap(0, KEY_1);
+	assert_int_equal(last_shortcut, POOP_SHORTCUT_WORKSPACE_1);
+	poop_tap(0, KEY_2); // an accented letter, which is not ASCII
+	assert_int_equal(last_shortcut, POOP_SHORTCUT_WORKSPACE_2);
+	poop_press(0, KEY_LEFTSHIFT);
+	poop_tap(0, KEY_9);
+	assert_int_equal(last_shortcut, POOP_SHORTCUT_SEND_9);
+	assert_int_equal(shortcut_count, 3);
+	log_out();
+}
+
+POOP_TEST(digit_keys, failure, the_others_stay_with_the_app) {
+	log_in_french();
+	poop_press(0, KEY_LEFTMETA);
+	poop_tap(0, KEY_1);
+	assert_int_equal(shortcut_count, 1);
+	poop_tap(0, KEY_0);
+	poop_release(0, KEY_LEFTMETA);
+	poop_tap(0, KEY_1);
+	assert_int_equal(shortcut_count, 1);
+	assert_string_equal(typed, "+125 +11 -11 -125 +2 -2 ");
+	log_out();
+}
+
 POOP_TEST(shortcuts, failure, other_keys_stay_with_the_app) {
 	log_in();
 	poop_plug_keyboard(backend, 0);
@@ -867,6 +915,9 @@ int main(void) {
 		POOP_CASE(shortcuts, edge, caps_lock_does_not_matter),
 		POOP_CASE(shortcuts, edge, two_keyboards_can_share_one),
 		POOP_CASE(shortcuts, edge, work_with_every_script),
+		POOP_CASE(digit_keys, normal, they_choose_a_workspace),
+		POOP_CASE(digit_keys, edge, also_where_they_need_shift),
+		POOP_CASE(digit_keys, failure, the_others_stay_with_the_app),
 		POOP_CASE(shortcuts, failure, other_keys_stay_with_the_app),
 	};
 	return POOP_RUN(cases);

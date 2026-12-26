@@ -126,6 +126,42 @@ POOP_TEST(shortcut_find, edge, a_small_keyboard_can_let_windows_float) {
 	assert_true(is_within_reach(POOP_SHORTCUT_SWITCH_FOCUS));
 }
 
+// What the digits do together with these modifiers.
+static void expect_workspaces(unsigned modifiers, enum poop_shortcut first) {
+	for (int i = 0; i < 9; i++) {
+		uint32_t digit = (uint32_t)('1' + i);
+		assert_int_equal(poop_shortcut_find(digit, modifiers), (int)first + i);
+	}
+}
+
+POOP_TEST(shortcut_workspaces, normal, digits_show_them) {
+	expect_workspaces(POOP_MODIFIER_LOGO, POOP_SHORTCUT_WORKSPACE_1);
+}
+
+POOP_TEST(shortcut_workspaces, normal, with_shift_the_window_goes_there) {
+	expect_workspaces(
+		POOP_MODIFIER_LOGO | POOP_MODIFIER_SHIFT, POOP_SHORTCUT_SEND_1);
+}
+
+POOP_TEST(shortcut_workspaces, edge, a_small_keyboard_is_enough) {
+	for (int i = POOP_SHORTCUT_WORKSPACE_1; i <= POOP_SHORTCUT_SEND_9; i++)
+		assert_true(is_within_reach((enum poop_shortcut)i));
+}
+
+// There is no workspace 0, and browsers use Alt and Ctrl for their tabs.
+POOP_TEST(shortcut_workspaces, failure, leaves_the_others_to_apps) {
+	assert_int_equal(
+		poop_shortcut_find('1', POOP_MODIFIER_LOGO), POOP_SHORTCUT_WORKSPACE_1);
+	assert_int_equal(
+		poop_shortcut_find('0', POOP_MODIFIER_LOGO), POOP_SHORTCUT_NONE);
+	static const unsigned others[] = {0, POOP_MODIFIER_SHIFT, POOP_MODIFIER_ALT,
+		POOP_MODIFIER_CTRL, POOP_MODIFIER_LOGO | POOP_MODIFIER_ALT,
+		POOP_MODIFIER_LOGO | POOP_MODIFIER_CTRL};
+	for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++)
+		assert_int_equal(
+			poop_shortcut_find('1', others[i]), POOP_SHORTCUT_NONE);
+}
+
 // Without Super, they belong to Vim and the like.
 POOP_TEST(shortcut_find, failure, leaves_letters_and_arrows_to_apps) {
 	expect_directions(letters, 0, POOP_SHORTCUT_FOCUS_LEFT);
@@ -201,6 +237,11 @@ int main(void) {
 		POOP_CASE(shortcut_find, edge, a_small_keyboard_is_enough),
 		POOP_CASE(shortcut_find, edge, a_small_keyboard_can_arrange_windows),
 		POOP_CASE(shortcut_find, edge, a_small_keyboard_can_let_windows_float),
+		POOP_CASE(shortcut_workspaces, normal, digits_show_them),
+		POOP_CASE(
+			shortcut_workspaces, normal, with_shift_the_window_goes_there),
+		POOP_CASE(shortcut_workspaces, edge, a_small_keyboard_is_enough),
+		POOP_CASE(shortcut_workspaces, failure, leaves_the_others_to_apps),
 		POOP_CASE(shortcut_find, failure, leaves_letters_and_arrows_to_apps),
 		POOP_CASE(shortcut_find, failure, leaves_other_keys_to_apps),
 		POOP_CASE(grip, normal, super_and_a_button_move_or_resize),
