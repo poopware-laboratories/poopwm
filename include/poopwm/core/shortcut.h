@@ -10,6 +10,7 @@
 #define POOP_MODIFIER_LOGO 0x8U // Super, the Windows key
 
 // All of them have to work on a keyboard of 60 %, without arrows and F keys.
+// The only exceptions are the last three TTYs, which hardly anybody uses.
 enum poop_shortcut {
 	POOP_SHORTCUT_NONE,
 	POOP_SHORTCUT_TERMINAL, // Super+Return
@@ -55,6 +56,20 @@ enum poop_shortcut {
 	POOP_SHORTCUT_SEND_7,
 	POOP_SHORTCUT_SEND_8,
 	POOP_SHORTCUT_SEND_9,
+	// Ctrl, Alt and an F key: which TTY the computer shows. Up to 9, a digit
+	// does the same together with Super.
+	POOP_SHORTCUT_TTY_1,
+	POOP_SHORTCUT_TTY_2,
+	POOP_SHORTCUT_TTY_3,
+	POOP_SHORTCUT_TTY_4,
+	POOP_SHORTCUT_TTY_5,
+	POOP_SHORTCUT_TTY_6,
+	POOP_SHORTCUT_TTY_7,
+	POOP_SHORTCUT_TTY_8,
+	POOP_SHORTCUT_TTY_9,
+	POOP_SHORTCUT_TTY_10,
+	POOP_SHORTCUT_TTY_11,
+	POOP_SHORTCUT_TTY_12,
 };
 
 // Finds what a key does while these modifiers are held. They must match

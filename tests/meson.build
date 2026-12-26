@@ -177,6 +177,7 @@ server_faults = [
 	'wlr_output_layout_create',
 	'wlr_output_init_render',
 	'wlr_scene_output_commit',
+	'wlr_session_change_vt',
 	'wlr_backend_start',
 	'poop_sync_supported',
 	'wlr_linux_drm_syncobj_manager_v1_create',
