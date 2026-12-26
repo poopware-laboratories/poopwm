@@ -48,12 +48,12 @@ work on a 60 % keyboard.
 A click also focuses a window, and the app gets it, too. Moving the mouse alone doesn't.
 Dialogs, and windows that can't be resized, float from the start.
 
-The mouse arranges windows that float:
+The mouse arranges windows, too:
 
-| Hold | Does |
-|---|---|
-| Super and the left button | Move the window. It stays on the monitor where the mouse is |
-| Super and the right button | Resize it. The closest corner or side follows the mouse |
+| Hold | Windows that float | All others |
+|---|---|---|
+| Super and the left button | Move the window. It stays on the monitor where the mouse is | Take the window to another place. An area shows where it goes: beside another window, or in the middle of one to trade places |
+| Super and the right button | Resize it. The closest corner or side follows the mouse | Move the border to its neighbor |
 
 Title bars and edges that an app draws itself work as well.
 
