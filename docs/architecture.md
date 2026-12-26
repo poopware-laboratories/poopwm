@@ -155,6 +155,12 @@ and can do more. If the cable or the GPU can't do that, `poopwm` tries slower on
 other sizes, the largest first. `src/core/mode.c` has the order, `src/platform/monitor.c` tries
 them, and the log says what works.
 
+**A variable refresh rate** (VRR, FreeSync, G-Sync) lets a monitor wait for the next picture of
+a game or a video. `poopwm` uses it while the monitor shows a
+[fullscreen window](#fullscreen-windows), and keeps a fixed rate otherwise: on some monitors, the
+brightness flickers when the rate changes. If the monitor refuses, it gets its pictures at a
+fixed rate.
+
 ### Input
 
 One seat gets the input of all devices, `src/platform/input.c`. Touchscreens, tablets and

@@ -148,7 +148,10 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 - [ ] **GPUs that come, go or fail,** and choosing between several\
   C, wlroots, two GPUs to test with · needs real screens
-- [ ] **Variable refresh rate** while a window is fullscreen, and tearing for games\
+- [ ] **Variable refresh rate** while a window is fullscreen. The
+  [code](docs/architecture.md#monitors) is there, but nobody has tried it on a monitor yet\
+  C, wlroots, a monitor to test with · needs real screens
+- [ ] **Tearing** for games that ask for it, with `tearing-control-v1`\
   C, wlroots, a monitor to test with · needs real screens
 - [ ] **10-bit color,** where the monitor can show it\
   C, wlroots, a monitor to test with · needs real screens
