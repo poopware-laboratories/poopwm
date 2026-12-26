@@ -1,0 +1,90 @@
+A monitor with more than 8 bits per color can only be read with that many through shared
+memory. Programs that know no such pictures, such as browsers that share the screen, then
+get none at all. Now wlroots offers 8 bits as well, as it already does for pictures in the
+memory of the GPU. The older protocol has room for one format, so there it is always 8 bits.
+
+diff --git a/include/render/pixel_format.h b/include/render/pixel_format.h
+index 4882f35e..1e2243f4 100644
+--- a/include/render/pixel_format.h
++++ b/include/render/pixel_format.h
+@@ -74,4 +74,10 @@ bool pixel_format_is_ycbcr(uint32_t fmt);
+  */
+ uint32_t pixel_format_get_opaque_substitute(uint32_t fmt);
+ 
++/**
++ * Get a format with 8 bits per channel for clients which can't read this one,
++ * DRM_FORMAT_INVALID if it has 8 bits per channel itself.
++ */
++uint32_t pixel_format_get_8bit_substitute(uint32_t fmt);
++
+ #endif
+diff --git a/render/pixel_format.c b/render/pixel_format.c
+index 47c3c2c9..e5c69d85 100644
+--- a/render/pixel_format.c
++++ b/render/pixel_format.c
+@@ -75,3 +75,14 @@ bool pixel_format_info_check_stride(const struct wlr_pixel_format_info *fmt,
+ bool pixel_format_has_alpha(uint32_t fmt) {
+ 	return !pixel_format_is_opaque(fmt);
+ }
++
++uint32_t pixel_format_get_8bit_substitute(uint32_t fmt) {
++	switch (fmt) {
++	case DRM_FORMAT_ARGB8888:
++	case DRM_FORMAT_XRGB8888:
++	case DRM_FORMAT_ABGR8888:
++	case DRM_FORMAT_XBGR8888:
++		return DRM_FORMAT_INVALID;
++	}
++	return DRM_FORMAT_XRGB8888;
++}
+diff --git a/types/ext_image_capture_source_v1/base.c b/types/ext_image_capture_source_v1/base.c
+index eccbb288..ba2016a7 100644
+--- a/types/ext_image_capture_source_v1/base.c
++++ b/types/ext_image_capture_source_v1/base.c
+@@ -10,6 +10,7 @@
+ #include <wlr/types/wlr_ext_image_capture_source_v1.h>
+ #include <wlr/util/log.h>
+ #include "ext-image-capture-source-v1-protocol.h"
++#include "render/pixel_format.h"
+ #include "render/wlr_renderer.h"
+ 
+ static void source_handle_destroy(struct wl_client *client,
+@@ -110,14 +111,20 @@ bool wlr_ext_image_capture_source_v1_set_constraints_from_swapchain(struct wlr_e
+ 
+ 	uint32_t shm_format = get_swapchain_shm_format(swapchain, renderer);
+ 	if (shm_format != DRM_FORMAT_INVALID) {
+-		uint32_t *shm_formats = calloc(1, sizeof(shm_formats[0]));
++		uint32_t *shm_formats = calloc(2, sizeof(shm_formats[0]));
+ 		if (shm_formats == NULL) {
+ 			wlr_log(WLR_ERROR, "Allocation failed");
+ 			return false;
+ 		}
+ 		shm_formats[0] = shm_format;
+-
+ 		source->shm_formats_len = 1;
++
++		// As for DMA-BUFs below, always support simple clients.
++		uint32_t fallback = pixel_format_get_8bit_substitute(shm_format);
++		if (fallback != DRM_FORMAT_INVALID) {
++			shm_formats[source->shm_formats_len++] = fallback;
++		}
++
+ 		free(source->shm_formats);
+ 		source->shm_formats = shm_formats;
+ 	}
+diff --git a/types/wlr_screencopy_v1.c b/types/wlr_screencopy_v1.c
+index 0ee80def..bdb8e78d 100644
+--- a/types/wlr_screencopy_v1.c
++++ b/types/wlr_screencopy_v1.c
+@@ -563,6 +563,11 @@ static void capture_output(struct wl_client *wl_client,
+ 			"Failed to capture output: no read format supported by renderer");
+ 		goto error;
+ 	}
++	// There is room for one format only, so take the one every client can read.
++	uint32_t fallback = pixel_format_get_8bit_substitute(frame->shm_format);
++	if (fallback != DRM_FORMAT_INVALID) {
++		frame->shm_format = fallback;
++	}
+ 	const struct wlr_pixel_format_info *shm_info =
+ 		drm_get_pixel_format_info(frame->shm_format);
+ 	if (!shm_info) {
