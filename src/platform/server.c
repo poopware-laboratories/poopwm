@@ -17,6 +17,8 @@
 #include <wayland-util.h>
 #include <wlr/backend.h>
 #include <wlr/backend/multi.h>
+#include <wlr/backend/session.h>
+#include <wlr/config.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_fixes.h>
@@ -51,6 +53,7 @@ struct poop_server {
 	struct wl_event_source *sigterm;
 	struct wl_event_source *parent; // or NULL
 	struct wlr_backend *backend; // NULL once lost
+	struct wlr_session *session; // of the TTY, or NULL. Goes with the display
 	struct wl_listener backend_destroy;
 	struct wl_list parts; // backend_part.link
 	bool parts_incomplete; // out of memory while filling parts
@@ -105,8 +108,25 @@ static void launch_terminal(const struct poop_server *server) {
 			terminal[0]);
 }
 
+// Inside another desktop, there is no session, and that one switches.
+static void show_tty(const struct poop_server *server, unsigned number) {
+	if (server->session == NULL)
+		return;
+	bool has_worked = false;
+	// The build for the memory sanitizer has no sessions.
+#if WLR_HAS_SESSION
+	has_worked = wlr_session_change_vt(server->session, number);
+#endif
+	if (!has_worked)
+		wlr_log(WLR_ERROR, "Cannot switch to TTY %u", number);
+}
+
 static void handle_shortcut(void *data, enum poop_shortcut shortcut) {
 	struct poop_server *server = data;
+	if (shortcut >= POOP_SHORTCUT_TTY_1 && shortcut <= POOP_SHORTCUT_TTY_12) {
+		show_tty(server, shortcut - POOP_SHORTCUT_TTY_1 + 1U);
+		return;
+	}
 	switch (shortcut) {
 	case POOP_SHORTCUT_TERMINAL:
 		launch_terminal(server);
@@ -338,7 +358,7 @@ static enum poop_error init(struct poop_server *server) {
 	if (server->sigterm == NULL)
 		return POOP_ERR_SIGNAL;
 
-	server->backend = wlr_backend_autocreate(loop, NULL);
+	server->backend = wlr_backend_autocreate(loop, &server->session);
 	if (server->backend == NULL)
 		return POOP_ERR_BACKEND;
 	if (!watch_backend(server))
