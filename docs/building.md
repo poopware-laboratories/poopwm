@@ -42,6 +42,9 @@ D-Bus needs the sd-bus library from systemd, elogind or basu, whichever is insta
 None of them has to run. `-Ddbus=disabled` leaves D-Bus and systemd support out, and
 `tools/dev test --no-dbus` tests that.
 
+X11 apps need the program `Xwayland`, and the tests start it too. Without it, everything
+else works.
+
 When a pin changes, the next `tools/dev` command updates the checkout.
 
 ### Patches
