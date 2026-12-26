@@ -4,6 +4,7 @@
 #include "poopwm/core/shortcut.h"
 #include "poopwm/core/sync.h"
 #include "poopwm/platform/capture.h"
+#include "poopwm/platform/clock.h"
 #include "poopwm/platform/decorations.h"
 #include "poopwm/platform/gamma.h"
 #include "poopwm/platform/input.h"
@@ -64,6 +65,7 @@ struct poop_server {
 	struct wlr_scene_output_layout *scene_layout;
 	struct poop_input *input;
 	struct poop_windows *windows;
+	struct poop_shortcut_guard guard;
 	int launch_fd; // or -1
 	struct wl_listener new_output;
 	bool watching_outputs;
@@ -123,6 +125,10 @@ static void show_tty(const struct poop_server *server, unsigned number) {
 
 static void handle_shortcut(void *data, enum poop_shortcut shortcut) {
 	struct poop_server *server = data;
+	if (!poop_shortcut_is_meant(&server->guard, shortcut, poop_now_ms())) {
+		wlr_log(WLR_INFO, "Press the same keys again to log out");
+		return;
+	}
 	if (shortcut >= POOP_SHORTCUT_TTY_1 && shortcut <= POOP_SHORTCUT_TTY_12) {
 		show_tty(server, shortcut - POOP_SHORTCUT_TTY_1 + 1U);
 		return;
