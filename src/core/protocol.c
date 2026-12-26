@@ -22,6 +22,7 @@ static const char *const harmless[] = {
 	"wp_linux_drm_syncobj_manager_v1",
 	"wp_presentation",
 	"wp_single_pixel_buffer_manager_v1",
+	"wp_tearing_control_manager_v1",
 	"wp_viewporter",
 	"xdg_activation_v1",
 	"xdg_wm_base",

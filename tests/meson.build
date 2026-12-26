@@ -133,6 +133,7 @@ foreach name, folder : {
 	'primary-selection-unstable-v1': 'unstable/primary-selection',
 	'security-context-v1': 'staging/security-context',
 	'single-pixel-buffer-v1': 'staging/single-pixel-buffer',
+	'tearing-control-v1': 'staging/tearing-control',
 	'viewporter': 'stable/viewporter',
 	'xdg-activation-v1': 'staging/xdg-activation',
 	'xdg-dialog-v1': 'staging/xdg-dialog',
@@ -252,6 +253,12 @@ vulkan_env.set('VK_LOADER_DRIVERS_SELECT', '*lvp*')
 # would look like a leak.
 vulkan_env.set('VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING', '1')
 
+monitor_faults = ['calloc']
+# The build for the memory sanitizer has no DRM backend.
+if 'memory' not in get_option('b_sanitize')
+	monitor_faults += ['drmGetCap', 'wlr_output_is_drm']
+endif
+
 foreach name, replaced : {
 	'activation': ['calloc', 'read', '__read_chk'],
 	'app_input': ['calloc'],
@@ -264,7 +271,7 @@ foreach name, replaced : {
 	'fullscreen_apps': [],
 	'gamma': ['calloc'],
 	'idle': ['calloc'],
-	'monitor': ['calloc'],
+	'monitor': monitor_faults,
 	'mouse': [],
 	'power': ['calloc'],
 	'scaling': ['calloc'],

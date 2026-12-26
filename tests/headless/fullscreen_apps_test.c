@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <tearing-control-v1-client-protocol.h>
 
 enum {
 	RED = 0xcc2222,
@@ -491,6 +492,90 @@ POOP_TEST(fullscreen_monitor, failure, a_crash_ends_it) {
 	log_out();
 }
 
+// What a game says about its window.
+struct wish {
+	struct wp_tearing_control_manager_v1 *manager;
+	struct wp_tearing_control_v1 *control;
+};
+
+static struct wish start_wish(
+	struct poop_app *by, const struct poop_app_window *about) {
+	struct wish wish;
+	wish.manager =
+		poop_app_bind(by, &wp_tearing_control_manager_v1_interface, 1);
+	wish.control = wp_tearing_control_manager_v1_get_tearing_control(
+		wish.manager, about->surface);
+	assert_non_null(wish.control);
+	return wish;
+}
+
+static void end_wish(const struct wish *wish) {
+	wp_tearing_control_v1_destroy(wish->control);
+	wp_tearing_control_manager_v1_destroy(wish->manager);
+}
+
+static void set_wish(
+	const struct wish *wish, struct poop_app_window *about, bool tears) {
+	uint32_t hint = WP_TEARING_CONTROL_V1_PRESENTATION_HINT_VSYNC;
+	if (tears)
+		hint = WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC;
+	wp_tearing_control_v1_set_presentation_hint(wish->control, hint);
+	follow(about);
+}
+
+POOP_TEST(tearing_wish, normal, the_game_decides) {
+	log_in();
+	struct poop_app_window game;
+	poop_app_open_fullscreen(&app, &game, RED);
+	assert_false(poop_windows_tear(stage.windows, monitor));
+	struct wish wish = start_wish(&app, &game);
+	set_wish(&wish, &game, true);
+	assert_true(poop_windows_tear(stage.windows, monitor));
+	set_wish(&wish, &game, false);
+	assert_false(poop_windows_tear(stage.windows, monitor));
+	end_wish(&wish);
+	log_out();
+}
+
+// Otherwise, a game in a window would make the others tear.
+POOP_TEST(tearing_wish, edge, only_what_covers_the_monitor_counts) {
+	log_in();
+	struct poop_app_window game;
+	poop_app_open(&app, &game, RED);
+	struct wish wish = start_wish(&app, &game);
+	set_wish(&wish, &game, true);
+	assert_false(poop_windows_tear(stage.windows, monitor));
+	poop_app_set_fullscreen(&game, true);
+	assert_true(poop_windows_tear(stage.windows, monitor));
+	const struct wlr_output *other =
+		poop_stage_add_monitor(&stage, WIDTH, HEIGHT);
+	assert_false(poop_windows_tear(stage.windows, other));
+	poop_app_set_fullscreen(&game, false);
+	assert_false(poop_windows_tear(stage.windows, monitor));
+	end_wish(&wish);
+	log_out();
+}
+
+POOP_TEST(tearing_wish, failure, it_ends_with_the_game) {
+	log_in();
+	struct poop_app player;
+	poop_app_start(&player, stage.display);
+	struct poop_app_window game;
+	poop_app_open_fullscreen(&player, &game, RED);
+	struct wish wish = start_wish(&player, &game);
+	set_wish(&wish, &game, true);
+	assert_true(poop_windows_tear(stage.windows, monitor));
+	poop_app_crash(&player);
+	end_wish(&wish);
+	poop_app_stop(&player);
+	poop_app_sync(&app);
+	struct poop_app_window film;
+	poop_app_open_fullscreen(&app, &film, GREEN);
+	assert_true(poop_windows_cover(stage.windows, monitor));
+	assert_false(poop_windows_tear(stage.windows, monitor));
+	log_out();
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(fullscreen_app, normal, covers_the_monitor_without_a_border),
@@ -518,6 +603,9 @@ int main(void) {
 		POOP_CASE(fullscreen_monitor, normal, is_covered_until_that_ends),
 		POOP_CASE(fullscreen_monitor, edge, others_are_not_covered),
 		POOP_CASE(fullscreen_monitor, failure, a_crash_ends_it),
+		POOP_CASE(tearing_wish, normal, the_game_decides),
+		POOP_CASE(tearing_wish, edge, only_what_covers_the_monitor_counts),
+		POOP_CASE(tearing_wish, failure, it_ends_with_the_game),
 	};
 	return POOP_RUN(cases);
 }

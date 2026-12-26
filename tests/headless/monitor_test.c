@@ -8,12 +8,15 @@
 
 #include <wayland-server-core.h>
 #include <wlr/backend/headless.h>
+#include <wlr/config.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_scene.h>
 
+#include <drm.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 static struct poop_stage stage;
 static struct poop_screen screen;
@@ -21,6 +24,10 @@ static struct wlr_output_mode *slow;
 static struct wlr_output_mode *fast;
 static struct wlr_output_mode *small;
 static bool has_no_memory;
+#if WLR_HAS_DRM_BACKEND
+static bool is_real; // as far as poopwm knows
+static bool can_driver_tear;
+#endif
 
 // NOLINTBEGIN(bugprone-reserved-identifier): ld --wrap dictates these names
 void *__real_calloc(size_t count, size_t size);
@@ -28,6 +35,22 @@ void *__wrap_calloc(size_t count, size_t size);
 void *__wrap_calloc(size_t count, size_t size) {
 	return has_no_memory ? NULL : __real_calloc(count, size);
 }
+
+#if WLR_HAS_DRM_BACKEND
+bool __wrap_wlr_output_is_drm(const struct wlr_output *output);
+bool __wrap_wlr_output_is_drm(const struct wlr_output *output) {
+	(void)output;
+	return is_real;
+}
+
+int __wrap_drmGetCap(int gpu, uint64_t capability, uint64_t *value);
+int __wrap_drmGetCap(int gpu, uint64_t capability, uint64_t *value) {
+	(void)gpu;
+	assert_int_equal(capability, DRM_CAP_ATOMIC_ASYNC_PAGE_FLIP);
+	*value = can_driver_tear;
+	return 0;
+}
+#endif
 // NOLINTEND(bugprone-reserved-identifier): ld --wrap dictates these names
 
 static void plug_in(void) {
@@ -100,7 +123,7 @@ POOP_TEST(monitor_switch_on, failure, it_stays_off_if_nothing_works) {
 }
 
 // Lets the monitor show the scene. Each call gives it something new to show.
-static bool draw(bool may_vary) {
+static bool draw(enum poop_pace pace) {
 	struct wlr_scene_output *output =
 		wlr_scene_get_scene_output(stage.scene, &screen.output);
 	if (output == NULL)
@@ -108,7 +131,7 @@ static bool draw(bool may_vary) {
 	assert_non_null(output);
 	const float red[] = {1, 0, 0, 1};
 	assert_non_null(wlr_scene_rect_create(&stage.scene->tree, 100, 100, red));
-	return poop_monitor_draw(output, may_vary);
+	return poop_monitor_draw(output, pace);
 }
 
 static bool does_vary(void) {
@@ -125,13 +148,13 @@ static void plug_in_varying(void) {
 
 POOP_TEST(monitor_draw, normal, the_rate_varies_when_it_may) {
 	plug_in_varying();
-	assert_true(draw(false));
+	assert_true(draw(POOP_PACE_STEADY));
 	assert_false(does_vary());
-	assert_true(draw(true));
+	assert_true(draw(POOP_PACE_VARYING));
 	assert_true(does_vary());
-	assert_true(draw(true));
+	assert_true(draw(POOP_PACE_VARYING));
 	assert_true(does_vary());
-	assert_true(draw(false));
+	assert_true(draw(POOP_PACE_STEADY));
 	assert_false(does_vary());
 	assert_int_equal(screen.pictures, 4);
 	unplug();
@@ -140,7 +163,7 @@ POOP_TEST(monitor_draw, normal, the_rate_varies_when_it_may) {
 POOP_TEST(monitor_draw, edge, one_that_can_not_gets_pictures_too) {
 	plug_in_varying();
 	screen.output.adaptive_sync_supported = false;
-	assert_true(draw(true));
+	assert_true(draw(POOP_PACE_VARYING));
 	assert_false(does_vary());
 	assert_int_equal(screen.pictures, 1);
 	unplug();
@@ -149,11 +172,11 @@ POOP_TEST(monitor_draw, edge, one_that_can_not_gets_pictures_too) {
 // Otherwise it would draw all the time, because each picture asks for the next.
 POOP_TEST(monitor_draw, edge, nothing_new_is_no_picture) {
 	plug_in_varying();
-	assert_true(draw(false));
+	assert_true(draw(POOP_PACE_STEADY));
 	assert_int_equal(screen.pictures, 1);
 	struct wlr_scene_output *output =
 		wlr_scene_get_scene_output(stage.scene, &screen.output);
-	assert_true(poop_monitor_draw(output, true));
+	assert_true(poop_monitor_draw(output, POOP_PACE_VARYING));
 	assert_int_equal(screen.pictures, 1);
 	unplug();
 }
@@ -161,12 +184,72 @@ POOP_TEST(monitor_draw, edge, nothing_new_is_no_picture) {
 POOP_TEST(monitor_draw, failure, a_refusal_costs_no_picture) {
 	plug_in_varying();
 	screen.refuses_to_vary = true;
-	assert_true(draw(true));
-	assert_true(draw(true));
+	assert_true(draw(POOP_PACE_VARYING));
+	assert_true(draw(POOP_PACE_VARYING));
 	assert_false(does_vary());
 	assert_int_equal(screen.pictures, 2);
 	unplug();
 }
+
+POOP_TEST(monitor_tearing, normal, only_when_it_may) {
+	plug_in_varying();
+	screen.output.adaptive_sync_supported = false;
+	assert_true(draw(POOP_PACE_VARYING));
+	assert_int_equal(screen.torn, 0);
+	assert_true(draw(POOP_PACE_TEARING));
+	assert_int_equal(screen.torn, 1);
+	assert_true(draw(POOP_PACE_STEADY));
+	assert_int_equal(screen.torn, 1);
+	assert_int_equal(screen.pictures, 3);
+	unplug();
+}
+
+// Drivers refuse to tear while something else changes.
+POOP_TEST(monitor_tearing, edge, the_rate_varies_first) {
+	plug_in_varying();
+	assert_true(draw(POOP_PACE_TEARING));
+	assert_true(does_vary());
+	assert_int_equal(screen.torn, 0);
+	assert_true(draw(POOP_PACE_TEARING));
+	assert_true(does_vary());
+	assert_int_equal(screen.torn, 1);
+	unplug();
+}
+
+POOP_TEST(monitor_tearing, failure, a_refusal_costs_no_picture) {
+	plug_in_varying();
+	screen.refuses_to_vary = true;
+	screen.refuses_to_tear = true;
+	assert_true(draw(POOP_PACE_TEARING));
+	assert_true(screen.was_asked_to_tear);
+	assert_int_equal(screen.pictures, 1);
+	assert_int_equal(screen.torn, 0);
+	// What it refused may work the next time.
+	screen.refuses_to_tear = false;
+	assert_true(draw(POOP_PACE_TEARING));
+	assert_int_equal(screen.torn, 1);
+	unplug();
+}
+
+#if WLR_HAS_DRM_BACKEND
+// wlroots would log an error for each picture.
+POOP_TEST(monitor_tearing, failure, a_driver_that_can_not_is_not_asked) {
+	plug_in();
+	assert_true(poop_monitor_switch_on(&screen.output));
+	is_real = true;
+	can_driver_tear = false;
+	bool has_worked = draw(POOP_PACE_TEARING);
+	bool was_asked = screen.was_asked_to_tear;
+	can_driver_tear = true;
+	has_worked = draw(POOP_PACE_TEARING) && has_worked;
+	is_real = false;
+	assert_true(has_worked);
+	assert_false(was_asked);
+	assert_true(screen.was_asked_to_tear);
+	assert_int_equal(screen.torn, 1);
+	unplug();
+}
+#endif
 
 int main(void) {
 	const struct CMUnitTest cases[] = {
@@ -178,6 +261,12 @@ int main(void) {
 		POOP_CASE(monitor_draw, edge, one_that_can_not_gets_pictures_too),
 		POOP_CASE(monitor_draw, edge, nothing_new_is_no_picture),
 		POOP_CASE(monitor_draw, failure, a_refusal_costs_no_picture),
+		POOP_CASE(monitor_tearing, normal, only_when_it_may),
+		POOP_CASE(monitor_tearing, edge, the_rate_varies_first),
+		POOP_CASE(monitor_tearing, failure, a_refusal_costs_no_picture),
+#if WLR_HAS_DRM_BACKEND
+		POOP_CASE(monitor_tearing, failure, a_driver_that_can_not_is_not_asked),
+#endif
 	};
 	return POOP_RUN(cases);
 }

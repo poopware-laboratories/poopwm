@@ -13,12 +13,14 @@
 #include "poopwm/platform/press.h"
 #include "poopwm/platform/surfaces.h"
 
+#include <wayland-protocols/tearing-control-v1-enum.h>
 #include <wayland-server-core.h>
 #include <wayland-util.h>
 #include <wlr/types/wlr_compositor.h>
 #include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_tearing_control_v1.h>
 #include <wlr/types/wlr_xdg_dialog_v1.h>
 #include <wlr/types/wlr_xdg_foreign_registry.h>
 #include <wlr/types/wlr_xdg_foreign_v1.h>
@@ -38,6 +40,7 @@
 enum {
 	SHELL_VERSION = 6,
 	DIALOG_VERSION = 1,
+	TEARING_VERSION = 1,
 	BORDER = 2,
 	AREA_BORDER = 4,
 	STEP = 50, // how far one press of a key moves a border or a window
@@ -82,6 +85,7 @@ struct poop_windows {
 	struct window *focused; // or NULL
 	struct window *held; // by the mouse, or NULL
 	struct poop_activation *activation;
+	struct wlr_tearing_control_manager_v1 *tearing; // goes with the display
 	struct wlr_xdg_shell *shell; // NULL before the listeners exist
 	struct wl_listener layout_change;
 	struct wl_listener new_toplevel;
@@ -783,6 +787,9 @@ enum poop_error poop_windows_create(struct poop_windows **out,
 		windows->floating != NULL && has_area && windows->popups != NULL &&
 		share_windows(display) &&
 		wlr_xdg_wm_dialog_v1_create(display, DIALOG_VERSION) != NULL)
+		windows->tearing =
+			wlr_tearing_control_manager_v1_create(display, TEARING_VERSION);
+	if (windows->tearing != NULL)
 		windows->shell = wlr_xdg_shell_create(display, SHELL_VERSION);
 	if (windows->shell == NULL) {
 		poop_windows_destroy(windows);
@@ -987,4 +994,17 @@ bool poop_windows_cover(
 	const struct monitor *monitor = find_monitor(windows, output);
 	return monitor != NULL &&
 		poop_desk_covering(windows->desk, monitor->id) != 0;
+}
+
+bool poop_windows_tear(
+	const struct poop_windows *windows, const struct wlr_output *output) {
+	const struct monitor *monitor = find_monitor(windows, output);
+	if (monitor == NULL)
+		return false;
+	const struct window *window =
+		find_window(windows, poop_desk_covering(windows->desk, monitor->id));
+	return window != NULL &&
+		wlr_tearing_control_manager_v1_surface_hint_from_surface(
+			windows->tearing, window->toplevel->base->surface) ==
+		WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC;
 }

@@ -3,15 +3,22 @@
 #include "poopwm/core/mode.h"
 
 #include <wayland-util.h>
+#include <wlr/backend.h>
+#include <wlr/config.h>
 #include <wlr/render/pixman.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
+#if WLR_HAS_DRM_BACKEND
+#include <wlr/backend/drm.h>
+#endif
 
+#include <drm.h>
 #include <drm_fourcc.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <xf86drm.h>
 
 // NOLINTBEGIN(bugprone-signed-bitwise): macros of libdrm
 static const uint32_t eight_bits = DRM_FORMAT_XRGB8888;
@@ -80,23 +87,59 @@ bool poop_monitor_switch_on(struct wlr_output *output) {
 	return index >= 0;
 }
 
-bool poop_monitor_draw(struct wlr_scene_output *scene_output, bool may_vary) {
+// Whether to ask at all. wlroots logs an error for each picture that a driver
+// can't tear.
+static bool can_tear(const struct wlr_output *output) {
+#if WLR_HAS_DRM_BACKEND
+	if (wlr_output_is_drm(output)) {
+		uint64_t has_it = 0;
+		int gpu = wlr_backend_get_drm_fd(output->backend);
+		return drmGetCap(gpu, DRM_CAP_ATOMIC_ASYNC_PAGE_FLIP, &has_it) == 0 &&
+			has_it == 1;
+	}
+#endif
+	(void)output;
+	return true;
+}
+
+static bool try_to_vary(
+	struct wlr_output *output, struct wlr_output_state *state, bool varies) {
+	wlr_output_state_set_adaptive_sync_enabled(state, varies);
+	if (wlr_output_test_state(output, state))
+		return true;
+	state->committed &= ~(uint32_t)WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED;
+	return false;
+}
+
+static void try_to_tear(
+	struct wlr_output *output, struct wlr_output_state *state) {
+	if ((state->committed & (uint32_t)WLR_OUTPUT_STATE_BUFFER) == 0)
+		return;
+	state->tearing_page_flip = true;
+	state->tearing_page_flip = wlr_output_test_state(output, state);
+}
+
+bool poop_monitor_draw(
+	struct wlr_scene_output *scene_output, enum poop_pace pace) {
 	// Each picture asks for the next, so one without news would never end.
 	if (!wlr_scene_output_needs_frame(scene_output))
 		return true;
 	struct wlr_output *output = scene_output->output;
+	bool may_vary = pace != POOP_PACE_STEADY;
 	bool varies =
 		output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
-	if (varies == may_vary || !output->adaptive_sync_supported)
+	bool changes = varies != may_vary && output->adaptive_sync_supported;
+	bool may_tear = pace == POOP_PACE_TEARING && can_tear(output);
+	if (!changes && !may_tear)
 		return wlr_scene_output_commit(scene_output, NULL);
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
 	bool has_worked = wlr_scene_output_build_state(scene_output, &state, NULL);
 	if (has_worked) {
-		wlr_output_state_set_adaptive_sync_enabled(&state, may_vary);
-		if (!wlr_output_test_state(output, &state))
-			state.committed &=
-				~(uint32_t)WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED;
+		changes = changes && try_to_vary(output, &state, may_vary);
+		// Drivers refuse to tear while something else changes.
+		if (may_tear && !changes)
+			try_to_tear(output, &state);
 		has_worked = wlr_output_commit_state(output, &state);
 	}
 	wlr_output_state_finish(&state);

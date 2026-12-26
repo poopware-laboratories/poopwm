@@ -41,6 +41,10 @@ bool poop_windows_grip(
 bool poop_windows_cover(
 	const struct poop_windows *windows, const struct wlr_output *output);
 
+// Whether that window wants its pictures shown at once, even if they tear.
+bool poop_windows_tear(
+	const struct poop_windows *windows, const struct wlr_output *output);
+
 // Call this when all apps are disconnected, before anything that the windows
 // were created with is destroyed. NULL is allowed.
 void poop_windows_destroy(struct poop_windows *windows);
