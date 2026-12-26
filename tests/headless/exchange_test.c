@@ -352,6 +352,26 @@ POOP_TEST(drag_drop, edge, other_buttons_do_nothing) {
 }
 
 // Otherwise, an app could take the mouse away at any time.
+// What was dropped no longer hangs on the cursor then.
+POOP_TEST(drag_drop, edge, another_button_may_stay_down) {
+	log_in();
+	start_drag("hello", 10);
+	move_to(152, 32);
+	poop_press_right_button(0);
+	release();
+	assert_true(other.exchange.is_dropped);
+	move_to(52, 52);
+	assert_null(app.exchange.below);
+	assert_int_equal(poop_stage_color(&stage, monitor, 55, 55), RED);
+	assert_string_equal(poop_app_take(&other, &app), "hello");
+	poop_release_right_button(0);
+	sync_apps();
+	assert_int_equal(app.exchange.refusals, 0);
+	click_at(152, 32);
+	assert_ptr_equal(other.focused, right.surface);
+	log_out();
+}
+
 POOP_TEST(drag_drop, failure, it_takes_a_held_button) {
 	log_in();
 	move_to(52, 52);
@@ -488,6 +508,7 @@ int main(void) {
 		POOP_CASE(drag_drop, edge, shortcuts_still_work),
 		POOP_CASE(drag_drop, edge, no_key_gets_stuck),
 		POOP_CASE(drag_drop, edge, other_buttons_do_nothing),
+		POOP_CASE(drag_drop, edge, another_button_may_stay_down),
 		POOP_CASE(drag_drop, failure, it_takes_a_held_button),
 		POOP_CASE(drag_drop, failure, a_crash_ends_it),
 		POOP_CASE(drag_drop, failure, a_crash_ends_a_private_one),
