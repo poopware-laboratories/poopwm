@@ -69,10 +69,10 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
   [design](docs/architecture.md#floating-windows)
 - [x] **Move and resize floating windows with the mouse,** also if the app asks for it\
   [design](docs/architecture.md#floating-windows)
-- [ ] **Move tiles with the mouse:** near a side of another one, it opens there. In the
+- [x] **Move tiles with the mouse:** near a side of another one, it opens there. In the
   middle, both trade places. An area shows that before the button is released. The right
   button moves the border between two\
-  C, wlroots
+  [design](docs/architecture.md#layout)
 - [x] **Fullscreen windows:** an app can ask for it, and a shortcut does it for any window\
   [design](docs/architecture.md#fullscreen-windows)
 - [ ] **Fullscreen on a chosen monitor:** an app can name one, such as mpv with

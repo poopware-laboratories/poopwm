@@ -70,6 +70,44 @@ POOP_TEST(pull_sides, failure, there_is_always_one) {
 	assert_int_not_equal(poop_pull_sides(nothing, 5, 5), 0);
 }
 
+// It is 200 pixels wide and 100 high, so a side reaches 30 pixels inwards.
+POOP_TEST(drop_side, normal, near_a_side_it_is_that_one) {
+	const struct poop_rect place = {1000, 500, 200, 100};
+	assert_int_equal(poop_drop_side(place, 1005, 550), POOP_SIDE_LEFT);
+	assert_int_equal(poop_drop_side(place, 1195, 550), POOP_SIDE_RIGHT);
+	assert_int_equal(poop_drop_side(place, 1100, 505), POOP_SIDE_TOP);
+	assert_int_equal(poop_drop_side(place, 1100, 595), POOP_SIDE_BOTTOM);
+	assert_int_equal(poop_drop_side(place, 1100, 550), 0);
+}
+
+POOP_TEST(drop_side, edge, reaches_as_far_from_all_sides) {
+	const struct poop_rect place = {1000, 500, 200, 100};
+	assert_int_equal(poop_drop_side(place, 1029, 550), POOP_SIDE_LEFT);
+	assert_int_equal(poop_drop_side(place, 1030, 550), 0);
+	assert_int_equal(poop_drop_side(place, 1170, 550), POOP_SIDE_RIGHT);
+	assert_int_equal(poop_drop_side(place, 1169, 550), 0);
+	assert_int_equal(poop_drop_side(place, 1100, 529), POOP_SIDE_TOP);
+	assert_int_equal(poop_drop_side(place, 1100, 530), 0);
+	assert_int_equal(poop_drop_side(place, 1100, 570), POOP_SIDE_BOTTOM);
+	assert_int_equal(poop_drop_side(place, 1100, 569), 0);
+}
+
+POOP_TEST(drop_side, edge, a_corner_belongs_to_the_closest_one) {
+	const struct poop_rect place = {1000, 500, 200, 100};
+	assert_int_equal(poop_drop_side(place, 1010, 505), POOP_SIDE_TOP);
+	assert_int_equal(poop_drop_side(place, 1005, 510), POOP_SIDE_LEFT);
+	assert_int_equal(poop_drop_side(place, 1190, 595), POOP_SIDE_BOTTOM);
+	assert_int_equal(poop_drop_side(place, 1195, 590), POOP_SIDE_RIGHT);
+}
+
+POOP_TEST(drop_side, failure, a_point_outside_is_near_a_side) {
+	const struct poop_rect place = {1000, 500, 200, 100};
+	assert_int_equal(poop_drop_side(place, -FAR, 550), POOP_SIDE_LEFT);
+	assert_int_equal(poop_drop_side(place, FAR, 550), POOP_SIDE_RIGHT);
+	const struct poop_rect tiny = {0, 0, 1, 1};
+	assert_int_equal(poop_drop_side(tiny, 0, 0), 0);
+}
+
 POOP_TEST(pull, normal, only_these_sides_move) {
 	expect_rect(pull(BOTTOM_RIGHT, 50, 30), 300, 200, 250, 130);
 	expect_rect(pull(TOP_LEFT, 50, 30), 350, 230, 150, 70);
@@ -123,6 +161,10 @@ int main(void) {
 		POOP_CASE(pull_sides, edge, a_corner_has_a_third_of_each_side),
 		POOP_CASE(pull_sides, edge, the_middle_belongs_to_the_closest_side),
 		POOP_CASE(pull_sides, failure, there_is_always_one),
+		POOP_CASE(drop_side, normal, near_a_side_it_is_that_one),
+		POOP_CASE(drop_side, edge, reaches_as_far_from_all_sides),
+		POOP_CASE(drop_side, edge, a_corner_belongs_to_the_closest_one),
+		POOP_CASE(drop_side, failure, a_point_outside_is_near_a_side),
 		POOP_CASE(pull, normal, only_these_sides_move),
 		POOP_CASE(pull, edge, not_beyond_the_monitor),
 		POOP_CASE(pull, edge, not_smaller_than_a_twentieth_of_it),

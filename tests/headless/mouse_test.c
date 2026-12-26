@@ -25,6 +25,7 @@ static struct poop_app app;
 static struct wlr_output *monitor;
 static struct poop_app_window window; // red, fills the monitor
 static struct poop_app_window dialog; // green, floats over its middle
+static struct poop_app_window neighbor; // blue, see log_in_with_two()
 
 // The dialog is at 150, 120 without its border, and 100 x 60 pixels large.
 static void log_in(void) {
@@ -123,6 +124,31 @@ static void release_side(void) {
 	poop_release_right_button(0);
 	poop_end_frame(0);
 	poop_app_sync(&app);
+}
+
+// That a tile of this color has this part of the monitor, from its upper to its
+// lower end.
+static void expect_column(uint32_t color, int x, int width) {
+	assert_int_equal(color_at(x + 2, 2), color);
+	assert_int_equal(color_at(x + width - 3, HEIGHT - 3), color);
+	expect_border(x, 0);
+	expect_border(x + width - 1, HEIGHT - 1);
+}
+
+// That the monitor is divided between two tiles of these colors.
+static void expect_tiles(uint32_t left, uint32_t right) {
+	expect_column(left, 0, 200);
+	expect_column(right, 200, 200);
+}
+
+// The same, but the window has only the left half, and another one the right
+// half. The dialog is gone.
+static void log_in_with_two(void) {
+	log_in();
+	poop_app_close(&dialog);
+	poop_app_open(&app, &neighbor, BLUE);
+	follow(&window);
+	expect_tiles(RED, BLUE);
 }
 
 POOP_TEST(mouse_move, normal, super_and_the_left_button_do_it) {
@@ -234,21 +260,6 @@ POOP_TEST(mouse_move, edge, one_behind_a_dialog_leaves_that_the_focus) {
 	expect_at(BLUE, 180, 130, 40, 40);
 	assert_ptr_equal(app.focused, question.surface);
 	release();
-	log_out();
-}
-
-// The next step is that these move as well.
-POOP_TEST(mouse_move, edge, a_tile_gets_the_click_instead) {
-	log_in();
-	grip(160, 130);
-	release();
-	assert_string_equal(app.clicks, "");
-	grip(20, 20);
-	assert_ptr_equal(app.focused, window.surface);
-	move(50, 50);
-	release();
-	assert_int_equal(color_at(3, 3), RED);
-	assert_string_equal(app.clicks, "+272 -272 ");
 	log_out();
 }
 
@@ -426,6 +437,167 @@ POOP_TEST(mouse_resize, failure, a_window_that_hides_lets_go) {
 	log_out();
 }
 
+// The upper half is for the first window then. Before that, nothing moves.
+POOP_TEST(tile_move, normal, an_area_shows_where_it_goes) {
+	log_in_with_two();
+	grip(100, 150);
+	assert_null(app.pointed);
+	assert_int_equal(color_at(100, 50), RED);
+	move(200, -140); // near the upper side of the other one
+	uint32_t before = color_at(100, 50);
+	assert_int_not_equal(before, RED);
+	assert_int_not_equal(before, 0);
+	uint32_t other = color_at(300, 50);
+	assert_int_not_equal(other, BLUE);
+	assert_int_not_equal(other, before); // both can be seen through it
+	assert_int_equal(color_at(100, 250), RED);
+	assert_int_equal(color_at(300, 250), BLUE);
+	assert_int_not_equal(color_at(300, 1), other); // it has a border
+	release();
+	follow(&window);
+	follow(&neighbor);
+	assert_int_equal(color_at(2, 2), RED);
+	assert_int_equal(color_at(WIDTH - 3, 147), RED);
+	assert_int_equal(color_at(2, 152), BLUE);
+	assert_int_equal(color_at(WIDTH - 3, HEIGHT - 3), BLUE);
+	expect_border(200, 148);
+	expect_border(200, 151);
+	assert_ptr_equal(app.focused, window.surface);
+	assert_string_equal(app.clicks, "");
+	log_out();
+}
+
+POOP_TEST(tile_move, normal, in_the_middle_they_trade_places) {
+	log_in_with_two();
+	grip(100, 150);
+	move(200, 0);
+	assert_int_not_equal(color_at(300, 50), BLUE);
+	assert_int_equal(color_at(100, 50), RED);
+	release();
+	expect_tiles(BLUE, RED);
+	assert_ptr_equal(app.focused, window.surface);
+	log_out();
+}
+
+POOP_TEST(tile_move, edge, a_click_alone_changes_nothing) {
+	log_in_with_two();
+	assert_ptr_equal(app.focused, neighbor.surface);
+	grip(100, 150);
+	assert_ptr_equal(app.focused, window.surface);
+	assert_null(app.pointed);
+	release();
+	expect_tiles(RED, BLUE);
+	assert_string_equal(app.clicks, "");
+	assert_ptr_equal(app.pointed, window.surface);
+	log_out();
+}
+
+POOP_TEST(tile_move, edge, back_at_its_place_the_area_is_gone) {
+	log_in_with_two();
+	grip(100, 150);
+	move(200, 0);
+	assert_int_not_equal(color_at(300, 50), BLUE);
+	move(-190, 0);
+	expect_tiles(RED, BLUE);
+	release();
+	expect_tiles(RED, BLUE);
+	log_out();
+}
+
+POOP_TEST(tile_move, edge, it_goes_to_the_next_monitor) {
+	log_in_with_two();
+	struct wlr_output *next = poop_stage_add_monitor(&stage, WIDTH, HEIGHT);
+	grip(100, 150);
+	move(WIDTH, 0);
+	assert_int_not_equal(poop_stage_color(&stage, next, 200, 150), 0);
+	assert_int_not_equal(poop_stage_color(&stage, next, 200, 150), RED);
+	assert_int_equal(color_at(100, 50), RED);
+	release();
+	follow(&window);
+	follow(&neighbor);
+	assert_int_equal(poop_stage_color(&stage, next, 2, 2), RED);
+	assert_int_equal(
+		poop_stage_color(&stage, next, WIDTH - 3, HEIGHT - 3), RED);
+	expect_column(BLUE, 0, WIDTH);
+	log_out();
+}
+
+POOP_TEST(tile_move, failure, the_other_one_may_close_meanwhile) {
+	log_in_with_two();
+	grip(100, 150);
+	move(200, 0);
+	assert_int_not_equal(color_at(300, 50), BLUE);
+	poop_app_close(&neighbor);
+	follow(&window);
+	expect_column(RED, 0, WIDTH);
+	release();
+	expect_column(RED, 0, WIDTH);
+	log_out();
+}
+
+POOP_TEST(tile_move, failure, it_may_close_itself_meanwhile) {
+	log_in_with_two();
+	grip(100, 150);
+	move(200, 0);
+	assert_int_not_equal(color_at(300, 50), BLUE);
+	poop_app_close(&window);
+	follow(&neighbor);
+	expect_column(BLUE, 0, WIDTH);
+	move(10, 0);
+	assert_ptr_equal(app.pointed, neighbor.surface);
+	release();
+	log_out();
+}
+
+POOP_TEST(tile_resize, normal, the_border_between_two_follows) {
+	log_in_with_two();
+	grip_side(190, 20);
+	assert_true(window.is_resizing);
+	assert_null(app.pointed);
+	move(-50, 30);
+	expect_size(&window, 146, 296);
+	expect_size(&neighbor, 246, 296);
+	follow(&window);
+	follow(&neighbor);
+	expect_column(RED, 0, 150);
+	expect_column(BLUE, 150, 250);
+	release_side();
+	assert_false(window.is_resizing);
+	assert_string_equal(app.clicks, "");
+	log_out();
+}
+
+// The app has not drawn the new size yet.
+POOP_TEST(tile_resize, edge, what_is_drawn_stays_at_the_other_side) {
+	log_in_with_two();
+	grip_side(210, 150);
+	move(-50, 0);
+	expect_size(&neighbor, 246, 296);
+	assert_int_not_equal(color_at(195, 150), BLUE);
+	assert_int_not_equal(color_at(195, 150), RED);
+	assert_int_equal(color_at(202, 150), BLUE);
+	assert_int_equal(color_at(WIDTH - 3, 150), BLUE);
+	follow(&neighbor);
+	assert_int_equal(color_at(152, 150), BLUE);
+	release_side();
+	log_out();
+}
+
+POOP_TEST(tile_resize, failure, one_alone_gets_the_click_instead) {
+	log_in_with_two();
+	grip_side(190, 150);
+	assert_null(app.pointed);
+	release_side();
+	assert_string_equal(app.clicks, "");
+	poop_app_close(&neighbor);
+	follow(&window);
+	grip_side(190, 150);
+	assert_ptr_equal(app.pointed, window.surface);
+	release_side();
+	assert_string_equal(app.clicks, "+273 -273 ");
+	log_out();
+}
+
 POOP_TEST(app_drag, normal, a_title_bar_moves_the_window) {
 	log_in();
 	point_at(200, 125);
@@ -460,23 +632,34 @@ POOP_TEST(app_drag, normal, an_edge_resizes_the_window) {
 	log_out();
 }
 
-POOP_TEST(app_drag, edge, not_for_a_tile) {
-	log_in();
+POOP_TEST(app_drag, edge, a_tile_goes_elsewhere) {
+	log_in_with_two();
 	point_at(20, 20);
 	press();
 	poop_app_move(&window, app.serial);
-	move(50, 50);
-	assert_ptr_equal(app.pointed, window.surface);
-	assert_int_equal(app.x, 68);
-	poop_app_resize(&window, app.serial, XDG_TOPLEVEL_RESIZE_EDGE_LEFT);
-	assert_false(window.is_resizing);
-	assert_int_equal(color_at(3, 3), RED);
-	release();
-	point_at(200, 125);
-	press();
-	poop_app_move(&dialog, app.serial);
 	assert_null(app.pointed);
+	move(310, 130);
 	release();
+	expect_tiles(BLUE, RED);
+	log_out();
+}
+
+// It has one at the left only. The app may not know that.
+POOP_TEST(app_drag, edge, only_the_border_of_a_tile) {
+	log_in_with_two();
+	point_at(210, 20);
+	press();
+	poop_app_resize(&neighbor, app.serial, XDG_TOPLEVEL_RESIZE_EDGE_RIGHT);
+	assert_ptr_equal(app.pointed, neighbor.surface);
+	assert_false(neighbor.is_resizing);
+	poop_app_resize(&neighbor, app.serial, XDG_TOPLEVEL_RESIZE_EDGE_LEFT);
+	assert_null(app.pointed);
+	assert_true(neighbor.is_resizing);
+	move(-50, 0);
+	expect_size(&neighbor, 246, 296);
+	expect_size(&window, 146, 296);
+	release();
+	assert_false(neighbor.is_resizing);
 	log_out();
 }
 
@@ -544,7 +727,6 @@ int main(void) {
 		POOP_CASE(mouse_move, edge, its_menu_closes),
 		POOP_CASE(mouse_move, edge, other_buttons_do_nothing_meanwhile),
 		POOP_CASE(mouse_move, edge, one_behind_a_dialog_leaves_that_the_focus),
-		POOP_CASE(mouse_move, edge, a_tile_gets_the_click_instead),
 		POOP_CASE(mouse_move, failure, the_window_may_close_meanwhile),
 		POOP_CASE(mouse_move, failure, an_unplugged_mouse_lets_go),
 		POOP_CASE(mouse_move, failure, the_app_may_crash_meanwhile),
@@ -556,9 +738,20 @@ int main(void) {
 		POOP_CASE(mouse_resize, edge, not_beyond_what_the_app_can_do),
 		POOP_CASE(mouse_resize, failure, one_of_a_fixed_size_keeps_it),
 		POOP_CASE(mouse_resize, failure, a_window_that_hides_lets_go),
+		POOP_CASE(tile_move, normal, an_area_shows_where_it_goes),
+		POOP_CASE(tile_move, normal, in_the_middle_they_trade_places),
+		POOP_CASE(tile_move, edge, a_click_alone_changes_nothing),
+		POOP_CASE(tile_move, edge, back_at_its_place_the_area_is_gone),
+		POOP_CASE(tile_move, edge, it_goes_to_the_next_monitor),
+		POOP_CASE(tile_move, failure, the_other_one_may_close_meanwhile),
+		POOP_CASE(tile_move, failure, it_may_close_itself_meanwhile),
+		POOP_CASE(tile_resize, normal, the_border_between_two_follows),
+		POOP_CASE(tile_resize, edge, what_is_drawn_stays_at_the_other_side),
+		POOP_CASE(tile_resize, failure, one_alone_gets_the_click_instead),
 		POOP_CASE(app_drag, normal, a_title_bar_moves_the_window),
 		POOP_CASE(app_drag, normal, an_edge_resizes_the_window),
-		POOP_CASE(app_drag, edge, not_for_a_tile),
+		POOP_CASE(app_drag, edge, a_tile_goes_elsewhere),
+		POOP_CASE(app_drag, edge, only_the_border_of_a_tile),
 		POOP_CASE(app_drag, edge, no_side_is_no_reason),
 		POOP_CASE(app_drag, failure, only_while_the_button_is_held),
 		POOP_CASE(app_drag, failure, only_for_the_app_that_was_clicked),

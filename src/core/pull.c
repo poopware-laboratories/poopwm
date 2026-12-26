@@ -3,6 +3,7 @@
 #include "poopwm/core/layout.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 
 // One direction of a window, or of what is around it.
 struct span {
@@ -33,6 +34,28 @@ unsigned poop_pull_sides(struct poop_rect place, int x, int y) {
 	if (beside < above)
 		return left < right ? POOP_SIDE_LEFT : POOP_SIDE_RIGHT;
 	return top < bottom ? POOP_SIDE_TOP : POOP_SIDE_BOTTOM;
+}
+
+unsigned poop_drop_side(struct poop_rect place, int x, int y) {
+	const struct {
+		unsigned side;
+		int distance;
+	} sides[] = {
+		{POOP_SIDE_LEFT, x - place.x},
+		{POOP_SIDE_RIGHT, place.x + place.width - 1 - x},
+		{POOP_SIDE_TOP, y - place.y},
+		{POOP_SIDE_BOTTOM, place.y + place.height - 1 - y},
+	};
+	int shorter = place.width < place.height ? place.width : place.height;
+	int closest = shorter * 3 / 10;
+	unsigned side = 0;
+	for (size_t i = 0; i < sizeof(sides) / sizeof(sides[0]); i++) {
+		if (sides[i].distance >= closest)
+			continue;
+		closest = sides[i].distance;
+		side = sides[i].side;
+	}
+	return side;
 }
 
 // Moves the start or the end by so many pixels. least and most are what the app

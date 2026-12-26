@@ -399,6 +399,16 @@ windows, and containers split their space horizontally or vertically.
 - **Resizing** moves one border by whole pixels, and leaves each side at least a twentieth
   of the container. With `push`, a key always moves a border to the same side: the one
   there, or at the edge the opposite one.
+- **With the mouse,** Super and the left button move a tile. It stays where it is until the
+  button is released. Within 30 % of the shorter length of another tile, it goes to that side
+  and takes half of the space, like a new window. In the middle, both trade places. It can
+  also go to another monitor, and gets all of an empty one.
+- **An area** shows the exact result before that. The other tiles move as well, so the desk
+  tries it out on a copy of the layout. The area has a border as bright as that of the focus,
+  because its color alone is too faint for some people.
+- **Super and the right button** move the borders between tiles, those of the closest corner
+  or side. Where there is none, it is the opposite one, as with `push`. A tile without any
+  gets the click instead.
 
 The tree stores shares, not sizes, and rounds the borders, so the rectangles have no gaps
 at any size.

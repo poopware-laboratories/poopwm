@@ -253,6 +253,42 @@ void poop_layout_destroy(struct poop_layout *layout) {
 	free(layout);
 }
 
+// Copies what is below from into to, which is empty. False without memory, and
+// to has a part of it then. The leaf that is wanted is also noted in found.
+static bool copy_children(const struct poop_node *from, struct poop_node *to,
+	const struct poop_node *wanted, struct poop_node **found) {
+	for (const struct poop_node *child = from->first; child != NULL;
+		child = child->next) {
+		struct poop_node *copy = calloc(1, sizeof(*copy));
+		if (copy == NULL)
+			return false;
+		*copy = *child;
+		copy->first = NULL;
+		copy->last = NULL;
+		insert(to, to->last, copy);
+		if (child == wanted)
+			*found = copy;
+		if (!copy_children(child, copy, wanted, found))
+			return false;
+	}
+	return true;
+}
+
+struct poop_layout *poop_layout_copy(const struct poop_layout *layout) {
+	struct poop_layout *copy = calloc(1, sizeof(*copy));
+	if (copy == NULL)
+		return NULL;
+	*copy = *layout;
+	copy->root.first = NULL;
+	copy->root.last = NULL;
+	copy->focused = NULL;
+	if (copy_children(
+			&layout->root, &copy->root, layout->focused, &copy->focused))
+		return copy;
+	poop_layout_destroy(copy);
+	return NULL;
+}
+
 bool poop_layout_add(struct poop_layout *layout, poop_window window) {
 	if (window == 0 || find_leaf(layout, window) != NULL)
 		return false;
@@ -380,6 +416,18 @@ bool poop_layout_find(const struct poop_layout *layout, poop_window window,
 	return true;
 }
 
+static bool contains(const struct poop_rect *rect, int x, int y) {
+	return x >= rect->x && x < rect->x + rect->width && y >= rect->y &&
+		y < rect->y + rect->height;
+}
+
+poop_window poop_layout_at(const struct poop_layout *layout, int x, int y) {
+	const struct poop_node *leaf = first_leaf(&layout->root);
+	while (leaf != NULL && !contains(&leaf->rect, x, y))
+		leaf = next_leaf(&layout->root, leaf);
+	return leaf != NULL ? leaf->window : 0;
+}
+
 size_t poop_layout_count(const struct poop_layout *layout) {
 	size_t count = 0;
 	for (const struct poop_node *leaf = first_leaf(&layout->root); leaf != NULL;
@@ -486,6 +534,22 @@ bool poop_layout_focus_side(
 	return true;
 }
 
+// Splits the space of a leaf in that direction. spare is an empty container for
+// that, which is freed if the leaf has one for itself.
+static void wrap(
+	struct poop_node *leaf, enum poop_split split, struct poop_node *spare) {
+	if (leaf->prev == NULL && leaf->next == NULL) {
+		leaf->parent->split = split;
+		free(spare);
+		return;
+	}
+	spare->split = split;
+	spare->rect = leaf->rect;
+	replace(leaf, spare);
+	leaf->share = 1;
+	insert(spare, NULL, leaf);
+}
+
 bool poop_layout_split(struct poop_layout *layout, enum poop_split split) {
 	if (split != POOP_SPLIT_HORIZONTAL && split != POOP_SPLIT_VERTICAL)
 		return false;
@@ -503,12 +567,8 @@ bool poop_layout_split(struct poop_layout *layout, enum poop_split split) {
 	struct poop_node *container = calloc(1, sizeof(*container));
 	if (container == NULL)
 		return false;
-	container->split = split;
 	container->was_chosen = true;
-	container->rect = leaf->rect;
-	replace(leaf, container);
-	leaf->share = 1;
-	insert(container, NULL, leaf);
+	wrap(leaf, split, container);
 	return true;
 }
 
@@ -523,11 +583,13 @@ static struct poop_node *find_border(
 	return NULL;
 }
 
-bool poop_layout_resize(
-	struct poop_layout *layout, enum poop_direction direction, int pixels) {
+// Moves the border of a leaf on that side, so that it gets larger by so many
+// pixels, or smaller.
+static bool grow(
+	struct poop_node *leaf, enum poop_direction direction, int pixels) {
 	bool backwards = is_backwards(direction);
 	enum poop_split split = axis_of(direction);
-	struct poop_node *node = find_border(layout->focused, split, backwards);
+	struct poop_node *node = find_border(leaf, split, backwards);
 	if (node == NULL || pixels == 0)
 		return false;
 	struct poop_node *neighbor = backwards ? node->prev : node->next;
@@ -558,6 +620,31 @@ bool poop_layout_resize(
 	second->share = both - first->share;
 	place(parent, parent->rect);
 	return true;
+}
+
+bool poop_layout_resize(
+	struct poop_layout *layout, enum poop_direction direction, int pixels) {
+	return grow(layout->focused, direction, pixels);
+}
+
+bool poop_layout_has_border(const struct poop_layout *layout,
+	poop_window window, enum poop_direction side) {
+	struct poop_node *leaf = window != 0 ? find_leaf(layout, window) : NULL;
+	return find_border(leaf, axis_of(side), is_backwards(side)) != NULL;
+}
+
+bool poop_layout_set_border(struct poop_layout *layout, poop_window window,
+	enum poop_direction side, int position) {
+	if (!poop_layout_has_border(layout, window, side))
+		return false;
+	struct poop_node *leaf = find_leaf(layout, window);
+	const struct poop_rect *rect = &leaf->rect;
+	bool is_horizontal = axis_of(side) == POOP_SPLIT_HORIZONTAL;
+	int start = is_horizontal ? rect->x : rect->y;
+	if (is_backwards(side))
+		return grow(leaf, side, start - position);
+	return grow(
+		leaf, side, position - start - length_along(axis_of(side), rect));
 }
 
 bool poop_layout_push(
@@ -594,21 +681,62 @@ static void take_side(struct poop_layout *layout, struct poop_node *leaf,
 	insert_fairly(root, is_backwards(direction) ? NULL : root->last, leaf);
 }
 
+bool poop_layout_swap(struct poop_layout *layout, poop_window window,
+	struct poop_layout *other_layout, poop_window other) {
+	if (window == 0 || other == 0 || window == other)
+		return false;
+	struct poop_node *leaf = find_leaf(layout, window);
+	struct poop_node *other_leaf = find_leaf(other_layout, other);
+	if (leaf == NULL || other_leaf == NULL)
+		return false;
+	leaf->window = other;
+	other_leaf->window = window;
+	if (layout != other_layout)
+		return true;
+	uint64_t focused_at = leaf->focused_at;
+	leaf->focused_at = other_leaf->focused_at;
+	other_leaf->focused_at = focused_at;
+	if (layout->focused == leaf)
+		layout->focused = other_leaf;
+	else if (layout->focused == other_leaf)
+		layout->focused = leaf;
+	return true;
+}
+
+bool poop_layout_put_beside(struct poop_layout *layout, poop_window window,
+	poop_window other, enum poop_direction side) {
+	if (window == 0 || other == 0 || window == other)
+		return false;
+	struct poop_node *target = find_leaf(layout, other);
+	struct poop_node *leaf = find_leaf(layout, window);
+	bool is_new = leaf == NULL;
+	struct poop_node *spare = target != NULL ? calloc(1, sizeof(*spare)) : NULL;
+	if (spare == NULL)
+		return false;
+	if (is_new) {
+		leaf = calloc(1, sizeof(*leaf));
+		if (leaf == NULL) {
+			free(spare);
+			return false;
+		}
+		leaf->window = window;
+	} else {
+		(void)take_out(layout, leaf);
+	}
+	wrap(target, axis_of(side), spare);
+	insert_fairly(target->parent, is_backwards(side) ? NULL : target, leaf);
+	set_focus(layout, leaf);
+	return true;
+}
+
 bool poop_layout_move(
 	struct poop_layout *layout, enum poop_direction direction) {
 	struct poop_node *leaf = layout->focused;
 	if (leaf == NULL)
 		return false;
-	struct poop_node *other = find_beside(layout, direction);
-	if (other != NULL) {
-		const struct poop_node before = *leaf;
-		leaf->window = other->window;
-		leaf->focused_at = other->focused_at;
-		other->window = before.window;
-		other->focused_at = before.focused_at;
-		layout->focused = other;
-		return true;
-	}
+	const struct poop_node *other = find_beside(layout, direction);
+	if (other != NULL)
+		return poop_layout_swap(layout, leaf->window, layout, other->window);
 	enum poop_split across = axis_of(direction) == POOP_SPLIT_HORIZONTAL
 		? POOP_SPLIT_VERTICAL
 		: POOP_SPLIT_HORIZONTAL;

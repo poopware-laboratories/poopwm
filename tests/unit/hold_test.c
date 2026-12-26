@@ -185,9 +185,10 @@ POOP_TEST(hold, edge, ends_with_the_window) {
 	poop_desk_destroy(desk);
 }
 
-POOP_TEST(hold, failure, only_works_for_windows_that_float) {
+POOP_TEST(hold, failure, only_what_is_on_a_monitor_and_not_fullscreen) {
 	set_up_dialog();
-	assert_false(poop_desk_hold(desk, TILE, 10, 10));
+	assert_true(poop_desk_hold(desk, TILE, 10, 10));
+	poop_desk_let_go(desk);
 	assert_false(poop_desk_hold(desk, SECOND, 10, 10));
 	assert_false(poop_desk_hold(desk, 0, 10, 10));
 	assert_int_equal(poop_desk_held(desk), 0);
@@ -201,6 +202,7 @@ POOP_TEST(hold, failure, only_works_for_windows_that_float) {
 	poop_desk_remove_monitor(desk, LEFT_MONITOR);
 	poop_desk_remove_monitor(desk, RIGHT_MONITOR);
 	assert_false(poop_desk_hold(desk, DIALOG, 90, 45));
+	assert_false(poop_desk_hold(desk, TILE, 10, 10));
 	poop_desk_destroy(desk);
 }
 
@@ -268,13 +270,19 @@ POOP_TEST(hold_sides, edge, ends_on_another_monitor) {
 	poop_desk_destroy(desk);
 }
 
-POOP_TEST(hold_sides, failure, needs_a_side_of_a_window_that_floats) {
+POOP_TEST(hold_sides, failure, needs_a_side_that_can_move) {
 	set_up_dialog();
 	assert_false(poop_desk_hold_sides(desk, DIALOG, 0, &no_limits, 115, 55));
 	assert_false(
 		poop_desk_hold_sides(desk, TILE, BOTTOM_RIGHT, &no_limits, 115, 55));
 	assert_int_equal(poop_desk_held(desk), 0);
 	hold_sides(BOTTOM_RIGHT, 115, 55);
+	assert_true(poop_desk_focus(desk, TILE));
+	assert_true(poop_desk_open(desk, OTHER_TILE));
+	assert_false(
+		poop_desk_hold_sides(desk, TILE, BOTTOM_RIGHT, &no_limits, 95, 95));
+	assert_true(
+		poop_desk_hold_sides(desk, TILE, POOP_SIDE_RIGHT, &no_limits, 95, 95));
 	poop_desk_destroy(desk);
 }
 
@@ -288,12 +296,12 @@ int main(void) {
 		POOP_CASE(hold, edge, leaves_the_focus_where_it_is),
 		POOP_CASE(hold, edge, goes_on_if_its_monitor_is_unplugged),
 		POOP_CASE(hold, edge, ends_with_the_window),
-		POOP_CASE(hold, failure, only_works_for_windows_that_float),
+		POOP_CASE(hold, failure, only_what_is_on_a_monitor_and_not_fullscreen),
 		POOP_CASE(hold_sides, normal, only_these_follow_the_mouse),
 		POOP_CASE(hold_sides, edge, within_all_limits),
 		POOP_CASE(hold_sides, edge, the_other_length_stays_as_the_app_wants_it),
 		POOP_CASE(hold_sides, edge, ends_on_another_monitor),
-		POOP_CASE(hold_sides, failure, needs_a_side_of_a_window_that_floats),
+		POOP_CASE(hold_sides, failure, needs_a_side_that_can_move),
 	};
 	return POOP_RUN(cases);
 }

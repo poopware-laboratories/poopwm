@@ -30,8 +30,9 @@ bool poop_windows_handle(
 void poop_windows_click(struct poop_windows *windows, double x, double y);
 
 // The user has pressed a button there to move or resize a window. That gets the
-// focus, and follows the mouse until they release the button. False if there is
-// none that floats, and nothing has happened.
+// focus. If it floats, it follows the mouse until they release the button. A
+// tile goes to its new place then, and an area shows that before. False if
+// there is nothing to move or resize, and nothing has happened.
 bool poop_windows_grip(
 	struct poop_windows *windows, enum poop_grip grip, double x, double y);
 
