@@ -3,6 +3,7 @@
 #include "devices.h"
 #include "extras.h"
 #include "poop_test.h"
+#include "scaling.h"
 #include "stage.h"
 
 #include "poopwm/platform/windows.h"
@@ -319,6 +320,141 @@ POOP_TEST(fullscreen_app, failure, waits_for_a_monitor) {
 }
 
 // Otherwise, a film that has loaded at last would get what the user types.
+static struct wlr_output *add_tv(void) {
+	return poop_stage_add_monitor(&stage, 300, 200);
+}
+
+// How an app sees it that has started before.
+static struct wl_output *find_tv(struct poop_app *viewer) {
+	poop_app_sync(viewer);
+	assert_int_equal(viewer->extras.monitor_count, 2);
+	return viewer->extras.monitors[1];
+}
+
+static void expect_all_on(struct wlr_output *tv, uint32_t color) {
+	assert_int_equal(poop_stage_color(&stage, tv, 0, 0), color);
+	assert_int_equal(poop_stage_color(&stage, tv, 150, 100), color);
+	assert_int_equal(poop_stage_color(&stage, tv, 299, 199), color);
+}
+
+POOP_TEST(fullscreen_choice, normal, covers_the_monitor_that_the_app_names) {
+	log_in();
+	struct wlr_output *tv = add_tv();
+	struct wl_output *choice = find_tv(&app);
+	struct poop_app_window film;
+	struct poop_app_window other;
+	poop_app_open(&app, &film, RED);
+	poop_app_open(&app, &other, GREEN);
+	click(50, 50); // on the film
+	poop_app_cover(&film, choice);
+	assert_true(film.is_fullscreen);
+	expect_size(&film, 300, 200);
+	expect_size(&other, 196, 96); // it has the monitor for itself now
+	follow(&film);
+	follow(&other);
+	expect_all_on(tv, RED);
+	assert_int_equal(color_at(50, 50), GREEN);
+	assert_ptr_equal(app.focused, film.surface);
+	poop_app_set_fullscreen(&film, false);
+	assert_false(film.is_fullscreen);
+	expect_size(&film, 96, 96);
+	expect_size(&other, 96, 96);
+	follow(&film);
+	follow(&other);
+	assert_int_equal(color_at(50, 50), RED);
+	assert_int_equal(color_at(150, 50), GREEN);
+	assert_int_not_equal(poop_stage_color(&stage, tv, 150, 100), RED);
+	assert_ptr_equal(app.focused, film.surface);
+	log_out();
+}
+
+// It knows the size and the scale before it draws anything.
+POOP_TEST(fullscreen_choice, edge, a_window_can_open_there) {
+	log_in();
+	struct wlr_output *tv = add_tv();
+	poop_stage_scale_monitor(tv, 2);
+	struct wl_output *choice = find_tv(&app);
+	struct poop_app_window other;
+	poop_app_open(&app, &other, GREEN);
+	struct poop_app_window film;
+	poop_app_open_covering(&app, &film, RED, choice);
+	assert_int_equal(film.configures, 2); // the second one has the focus
+	assert_true(film.is_fullscreen);
+	expect_size(&film, 150, 100);
+	assert_int_equal(film.scaling.first_scale, 2 * POOP_SCALE_ONE);
+	expect_all_on(tv, RED);
+	expect_size(&other, 196, 96);
+	assert_int_equal(color_at(150, 50), GREEN);
+	assert_ptr_equal(app.focused, film.surface);
+	log_out();
+}
+
+// Nobody is disturbed there, and the user types on.
+POOP_TEST(fullscreen_choice, edge, leaves_the_focus_with_the_user) {
+	log_in();
+	struct poop_app player;
+	poop_app_start(&player, stage.display);
+	struct wlr_output *tv = add_tv();
+	struct wl_output *choice = find_tv(&player);
+	struct poop_app_window film;
+	struct poop_app_window text;
+	poop_app_open(&player, &film, RED);
+	poop_app_open(&app, &text, GREEN);
+	poop_app_cover(&film, choice);
+	poop_app_sync(&app);
+	assert_true(film.is_fullscreen);
+	follow(&film);
+	expect_all_on(tv, RED);
+	assert_ptr_equal(app.focused, text.surface);
+	assert_null(player.focused);
+	poop_app_stop(&player);
+	log_out();
+}
+
+// The monitor counts that it would cover, and not the one where it is.
+POOP_TEST(fullscreen_choice, edge, only_calls_the_user_who_works_there) {
+	log_in();
+	struct poop_app player;
+	poop_app_start(&player, stage.display);
+	struct wlr_output *tv = add_tv();
+	struct wl_output *choice = find_tv(&player);
+	struct poop_app_window film;
+	struct poop_app_window text;
+	poop_app_open(&player, &film, RED);
+	click(350, 100);
+	poop_app_open(&app, &text, GREEN);
+	poop_app_cover(&film, choice);
+	poop_app_sync(&app);
+	assert_false(film.is_fullscreen);
+	assert_true(is_left_border_loud());
+	assert_int_equal(poop_stage_color(&stage, tv, 150, 100), GREEN);
+	assert_ptr_equal(app.focused, text.surface);
+	poop_app_stop(&player);
+	log_out();
+}
+
+POOP_TEST(fullscreen_choice, failure, comes_back_from_an_unplugged_monitor) {
+	log_in();
+	struct wlr_output *tv = add_tv();
+	struct wl_output *choice = find_tv(&app);
+	struct poop_app_window film;
+	poop_app_open(&app, &film, RED);
+	poop_app_cover(&film, choice);
+	expect_size(&film, 300, 200);
+	wlr_output_destroy(tv);
+	poop_app_sync(&app);
+	assert_false(film.is_fullscreen);
+	expect_size(&film, 196, 96);
+	assert_ptr_equal(app.focused, film.surface);
+	// The app may not know yet that it is gone.
+	poop_app_cover(&film, choice);
+	assert_true(film.is_fullscreen);
+	expect_size(&film, WIDTH, HEIGHT);
+	follow(&film);
+	expect_all(RED);
+	log_out();
+}
+
 POOP_TEST(fullscreen_request, normal, only_marks_one_in_the_background) {
 	log_in();
 	struct poop_app player;
@@ -591,6 +727,13 @@ int main(void) {
 		POOP_CASE(fullscreen_app, failure, always_gets_an_answer),
 		POOP_CASE(fullscreen_app, failure, a_crash_shows_the_others_again),
 		POOP_CASE(fullscreen_app, failure, waits_for_a_monitor),
+		POOP_CASE(
+			fullscreen_choice, normal, covers_the_monitor_that_the_app_names),
+		POOP_CASE(fullscreen_choice, edge, a_window_can_open_there),
+		POOP_CASE(fullscreen_choice, edge, leaves_the_focus_with_the_user),
+		POOP_CASE(fullscreen_choice, edge, only_calls_the_user_who_works_there),
+		POOP_CASE(
+			fullscreen_choice, failure, comes_back_from_an_unplugged_monitor),
 		POOP_CASE(fullscreen_request, normal, only_marks_one_in_the_background),
 		POOP_CASE(
 			fullscreen_request, edge, a_press_in_another_window_of_the_app),

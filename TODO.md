@@ -75,9 +75,9 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
   [design](docs/architecture.md#layout)
 - [x] **Fullscreen windows:** an app can ask for it, and a shortcut does it for any window\
   [design](docs/architecture.md#fullscreen-windows)
-- [ ] **Fullscreen on a chosen monitor:** an app can name one, such as mpv with
-  `--fs-screen`. Until then, it covers the one that it is on\
-  C, wlroots
+- [x] **Fullscreen on a chosen monitor:** an app can name one, such as mpv with
+  `--fs-screen-name`, and the window comes back afterwards\
+  [design](docs/architecture.md#fullscreen-windows)
 - [x] **Workspaces:** nine on each monitor, with a shortcut for each\
   [design](docs/architecture.md#workspaces)
 - [ ] **Open where the app was started:** a window that takes long to open appears on the

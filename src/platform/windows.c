@@ -129,6 +129,28 @@ static struct window *find_window(
 	return NULL;
 }
 
+static struct monitor *find_monitor(
+	const struct poop_windows *windows, const struct wlr_output *output) {
+	struct monitor *monitor = NULL;
+	wl_list_for_each(monitor, &windows->monitors,
+		link) if (monitor->output == output) return monitor;
+	return NULL;
+}
+
+// The one that the app wants to cover, or NULL if it leaves that to us.
+static const struct monitor *named_monitor(const struct window *window) {
+	return find_monitor(
+		window->windows, window->toplevel->requested.fullscreen_output);
+}
+
+// On the monitor that the app names, or else on the one where the window is.
+static void cover_monitor(const struct window *window) {
+	struct poop_desk *desk = window->windows->desk;
+	const struct monitor *named = named_monitor(window);
+	if (named == NULL || !poop_desk_cover_monitor(desk, window->id, named->id))
+		(void)poop_desk_set_fullscreen(desk, window->id, true);
+}
+
 static bool is_fullscreen(const struct window *window) {
 	return poop_desk_is_fullscreen(window->windows->desk, window->id);
 }
@@ -327,7 +349,7 @@ static void handle_map(struct wl_listener *listener, void *data) {
 	}
 	window->pulled = 0;
 	if (window->toplevel->requested.fullscreen)
-		(void)poop_desk_set_fullscreen(windows->desk, window->id, true);
+		cover_monitor(window);
 	update(windows);
 }
 
@@ -350,8 +372,10 @@ static void announce_size(const struct window *window) {
 	if (floats)
 		(void)poop_desk_find(windows->desk, owner_id(window), &place);
 	struct wlr_xdg_toplevel *toplevel = window->toplevel;
-	struct wlr_output *monitor =
-		wlr_output_layout_output_at(windows->layout, place.x, place.y);
+	const struct monitor *named = covers ? named_monitor(window) : NULL;
+	struct wlr_output *monitor = named != NULL
+		? named->output
+		: wlr_output_layout_output_at(windows->layout, place.x, place.y);
 	if (monitor != NULL)
 		poop_surfaces_tell_scale(toplevel->base->surface, monitor->scale);
 	if ((floats || covers) && monitor != NULL) {
@@ -431,7 +455,11 @@ static void handle_request_maximize(struct wl_listener *listener, void *data) {
 // could take the keys while the user types.
 static bool may_cover(const struct window *window) {
 	const struct poop_windows *windows = window->windows;
-	return !poop_desk_takes_focus(windows->desk, window->id) ||
+	const struct monitor *named = named_monitor(window);
+	bool takes_focus = named != NULL
+		? poop_desk_takes_focus_on(windows->desk, window->id, named->id)
+		: poop_desk_takes_focus(windows->desk, window->id);
+	return !takes_focus ||
 		poop_press_was_in(poop_input_press(windows->input),
 			wl_resource_get_client(window->toplevel->resource));
 }
@@ -444,11 +472,13 @@ static void handle_request_fullscreen(
 	const struct wlr_xdg_toplevel *toplevel = window->toplevel;
 	if (toplevel->base->surface->mapped) {
 		bool wants_it = toplevel->requested.fullscreen;
-		if (wants_it && !may_cover(window))
-			window->wants_attention = true;
-		else
+		if (!wants_it)
 			(void)poop_desk_set_fullscreen(
-				window->windows->desk, window->id, wants_it);
+				window->windows->desk, window->id, false);
+		else if (may_cover(window))
+			cover_monitor(window);
+		else
+			window->wants_attention = true;
 		update(window->windows);
 	} else if (toplevel->base->initialized) {
 		announce_size(window);
@@ -483,14 +513,6 @@ static const struct window *last_blocker_of(const struct window *window) {
 		dialog = blocker_of(window);
 	}
 	return window;
-}
-
-static struct monitor *find_monitor(
-	const struct poop_windows *windows, const struct wlr_output *output) {
-	struct monitor *monitor = NULL;
-	wl_list_for_each(monitor, &windows->monitors,
-		link) if (monitor->output == output) return monitor;
-	return NULL;
 }
 
 // The mouse is there now.
