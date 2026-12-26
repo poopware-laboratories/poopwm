@@ -39,6 +39,7 @@ enum {
 	SHELL_VERSION = 6,
 	DIALOG_VERSION = 1,
 	BORDER = 2,
+	AREA_BORDER = 4,
 	STEP = 50, // how far one press of a key moves a border or a window
 	SIDES = 4,
 };
@@ -51,9 +52,20 @@ static const float dim[4] = {0.23F, 0.25F, 0.30F, 1};
 // Asks for the user. It is as bright as the focus, but in the color that is the
 // easiest to tell from blue, also for people who see fewer colors.
 static const float loud[4] = {0.90F, 0.43F, 0, 1};
+// Shows where a tile will go, in the color of the focus. What is below can be
+// seen through it, and only its border has to stand out. wlroots wants the
+// colors to be multiplied by the opacity.
+static const float area_color[4] = {0.076F, 0.228F, 0.4F, 0.4F};
 static const float empty[4] = {0.08F, 0.08F, 0.10F, 1};
 // Around a fullscreen window that is smaller than the monitor, as for a film.
 static const float black[4] = {0, 0, 0, 1};
+
+// A rectangle with a border.
+struct area {
+	struct wlr_scene_tree *tree;
+	struct wlr_scene_rect *sides[SIDES];
+	struct wlr_scene_rect *inside;
+};
 
 struct poop_windows {
 	struct wlr_output_layout *layout;
@@ -61,13 +73,14 @@ struct poop_windows {
 	struct wlr_scene *scene;
 	struct wlr_scene_tree *tiles;
 	struct wlr_scene_tree *floating; // above all tiles
+	struct area area; // above all windows, where the held tile will go
 	struct wlr_scene_tree *popups; // above all windows
 	struct poop_desk *desk;
 	uint64_t last_id; // of a window or a monitor
 	struct wl_list windows; // window.link
 	struct wl_list monitors; // monitor.link
 	struct window *focused; // or NULL
-	struct window *held; // follows the mouse, or NULL
+	struct window *held; // by the mouse, or NULL
 	struct poop_activation *activation;
 	struct wlr_xdg_shell *shell; // NULL before the listeners exist
 	struct wl_listener layout_change;
@@ -161,20 +174,21 @@ static const float *border_color(const struct window *window) {
 	return window->wants_attention ? loud : dim;
 }
 
+static void place_rect(
+	struct wlr_scene_rect *rect, const struct poop_rect *place) {
+	wlr_scene_node_set_position(&rect->node, place->x, place->y);
+	wlr_scene_rect_set_size(rect, place->width, place->height);
+}
+
 static void draw(struct window *window, struct poop_rect place) {
 	bool has_border = !is_fullscreen(window);
 	struct poop_frame frame = poop_frame_divide(place, has_border ? BORDER : 0);
 	const struct poop_rect *inside = &frame.inside;
 	for (int i = 0; i < SIDES; i++) {
-		const struct poop_rect *side = &frame.sides[i];
-		struct wlr_scene_rect *rect = window->sides[i];
-		wlr_scene_node_set_position(&rect->node, side->x, side->y);
-		wlr_scene_rect_set_size(rect, side->width, side->height);
-		wlr_scene_rect_set_color(rect, border_color(window));
+		place_rect(window->sides[i], &frame.sides[i]);
+		wlr_scene_rect_set_color(window->sides[i], border_color(window));
 	}
-	wlr_scene_node_set_position(
-		&window->background->node, inside->x, inside->y);
-	wlr_scene_rect_set_size(window->background, inside->width, inside->height);
+	place_rect(window->background, inside);
 	wlr_scene_rect_set_color(window->background, has_border ? empty : black);
 	window->inside = *inside;
 	place_content(window);
@@ -230,6 +244,20 @@ static void let_go(struct poop_windows *windows) {
 		wlr_xdg_toplevel_set_resizing(toplevel, false);
 }
 
+// Shows where the tile that the mouse holds will go, or nothing.
+static void show_area(const struct poop_windows *windows) {
+	const struct area *area = &windows->area;
+	struct poop_rect place = {0, 0, 0, 0};
+	bool is_visible = poop_desk_preview(windows->desk, &place);
+	wlr_scene_node_set_enabled(&area->tree->node, is_visible);
+	if (!is_visible)
+		return;
+	struct poop_frame frame = poop_frame_divide(place, AREA_BORDER);
+	for (int i = 0; i < SIDES; i++)
+		place_rect(area->sides[i], &frame.sides[i]);
+	place_rect(area->inside, &frame.inside);
+}
+
 // Brings the screen in line with the desk.
 static void update(struct poop_windows *windows) {
 	if (windows->held != NULL && poop_desk_held(windows->desk) == 0) {
@@ -252,6 +280,7 @@ static void update(struct poop_windows *windows) {
 			draw(window, place);
 	}
 	stack(windows);
+	show_area(windows);
 }
 
 // The window that this one belongs to, or 0.
@@ -473,6 +502,7 @@ static void handle_drag(void *data, double x, double y) {
 
 static void handle_drag_end(void *data) {
 	struct poop_windows *windows = data;
+	poop_desk_drop(windows->desk);
 	let_go(windows);
 	update(windows);
 }
@@ -482,8 +512,9 @@ static int limit_with_border(int length) {
 	return length > 0 ? poop_frame_length(length, BORDER) : 0;
 }
 
-// Lets a window follow the mouse while the button is held, or only these sides
-// of it. It gets the focus, or what blocks it. False if it does not float.
+// Lets the mouse hold a window until the button is released, or only these
+// sides of it. The window gets the focus, or what blocks it. False if this is
+// not possible.
 static bool take(struct window *window, unsigned sides) {
 	struct poop_windows *windows = window->windows;
 	struct poop_desk *desk = windows->desk;
@@ -715,6 +746,22 @@ static bool share_windows(struct wl_display *display) {
 		wlr_xdg_foreign_v2_create(display, registry) != NULL;
 }
 
+// Creates what show_area() shows. False without memory. The caller releases
+// what exists so far.
+static bool create_area(struct area *area, struct wlr_scene_tree *parent) {
+	area->tree = wlr_scene_tree_create(parent);
+	if (area->tree == NULL)
+		return false;
+	wlr_scene_node_set_enabled(&area->tree->node, false);
+	for (int i = 0; i < SIDES; i++) {
+		area->sides[i] = wlr_scene_rect_create(area->tree, 0, 0, bright);
+		if (area->sides[i] == NULL)
+			return false;
+	}
+	area->inside = wlr_scene_rect_create(area->tree, 0, 0, area_color);
+	return area->inside != NULL;
+}
+
 enum poop_error poop_windows_create(struct poop_windows **out,
 	struct wl_display *display, struct wlr_scene *scene,
 	struct wlr_output_layout *layout, struct poop_input *input) {
@@ -730,9 +777,10 @@ enum poop_error poop_windows_create(struct poop_windows **out,
 	windows->desk = poop_desk_create();
 	windows->tiles = wlr_scene_tree_create(&scene->tree);
 	windows->floating = wlr_scene_tree_create(&scene->tree);
+	bool has_area = create_area(&windows->area, &scene->tree);
 	windows->popups = wlr_scene_tree_create(&scene->tree);
 	if (windows->desk != NULL && windows->tiles != NULL &&
-		windows->floating != NULL && windows->popups != NULL &&
+		windows->floating != NULL && has_area && windows->popups != NULL &&
 		share_windows(display) &&
 		wlr_xdg_wm_dialog_v1_create(display, DIALOG_VERSION) != NULL)
 		windows->shell = wlr_xdg_shell_create(display, SHELL_VERSION);
@@ -865,13 +913,13 @@ void poop_windows_click(struct poop_windows *windows, double x, double y) {
 bool poop_windows_grip(
 	struct poop_windows *windows, enum poop_grip grip, double x, double y) {
 	struct window *window = window_at(windows, x, y);
-	struct poop_rect place = {0, 0, 0, 0};
-	if (window == NULL || !poop_desk_find(windows->desk, window->id, &place))
+	if (window == NULL)
 		return false;
-	unsigned sides = 0;
-	if (grip == POOP_GRIP_RESIZE)
-		sides = poop_pull_sides(place, (int)floor(x), (int)floor(y));
-	return take(window, sides);
+	if (grip != POOP_GRIP_RESIZE)
+		return take(window, 0);
+	unsigned sides = poop_desk_sides_at(
+		windows->desk, window->id, (int)floor(x), (int)floor(y));
+	return sides != 0 && take(window, sides);
 }
 
 void poop_windows_destroy(struct poop_windows *windows) {
@@ -889,6 +937,8 @@ void poop_windows_destroy(struct poop_windows *windows) {
 		wlr_scene_node_destroy(&windows->popups->node);
 	if (windows->floating != NULL)
 		wlr_scene_node_destroy(&windows->floating->node);
+	if (windows->area.tree != NULL)
+		wlr_scene_node_destroy(&windows->area.tree->node);
 	if (windows->tiles != NULL)
 		wlr_scene_node_destroy(&windows->tiles->node);
 	poop_activation_destroy(windows->activation);

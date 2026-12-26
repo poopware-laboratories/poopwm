@@ -28,14 +28,25 @@ struct space {
 	poop_window fullscreen; // covers all of it, or 0
 };
 
-// What follows the mouse.
+// What the mouse holds.
 struct hold {
-	poop_window window; // one that floats and is not fullscreen, or 0
+	poop_window window; // one that is not fullscreen, or 0
 	unsigned sides; // the only ones that follow, or 0 for all of it
-	struct poop_limits limits; // for these sides
+	struct poop_limits limits; // for these sides, if it floats
 	struct poop_rect start; // where the window was at first
 	int x; // where the mouse was then
 	int y;
+	poop_monitor monitor; // where the mouse is now
+	int now_x;
+	int now_y;
+};
+
+// The sides of a window, in the order of enum poop_direction.
+static const unsigned side_of[] = {
+	[POOP_DIRECTION_LEFT] = POOP_SIDE_LEFT,
+	[POOP_DIRECTION_RIGHT] = POOP_SIDE_RIGHT,
+	[POOP_DIRECTION_UP] = POOP_SIDE_TOP,
+	[POOP_DIRECTION_DOWN] = POOP_SIDE_BOTTOM,
 };
 
 struct poop_desk {
@@ -210,15 +221,20 @@ static void release(struct poop_desk *desk, poop_window window) {
 		desk->hold.window = 0;
 }
 
-// Gives what floats to another monitor. Its sides can't follow the mouse there.
+// The window goes to another monitor. Its sides can't follow the mouse there.
+static void leave_monitor(struct poop_desk *desk, poop_window window) {
+	if (desk->hold.sides != 0)
+		release(desk, window);
+}
+
+// Gives what floats to another monitor.
 static void transfer(struct poop_desk *desk, struct floating *floating,
 	struct space *from, struct space *to) {
 	if (from == to)
 		return;
 	detach(from, floating);
 	attach(to, floating);
-	if (desk->hold.sides != 0)
-		release(desk, floating->window);
+	leave_monitor(desk, floating->window);
 }
 
 // Moves one of two lengths so that it is within the other, and shortens it if
@@ -335,8 +351,12 @@ static void hand_over(
 	poop_window focused = focused_in(brings_focus ? space : heir);
 	if (space == desk->current)
 		desk->current = heir;
+	poop_window held = desk->hold.window;
+	bool has_held = space_of(desk, held) == space;
 	if (!poop_layout_merge(heir->layout, space->layout))
 		return;
+	if (has_held)
+		leave_monitor(desk, held);
 	while (space->lowest != NULL) {
 		struct floating *floating = space->lowest;
 		move_along(floating, &space->place, &heir->place);
@@ -562,6 +582,7 @@ bool poop_desk_toggle_floating(struct poop_desk *desk) {
 	const struct poop_rect *place = &space->place;
 	floating->window = window;
 	floating->wish = center(place, place->width / 2, place->height * 3 / 4);
+	release(desk, window);
 	(void)poop_layout_remove(space->layout, window);
 	attach(space, floating);
 	focus_floating(desk, space, floating);
@@ -595,13 +616,50 @@ bool poop_desk_resize(struct poop_desk *desk, poop_window window,
 	return true;
 }
 
+static enum poop_direction opposite_of(enum poop_direction direction) {
+	static const enum poop_direction opposite[] = {
+		[POOP_DIRECTION_LEFT] = POOP_DIRECTION_RIGHT,
+		[POOP_DIRECTION_RIGHT] = POOP_DIRECTION_LEFT,
+		[POOP_DIRECTION_UP] = POOP_DIRECTION_DOWN,
+		[POOP_DIRECTION_DOWN] = POOP_DIRECTION_UP,
+	};
+	return opposite[direction];
+}
+
+// The sides of a tile that move instead of these: the opposite one if there is
+// no other tile beyond one of them. 0 if there is none on both.
+static unsigned find_borders(
+	const struct poop_layout *layout, poop_window window, unsigned sides) {
+	unsigned found = 0;
+	for (size_t i = 0; i < sizeof(side_of) / sizeof(side_of[0]); i++) {
+		enum poop_direction side = (enum poop_direction)i;
+		if ((sides & side_of[side]) == 0)
+			continue;
+		if (!poop_layout_has_border(layout, window, side))
+			side = opposite_of(side);
+		if (poop_layout_has_border(layout, window, side))
+			found |= side_of[side];
+	}
+	return found;
+}
+
 static bool begin_hold(struct poop_desk *desk, const struct hold *hold) {
 	const struct space *space = space_of(desk, hold->window);
-	const struct floating *floating = find_free(space, hold->window);
-	if (floating == NULL || space->monitor == 0)
+	if (space == NULL || space->monitor == 0 ||
+		space->fullscreen == hold->window)
+		return false;
+	struct poop_rect start = {0, 0, 0, 0};
+	const struct floating *floating = find_floating(space, hold->window);
+	if (floating != NULL)
+		start = fit(floating->wish, &space->place);
+	else if (!poop_layout_find(space->layout, hold->window, &start) ||
+		find_borders(space->layout, hold->window, hold->sides) != hold->sides)
 		return false;
 	desk->hold = *hold;
-	desk->hold.start = fit(floating->wish, &space->place);
+	desk->hold.start = start;
+	desk->hold.monitor = space->monitor;
+	desk->hold.now_x = hold->x;
+	desk->hold.now_y = hold->y;
 	return true;
 }
 
@@ -653,17 +711,38 @@ static void pull_held(const struct hold *hold, struct floating *floating,
 	}
 }
 
+// Moves the borders of a tile as far as the mouse has moved.
+static void pull_borders(
+	const struct hold *hold, struct poop_layout *layout, int x, int y) {
+	const struct poop_rect *start = &hold->start;
+	const int positions[] = {
+		[POOP_DIRECTION_LEFT] = start->x + x,
+		[POOP_DIRECTION_RIGHT] = start->x + start->width + x,
+		[POOP_DIRECTION_UP] = start->y + y,
+		[POOP_DIRECTION_DOWN] = start->y + start->height + y,
+	};
+	for (size_t i = 0; i < sizeof(side_of) / sizeof(side_of[0]); i++)
+		if ((hold->sides & side_of[i]) != 0)
+			(void)poop_layout_set_border(
+				layout, hold->window, (enum poop_direction)i, positions[i]);
+}
+
 void poop_desk_drag(
 	struct poop_desk *desk, poop_monitor monitor, int x, int y) {
-	const struct hold *hold = &desk->hold;
+	struct hold *hold = &desk->hold;
 	const struct space *space = space_of(desk, hold->window);
 	struct space *to = monitor != 0 ? find_space(desk, monitor) : NULL;
 	if (space == NULL || space->monitor == 0 || to == NULL)
 		return;
-	struct floating *floating = find_floating(space, hold->window);
+	hold->monitor = monitor;
+	hold->now_x = x;
+	hold->now_y = y;
 	x -= hold->x;
 	y -= hold->y;
-	if (hold->sides != 0)
+	struct floating *floating = find_floating(space, hold->window);
+	if (floating == NULL)
+		pull_borders(hold, space->layout, x, y);
+	else if (hold->sides != 0)
 		pull_held(hold, floating, &space->place, x, y);
 	else
 		carry(desk, floating, to, hold->start.x + x, hold->start.y + y);
@@ -671,20 +750,108 @@ void poop_desk_drag(
 
 unsigned poop_desk_sides_at(
 	const struct poop_desk *desk, poop_window window, int x, int y) {
-	(void)desk;
-	(void)window;
-	(void)x;
-	(void)y;
-	return 0;
+	const struct space *space = space_of(desk, window);
+	struct poop_rect place = {0, 0, 0, 0};
+	if (space == NULL || !poop_desk_find(desk, window, &place))
+		return 0;
+	unsigned sides = poop_pull_sides(place, x, y);
+	if (find_floating(space, window) != NULL)
+		return sides;
+	unsigned found = find_borders(space->layout, window, sides);
+	if (found != 0)
+		return found;
+	// Nothing moves that way here, so the user can only mean the other one.
+	if ((sides & (POOP_SIDE_LEFT | POOP_SIDE_RIGHT)) != 0)
+		sides =
+			y < place.y + place.height / 2 ? POOP_SIDE_TOP : POOP_SIDE_BOTTOM;
+	else
+		sides =
+			x < place.x + place.width / 2 ? POOP_SIDE_LEFT : POOP_SIDE_RIGHT;
+	return find_borders(space->layout, window, sides);
 }
 
-bool poop_desk_preview(const struct poop_desk *desk, struct poop_rect *place) {
-	(void)desk;
-	(void)place;
+// Where the tile that the mouse holds goes.
+struct target {
+	struct space *space;
+	poop_window window; // the one that is there, or 0 if the monitor is empty
+	unsigned side; // of that one, or 0 to trade places
+};
+
+static bool find_target(const struct poop_desk *desk, struct target *target) {
+	const struct hold *hold = &desk->hold;
+	const struct space *from = space_of(desk, hold->window);
+	struct space *space =
+		hold->monitor != 0 ? find_space(desk, hold->monitor) : NULL;
+	if (from == NULL || space == NULL || hold->sides != 0 ||
+		find_floating(from, hold->window) != NULL)
+		return false;
+	const struct poop_layout *layout = space->layout;
+	*target = (struct target){.space = space};
+	if (poop_layout_count(layout) == 0)
+		return true;
+	target->window = poop_layout_at(layout, hold->now_x, hold->now_y);
+	struct poop_rect place = {0, 0, 0, 0};
+	if (target->window == hold->window ||
+		!poop_layout_find(layout, target->window, &place))
+		return false;
+	target->side = poop_drop_side(place, hold->now_x, hold->now_y);
+	return true;
+}
+
+// Puts a window there that comes from this layout or from another one.
+static bool open_at(struct poop_layout *layout, poop_window window,
+	const struct target *target) {
+	if (target->window == 0)
+		return poop_layout_open(layout, window);
+	for (size_t i = 0; i < sizeof(side_of) / sizeof(side_of[0]); i++)
+		if (target->side == side_of[i])
+			return poop_layout_put_beside(
+				layout, window, target->window, (enum poop_direction)i);
 	return false;
 }
 
-void poop_desk_drop(struct poop_desk *desk) { (void)desk; }
+bool poop_desk_preview(const struct poop_desk *desk, struct poop_rect *place) {
+	struct target target;
+	if (!find_target(desk, &target))
+		return false;
+	const struct poop_layout *layout = target.space->layout;
+	if (target.window != 0 && target.side == 0)
+		return poop_layout_find(layout, target.window, place);
+	// The others move, too, so this tries it out.
+	struct poop_layout *copy = poop_layout_copy(layout);
+	if (copy == NULL)
+		return false;
+	poop_window window = desk->hold.window;
+	bool is_possible =
+		open_at(copy, window, &target) && poop_layout_find(copy, window, place);
+	poop_layout_destroy(copy);
+	return is_possible;
+}
+
+static void drop_at(struct poop_desk *desk, const struct target *target) {
+	poop_window window = desk->hold.window;
+	poop_window focused = poop_desk_focused(desk);
+	struct poop_layout *from = space_of(desk, window)->layout;
+	struct poop_layout *to = target->space->layout;
+	if (target->window != 0 && target->side == 0) {
+		if (!poop_layout_swap(from, window, to, target->window))
+			return;
+	} else {
+		if (!open_at(to, window, target))
+			return;
+		if (from != to)
+			(void)poop_layout_remove(from, window);
+	}
+	uncover(desk, target->space, window);
+	(void)poop_desk_focus(desk, focused);
+}
+
+void poop_desk_drop(struct poop_desk *desk) {
+	struct target target;
+	if (find_target(desk, &target))
+		drop_at(desk, &target);
+	poop_desk_let_go(desk);
+}
 
 void poop_desk_let_go(struct poop_desk *desk) { desk->hold.window = 0; }
 
@@ -773,16 +940,6 @@ static struct space *find_beside(
 		}
 	}
 	return best;
-}
-
-static enum poop_direction opposite_of(enum poop_direction direction) {
-	static const enum poop_direction opposite[] = {
-		[POOP_DIRECTION_LEFT] = POOP_DIRECTION_RIGHT,
-		[POOP_DIRECTION_RIGHT] = POOP_DIRECTION_LEFT,
-		[POOP_DIRECTION_UP] = POOP_DIRECTION_DOWN,
-		[POOP_DIRECTION_DOWN] = POOP_DIRECTION_UP,
-	};
-	return opposite[direction];
 }
 
 // Whether other is further in that direction, as seen from the middle of place.
@@ -934,6 +1091,7 @@ bool poop_desk_move(
 		!poop_layout_enter(space->layout, window, opposite_of(direction)))
 		return false;
 	(void)poop_layout_remove(from, window);
+	leave_monitor(desk, window);
 	uncover(desk, space, window);
 	focus_in(desk, space, window);
 	return true;
