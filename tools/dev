@@ -59,7 +59,10 @@ def same_tree(left, right):
 
 
 def share_subprojects(tree):
-    """Links our downloaded subprojects into another checkout if it pins the same ones."""
+    """Links our downloaded subprojects into another checkout if it pins the same ones.
+
+    Returns whether what was built there before is outdated."""
+    is_outdated = False
     for pin in (ROOT / "subprojects").glob("*.wrap"):
         name = pin.stem
         ours, theirs = ROOT / "subprojects", tree / "subprojects"
@@ -75,15 +78,20 @@ def share_subprojects(tree):
         if same:
             if link.exists():
                 shutil.rmtree(link)
+                # Our files can be older than what was built from its own ones, and Ninja only
+                # compares times.
+                is_outdated = True
             link.symlink_to(ours / name, target_is_directory=True)
     sync_subprojects(tree)
+    return is_outdated
 
 
 def replay_run(tree):
     """Builds another checkout and returns the result of each of its tests."""
     build = tree.parent / "build"
     try:
-        share_subprojects(tree)
+        if share_subprojects(tree):
+            shutil.rmtree(build, ignore_errors=True)
         setup(build, tree, [*DEBUG, c_args_option(march(not os.environ.get("CI")))], quiet=True)
         compile_all(build, quiet=True)
     except CommandFailed as failure:
