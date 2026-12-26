@@ -78,12 +78,70 @@ POOP_TEST(launcher, failure, a_session_that_is_gone_ends_nobody) {
 	close(ends[1]);
 }
 
+static struct poop_launcher_request with_token;
+
+static void expect_request(int fd, const char *token) {
+	assert_int_equal(
+		poop_launcher_receive(fd, &with_token), POOP_LAUNCHER_REQUEST);
+	assert_string_equal(with_token.argv[0], app[0]);
+	assert_string_equal(with_token.token, token);
+}
+
+POOP_TEST(launcher_token, normal, belongs_to_the_next_app) {
+	int ends[2];
+	assert_true(poop_launcher_open(ends));
+	assert_true(poop_launcher_send_token(ends[1], "abc"));
+	assert_true(poop_launcher_send(ends[1], app));
+	assert_true(poop_launcher_send(ends[1], app));
+	expect_request(ends[0], "abc");
+	expect_request(ends[0], "");
+	close(ends[0]);
+	close(ends[1]);
+}
+
+// The session can look in between.
+POOP_TEST(launcher_token, edge, may_arrive_first) {
+	int ends[2];
+	assert_true(poop_launcher_open(ends));
+	assert_true(poop_launcher_send_token(ends[1], "abc"));
+	for (int i = 0; i < 2; i++)
+		assert_int_equal(
+			poop_launcher_receive(ends[0], &with_token), POOP_LAUNCHER_NOTHING);
+	assert_true(poop_launcher_send(ends[1], app));
+	expect_request(ends[0], "abc");
+	// The app for the first one was never asked for.
+	assert_true(poop_launcher_send_token(ends[1], "abc"));
+	assert_true(poop_launcher_send_token(ends[1], "def"));
+	assert_true(poop_launcher_send(ends[1], app));
+	expect_request(ends[0], "def");
+	close(ends[0]);
+	close(ends[1]);
+}
+
+POOP_TEST(launcher_token, failure, nonsense_loses_only_the_token) {
+	int ends[2];
+	assert_true(poop_launcher_open(ends));
+	assert_false(poop_launcher_send_token(ends[1], ""));
+	assert_true(poop_launcher_send_token(ends[1], "abc"));
+	assert_int_equal(send(ends[1], "x", 1, 0), 1);
+	assert_true(poop_launcher_send(ends[1], app));
+	assert_int_equal(
+		poop_launcher_receive(ends[0], &with_token), POOP_LAUNCHER_NONSENSE);
+	expect_request(ends[0], "");
+	close(ends[0]);
+	assert_false(poop_launcher_send_token(ends[1], "abc")); // and no SIGPIPE
+	close(ends[1]);
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(launcher, normal, a_request_arrives),
 		POOP_CASE(launcher, edge, a_busy_session_blocks_nobody),
 		POOP_CASE(launcher, failure, nonsense_does_not_stop_the_next_one),
 		POOP_CASE(launcher, failure, a_session_that_is_gone_ends_nobody),
+		POOP_CASE(launcher_token, normal, belongs_to_the_next_app),
+		POOP_CASE(launcher_token, edge, may_arrive_first),
+		POOP_CASE(launcher_token, failure, nonsense_loses_only_the_token),
 	};
 	return POOP_RUN(cases);
 }

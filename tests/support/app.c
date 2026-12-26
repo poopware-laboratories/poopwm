@@ -835,6 +835,13 @@ void poop_app_open_covering(struct poop_app *app,
 	show_first_picture(window, color, 100, 100);
 }
 
+void poop_app_open_with_token(struct poop_app *app,
+	struct poop_app_window *window, uint32_t color, const char *token) {
+	create_toplevel(app, window);
+	poop_app_ask_for_focus(window, token);
+	show_first_picture(window, color, 100, 100);
+}
+
 void poop_app_hide(struct poop_app_window *window) {
 	wl_surface_attach(window->surface, NULL, 0, 0);
 	wl_surface_commit(window->surface);

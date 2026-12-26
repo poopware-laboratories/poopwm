@@ -74,6 +74,7 @@ foreach name : [
 	'log_tail',
 	'mode',
 	'options',
+	'proc_stat',
 	'protocol',
 	'pull',
 	'ready_message',
@@ -83,6 +84,7 @@ foreach name : [
 	'shared',
 	'shortcut',
 	'sync',
+	'ticket',
 	'unit_name',
 ]
 	test(
@@ -99,7 +101,17 @@ foreach name : [
 	)
 endforeach
 
-foreach name : ['desk', 'drop', 'floating', 'fullscreen', 'guest', 'layout', 'tiles', 'workspace']
+foreach name : [
+	'desk',
+	'drop',
+	'elsewhere',
+	'floating',
+	'fullscreen',
+	'guest',
+	'layout',
+	'tiles',
+	'workspace',
+]
 	test(
 		name,
 		executable(
@@ -275,6 +287,7 @@ foreach name, replaced : {
 	'mouse': [],
 	'power': ['calloc'],
 	'scaling': ['calloc'],
+	'starts': ['calloc', 'wl_client_get_credentials'],
 	'surfaces': ['calloc'],
 	'virtual_input': ['calloc'],
 	'windows': ['calloc'],

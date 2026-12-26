@@ -80,9 +80,9 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
   [design](docs/architecture.md#fullscreen-windows)
 - [x] **Workspaces:** nine on each monitor, with a shortcut for each\
   [design](docs/architecture.md#workspaces)
-- [ ] **Open where the app was started:** a window that takes long to open appears on the
-  workspace that is shown by then\
-  C, wlroots · needs workspaces
+- [x] **Open where the app was started:** a window that takes long to open waits on the
+  workspace where the user was, and does not disturb them\
+  [design](docs/architecture.md#where-a-window-opens)
 - [ ] **X11 apps** through Xwayland. Without systemd, the session has to end it after the
   apps: wlroots detaches it, so it becomes a child of the session\
   C, X11, wlroots · needs app windows

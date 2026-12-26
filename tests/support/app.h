@@ -206,6 +206,11 @@ void poop_app_cover(struct poop_app_window *window, struct wl_output *monitor);
 void poop_app_open_covering(struct poop_app *app,
 	struct poop_app_window *window, uint32_t color, struct wl_output *monitor);
 
+// Creates a window that shows this token before its first picture, as an app
+// does that another one has started.
+void poop_app_open_with_token(struct poop_app *app,
+	struct poop_app_window *window, uint32_t color, const char *token);
+
 // Draws nothing any more, so that the window disappears.
 void poop_app_hide(struct poop_app_window *window);
 

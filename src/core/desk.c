@@ -723,46 +723,115 @@ void poop_desk_remove_monitor(struct poop_desk *desk, poop_monitor monitor) {
 		settle_all(desk, closest->monitor);
 }
 
-bool poop_desk_open(struct poop_desk *desk, poop_window window) {
-	struct space *space = desk->current;
+static bool open_tile(
+	struct poop_desk *desk, struct space *space, poop_window window) {
 	if (space_of(desk, window) != NULL ||
 		!poop_layout_open(space->layout, window))
 		return false;
 	focus_fullscreen_tile(space);
 	if (is_uncovered(space, window))
-		focus_layout(desk, space);
+		focus_only_in(desk, space, window);
 	return true;
 }
 
-bool poop_desk_open_floating(struct poop_desk *desk, poop_window window,
-	poop_window owner, int width, int height) {
+bool poop_desk_open(struct poop_desk *desk, poop_window window) {
+	return open_tile(desk, desk->current, window);
+}
+
+// NULL if there is no such workspace, or without memory.
+static struct space *open_workspace(
+	struct poop_desk *desk, struct poop_workspace where) {
+	if (where.monitor == 0 || where.number < 1 ||
+		where.number > POOP_WORKSPACES)
+		return NULL;
+	struct space *space = find_workspace(desk, where.monitor, where.number);
+	const struct space *shown = find_shown(desk, where.monitor);
+	if (space != NULL || shown == NULL)
+		return space;
+	space = add_space(desk, where.number);
+	if (space == NULL)
+		return NULL;
+	space->monitor = where.monitor;
+	set_place(space, shown->place);
+	return space;
+}
+
+bool poop_desk_open_on(
+	struct poop_desk *desk, poop_window window, struct poop_workspace where) {
+	struct space *space = open_workspace(desk, where);
+	return open_tile(desk, space != NULL ? space : desk->current, window);
+}
+
+static bool open_floating(struct poop_desk *desk, struct space *space,
+	poop_window window, poop_window owner, const struct poop_rect *around,
+	int width, int height) {
 	if (window == 0 || space_of(desk, window) != NULL)
 		return false;
 	struct floating *floating = calloc(1, sizeof(*floating));
 	if (floating == NULL)
 		return false;
-	struct poop_rect around = desk->current->place;
-	struct space *space = desk->current;
-	if (poop_desk_find(desk, owner, &around))
-		space = space_of(desk, owner);
 	floating->window = window;
-	// So that nobody can belong to themselves in the end.
-	floating->owner = space_of(desk, owner) != NULL ? owner : 0;
-	floating->wish = center(&around, width, height);
+	floating->owner = owner;
+	floating->wish = center(around, width, height);
 	attach(space, floating);
-	if (!is_uncovered(space, window))
-		return true;
-	if (space->is_shown || space == desk->current)
-		focus_floating(desk, space, floating);
-	else
+	if (is_uncovered(space, window))
 		focus_only_in(desk, space, window);
 	return true;
+}
+
+bool poop_desk_open_floating(struct poop_desk *desk, poop_window window,
+	poop_window owner, int width, int height) {
+	struct poop_rect around = desk->current->place;
+	struct space *space = space_of(desk, owner);
+	// So that nobody can belong to themselves in the end.
+	if (space == NULL)
+		owner = 0;
+	if (space == NULL || !poop_desk_find(desk, owner, &around))
+		space = desk->current;
+	if (!open_floating(desk, space, window, owner, &around, width, height))
+		return false;
+	if (space->is_shown && is_uncovered(space, window))
+		desk->current = space;
+	return true;
+}
+
+bool poop_desk_open_floating_on(struct poop_desk *desk, poop_window window,
+	struct poop_workspace where, int width, int height) {
+	struct space *space = open_workspace(desk, where);
+	if (space == NULL)
+		space = desk->current;
+	return open_floating(desk, space, window, 0, &space->place, width, height);
 }
 
 struct poop_rect poop_desk_next_place(const struct poop_desk *desk) {
 	if (desk->current->monitor == 0)
 		return (struct poop_rect){0, 0, 0, 0};
 	return poop_layout_next_place(desk->current->layout);
+}
+
+struct poop_rect poop_desk_next_place_on(
+	const struct poop_desk *desk, struct poop_workspace where) {
+	const struct space *shown =
+		where.monitor != 0 ? find_shown(desk, where.monitor) : NULL;
+	if (shown == NULL)
+		return poop_desk_next_place(desk);
+	const struct space *space =
+		find_workspace(desk, where.monitor, where.number);
+	return space != NULL ? poop_layout_next_place(space->layout) : shown->place;
+}
+
+struct poop_workspace poop_desk_workspace(const struct poop_desk *desk) {
+	return (struct poop_workspace){
+		desk->current->monitor, desk->current->number};
+}
+
+bool poop_desk_find_workspace(const struct poop_desk *desk, poop_window window,
+	struct poop_workspace *workspace) {
+	const struct space *space = space_of(desk, window);
+	if (space == NULL || space->monitor == 0)
+		return false;
+	*workspace = (struct poop_workspace){space->monitor, space->number};
+	return true;
 }
 
 // Windows that belong to this one now belong to nobody.
@@ -1246,23 +1315,9 @@ bool poop_desk_focus(struct poop_desk *desk, poop_window window) {
 
 // The workspace with this number on the monitor with the focus. NULL without a
 // monitor or memory, or if there is no such number.
-static struct space *open_workspace(struct poop_desk *desk, int number) {
-	const struct space *current = desk->current;
-	if (current->monitor == 0 || number < 1 || number > POOP_WORKSPACES)
-		return NULL;
-	struct space *space = find_workspace(desk, current->monitor, number);
-	if (space != NULL)
-		return space;
-	space = add_space(desk, number);
-	if (space == NULL)
-		return NULL;
-	space->monitor = current->monitor;
-	set_place(space, current->place);
-	return space;
-}
-
 bool poop_desk_show_workspace(struct poop_desk *desk, int number) {
-	struct space *space = open_workspace(desk, number);
+	struct space *space = open_workspace(
+		desk, (struct poop_workspace){desk->current->monitor, number});
 	if (space == NULL)
 		return false;
 	show(desk, space);
@@ -1284,7 +1339,10 @@ static poop_window head_of(const struct poop_desk *desk,
 bool poop_desk_send_to_workspace(struct poop_desk *desk, int number) {
 	struct space *from = desk->current;
 	poop_window focused = focused_in(from);
-	struct space *to = focused != 0 ? open_workspace(desk, number) : NULL;
+	if (focused == 0)
+		return false;
+	struct space *to =
+		open_workspace(desk, (struct poop_workspace){from->monitor, number});
 	if (to == NULL || to == from)
 		return false;
 	make_way(desk, to);

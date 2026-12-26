@@ -3,38 +3,27 @@
 #include "poopwm/platform/activation.h"
 
 #include "poopwm/core/error.h"
+#include "poopwm/core/ticket.h"
 #include "poopwm/platform/press.h"
+#include "poopwm/platform/starts.h"
 
 #include <wayland-server-core.h>
 #include <wlr/types/wlr_compositor.h>
-#include <wlr/util/log.h>
 
-#include <fcntl.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include <sys/types.h>
-#include <unistd.h>
 #include <xdg-activation-v1-protocol.h>
 
-enum {
-	VERSION = 1,
-	RANDOM_SIZE = 16, // nobody guesses that many bytes
-	TOKEN_SIZE = 2 * RANDOM_SIZE + 1,
-};
+enum { VERSION = 1 };
 
 struct poop_activation {
 	struct wl_global *global;
 	const struct poop_press *press;
-	void (*handler)(void *data, struct wlr_surface *surface, bool is_wanted);
+	struct poop_starts *starts; // has all tokens
+	poop_activation_handler *handler;
 	void *data;
-	// Proves that the user's last press is the reason for something. Whoever
-	// has it may pass it on to another app.
-	char token[TOKEN_SIZE];
-	uint64_t token_press; // which press it is for, or 0
 };
 
 // An app that wants a token, and what it has said so far.
@@ -44,34 +33,6 @@ struct request {
 	uint32_t serial;
 	bool is_done;
 };
-
-static bool fill_token(char *token) {
-	unsigned char bytes[RANDOM_SIZE];
-	int file = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
-	if (file < 0)
-		return false;
-	bool has_all = read(file, bytes, sizeof(bytes)) == (ssize_t)sizeof(bytes);
-	close(file);
-	if (!has_all)
-		return false;
-	for (size_t i = 0; i < RANDOM_SIZE; i++)
-		(void)snprintf(token + 2 * i, 3, "%02x", bytes[i]);
-	return true;
-}
-
-// The one for the last press. NULL if there is no randomness.
-static const char *find_token(struct poop_activation *activation) {
-	uint64_t press = poop_press_count(activation->press);
-	if (activation->token_press == press)
-		return activation->token;
-	if (!fill_token(activation->token)) {
-		wlr_log(WLR_ERROR,
-			"Cannot read /dev/urandom, so no app can pass on the focus");
-		return NULL;
-	}
-	activation->token_press = press;
-	return activation->token;
-}
 
 static void handle_destroy(
 	struct wl_client *client, struct wl_resource *resource) {
@@ -121,11 +82,12 @@ static void handle_commit(
 	if (request == NULL)
 		return;
 	request->is_done = true;
-	struct poop_activation *activation = request->activation;
+	const struct poop_activation *activation = request->activation;
 	const char *token = NULL;
 	if (request->has_serial &&
 		poop_press_reached(activation->press, client, request->serial))
-		token = find_token(activation);
+		token = poop_starts_note_from(
+			activation->starts, client, poop_press_count(activation->press));
 	// The app may not learn that its token is worth nothing, but has to be able
 	// to use it. We still want to hear from the window.
 	xdg_activation_token_v1_send_done(
@@ -170,11 +132,12 @@ static void handle_activate(struct wl_client *client,
 	(void)client;
 	const struct poop_activation *activation =
 		wl_resource_get_user_data(resource);
-	bool is_wanted = activation->token_press != 0 &&
-		activation->token_press == poop_press_count(activation->press) &&
-		strcmp(token, activation->token) == 0;
-	activation->handler(
-		activation->data, wlr_surface_from_resource(surface), is_wanted);
+	struct poop_ticket *ticket = poop_starts_find(activation->starts, token);
+	// Proves that the user's last press is the reason.
+	bool is_wanted =
+		ticket != NULL && ticket->press == poop_press_count(activation->press);
+	activation->handler(activation->data, wlr_surface_from_resource(surface),
+		ticket, is_wanted);
 }
 
 static const struct xdg_activation_v1_interface calls = {
@@ -196,13 +159,13 @@ static void handle_bind(
 
 enum poop_error poop_activation_create(struct poop_activation **out,
 	struct wl_display *display, const struct poop_press *press,
-	void (*handler)(void *data, struct wlr_surface *surface, bool is_wanted),
-	void *data) {
+	struct poop_starts *starts, poop_activation_handler *handler, void *data) {
 	*out = NULL;
 	struct poop_activation *activation = calloc(1, sizeof(*activation));
 	if (activation == NULL)
 		return POOP_ERR_MEMORY;
 	activation->press = press;
+	activation->starts = starts;
 	activation->handler = handler;
 	activation->data = data;
 	activation->global = wl_global_create(display, &xdg_activation_v1_interface,

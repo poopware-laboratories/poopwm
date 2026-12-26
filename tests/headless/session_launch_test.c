@@ -70,8 +70,47 @@ POOP_TEST(session_launch, failure, a_missing_program_is_named) {
 }
 
 POOP_TEST(session_launch, failure, nonsense_does_no_harm) {
-	struct poop_process session = start_with_request("|x");
+	struct poop_process session = start_with_request("||x");
 	poop_expect_message(&session, "a request that makes no sense");
+	poop_log_out(&session, "");
+	poop_services_forget_log();
+}
+
+// The session has an old one itself, as in a terminal that passes it on.
+static struct poop_process start_with_token(const char *token) {
+	setenv("FAKE_TOKEN", token, 1);
+	setenv("XDG_ACTIVATION_TOKEN", "old", 1);
+	struct poop_process session = start_with_request(
+		"/bin/sh|-c|echo \"token=$XDG_ACTIVATION_TOKEN.\" >>\"$SERVICES_LOG\"");
+	unsetenv("FAKE_TOKEN");
+	unsetenv("XDG_ACTIVATION_TOKEN");
+	return session;
+}
+
+POOP_TEST(session_token, normal, the_app_finds_it) {
+	struct poop_process session = start_with_token("abc");
+	assert_true(poop_services_wait_for("token=abc.\n", 1));
+	poop_log_out(&session, "");
+	poop_services_forget_log();
+}
+
+// Otherwise it could have the place of the first one.
+POOP_TEST(session_token, edge, the_next_app_does_not) {
+	struct poop_process session = start_with_token("abc");
+	assert_true(poop_services_wait_for("token=.\n", 1));
+	assert_true(poop_services_wait_for("token=abc.\n", 1));
+	poop_log_out(&session, "");
+	assert_int_equal(poop_services_count("token="), 2);
+	poop_services_forget_log();
+}
+
+POOP_TEST(session_token, failure, an_empty_one_starts_the_app_without_it) {
+	struct poop_process session = start_with_token("empty");
+	assert_true(poop_services_wait_for("token=.\n", 2));
+	poop_log_out(&session, "");
+	poop_services_forget_log();
+	session = start_with_token("abc");
+	assert_true(poop_services_wait_for("token=abc.\n", 1));
 	poop_log_out(&session, "");
 	poop_services_forget_log();
 }
@@ -84,6 +123,10 @@ int main(void) {
 		POOP_CASE(session_launch, edge, apps_outlive_a_crash),
 		POOP_CASE(session_launch, failure, a_missing_program_is_named),
 		POOP_CASE(session_launch, failure, nonsense_does_no_harm),
+		POOP_CASE(session_token, normal, the_app_finds_it),
+		POOP_CASE(session_token, edge, the_next_app_does_not),
+		POOP_CASE(
+			session_token, failure, an_empty_one_starts_the_app_without_it),
 	};
 	int failed = POOP_RUN(cases);
 	poop_session_tests_end();

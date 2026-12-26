@@ -320,6 +320,18 @@ POOP_TEST(services, normal, apps_get_the_environment_of_the_session) {
 	poop_desktop_stop(&desktop);
 }
 
+// Tells us later where the app was started.
+POOP_TEST(services, normal, an_app_gets_its_token) {
+	struct poop_desktop desktop = poop_desktop_start();
+	setenv("FAKE_TOKEN", "abc", 1);
+	struct poop_process session = start_with_app("/bin/sh");
+	unsetenv("FAKE_TOKEN");
+	const char *const parts[] = {" XDG_ACTIVATION_TOKEN=abc"};
+	expect_parts(read_app(), parts, 1);
+	poop_log_out(&session, "");
+	poop_desktop_stop(&desktop);
+}
+
 // systemd wants to know where it is from the root.
 POOP_TEST(services, edge, a_relative_path_still_finds_the_app) {
 	const char *program = poop_require_env("FAKE_SERVICE");
@@ -488,6 +500,7 @@ int main(void) {
 		POOP_CASE(services, normal, systemd_starts_apps_for_the_compositor),
 		POOP_CASE(services, normal, apps_run_as_they_would_without_systemd),
 		POOP_CASE(services, normal, apps_get_the_environment_of_the_session),
+		POOP_CASE(services, normal, an_app_gets_its_token),
 		POOP_CASE(services, edge, a_relative_path_still_finds_the_app),
 		POOP_CASE(services, edge, logout_ends_apps_in_safe_mode),
 		POOP_CASE(services, edge, a_canceled_job_is_not_the_end_of_ours),
