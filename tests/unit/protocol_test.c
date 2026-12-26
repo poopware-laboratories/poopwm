@@ -21,6 +21,13 @@ POOP_TEST(protocol_harmless, normal, what_apps_need_is) {
 	assert_false(poop_protocol_is_harmless("wp_security_context_manager_v1"));
 }
 
+// They only say how the app's own pictures are meant.
+POOP_TEST(protocol_harmless, normal, colors_are) {
+	assert_true(poop_protocol_is_harmless("wp_color_manager_v1"));
+	assert_true(
+		poop_protocol_is_harmless("wp_color_representation_manager_v1"));
+}
+
 POOP_TEST(protocol_harmless, edge, only_the_exact_name_counts) {
 	assert_true(poop_protocol_is_harmless("wl_seat"));
 	assert_false(poop_protocol_is_harmless("wl_sea"));
@@ -40,6 +47,7 @@ POOP_TEST(protocol_harmless, failure, one_that_nobody_has_judged_is_not) {
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(protocol_harmless, normal, what_apps_need_is),
+		POOP_CASE(protocol_harmless, normal, colors_are),
 		POOP_CASE(protocol_harmless, edge, only_the_exact_name_counts),
 		POOP_CASE(
 			protocol_harmless, failure, one_that_nobody_has_judged_is_not),

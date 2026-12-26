@@ -20,6 +20,7 @@ lld
 llvm
 make
 mesa-dev
+mesa-vulkan-swrast
 meson
 musl-dev
 pixman-dev

@@ -18,6 +18,7 @@
 #include <wlr/backend/headless.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
+#include <wlr/render/wlr_texture.h>
 #include <wlr/types/wlr_buffer.h>
 #include <wlr/types/wlr_damage_ring.h>
 #include <wlr/types/wlr_output.h>
@@ -25,10 +26,12 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
 
+#include <drm_fourcc.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 static void handle_shortcut(void *data, enum poop_shortcut shortcut) {
 	struct poop_stage *stage = data;
@@ -148,6 +151,39 @@ void poop_stage_draw(struct poop_stage *stage) {
 	poop_input_look_again(stage->input);
 }
 
+// The pixels of a buffer, without gaps between the rows. The caller frees them.
+static uint32_t *read_pixels(
+	const struct poop_stage *stage, struct wlr_buffer *buffer) {
+	size_t width = (size_t)buffer->width;
+	size_t height = (size_t)buffer->height;
+	uint32_t *pixels = calloc(width * height, sizeof(*pixels));
+	assert_non_null(pixels);
+	void *data = NULL;
+	uint32_t format = 0;
+	size_t stride = 0;
+	if (wlr_buffer_begin_data_ptr_access(
+			buffer, WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format, &stride)) {
+		for (size_t y = 0; y < height; y++)
+			memcpy(pixels + y * width, (const char *)data + y * stride,
+				width * sizeof(*pixels));
+		wlr_buffer_end_data_ptr_access(buffer);
+		return pixels;
+	}
+	// Vulkan may keep it where only a GPU looks.
+	struct wlr_texture *texture =
+		wlr_texture_from_buffer(stage->renderer, buffer);
+	assert_non_null(texture);
+	const struct wlr_texture_read_pixels_options options = {
+		.data = pixels,
+		// NOLINTNEXTLINE(bugprone-signed-bitwise): a macro of libdrm
+		.format = DRM_FORMAT_XRGB8888,
+		.stride = (uint32_t)(width * sizeof(*pixels)),
+	};
+	assert_true(wlr_texture_read_pixels(texture, &options));
+	wlr_texture_destroy(texture);
+	return pixels;
+}
+
 uint32_t *poop_stage_look(
 	struct poop_stage *stage, struct wlr_output *monitor) {
 	struct wlr_scene_output *output =
@@ -159,12 +195,7 @@ uint32_t *poop_stage_look(
 	wlr_output_state_init(&state);
 	assert_true(wlr_scene_output_build_state(output, &state, NULL));
 	assert_non_null(state.buffer);
-	void *data = NULL;
-	uint32_t format = 0;
-	size_t stride = 0;
-	assert_true(wlr_buffer_begin_data_ptr_access(state.buffer,
-		WLR_BUFFER_DATA_PTR_ACCESS_READ, &data, &format, &stride));
-	const uint32_t *pixels = data;
+	uint32_t *pixels = read_pixels(stage, state.buffer);
 	// The monitor may show a part of an app's buffer directly, at this place.
 	// Otherwise, both are empty, and mean all of it. The rest is black.
 	const struct wlr_buffer *buffer = state.buffer;
@@ -184,11 +215,11 @@ uint32_t *poop_stage_look(
 				continue;
 			double column = part.x + (x - box.x + 0.5) * part.width / box.width;
 			double row = part.y + (y - box.y + 0.5) * part.height / box.height;
-			*next = pixels[(size_t)row * (stride / sizeof(*pixels)) +
-				(size_t)column];
+			*next =
+				pixels[(size_t)row * (size_t)buffer->width + (size_t)column];
 		}
 	}
-	wlr_buffer_end_data_ptr_access(state.buffer);
+	free(pixels);
 	wlr_output_state_finish(&state);
 	return copy;
 }

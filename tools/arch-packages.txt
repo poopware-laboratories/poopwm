@@ -33,6 +33,7 @@ shfmt
 systemd-libs
 vulkan-headers
 vulkan-icd-loader
+vulkan-swrast
 wayland
 wayland-protocols
 xcb-util-errors

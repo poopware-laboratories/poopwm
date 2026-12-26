@@ -119,6 +119,8 @@ endforeach
 app_headers = []
 foreach name, folder : {
 	'alpha-modifier-v1': 'staging/alpha-modifier',
+	'color-management-v1': 'staging/color-management',
+	'color-representation-v1': 'staging/color-representation',
 	'cursor-shape-v1': 'staging/cursor-shape',
 	'ext-data-control-v1': 'staging/ext-data-control',
 	'ext-idle-notify-v1': 'staging/ext-idle-notify',
@@ -237,11 +239,21 @@ test(
 )
 
 # With the functions that a test replaces, so that they can fail.
+# Only Vulkan can convert colors. Mesa's lavapipe does that without a GPU.
+vulkan_env = test_env
+vulkan_env.set('WLR_RENDERER', 'vulkan')
+vulkan_env.set('WLR_RENDERER_FORCE_SOFTWARE', '1')
+vulkan_env.set('VK_LOADER_DRIVERS_SELECT', '*lvp*')
+# Lavapipe keeps some memory until the process ends. If the loader unloaded it, that
+# would look like a leak.
+vulkan_env.set('VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING', '1')
+
 foreach name, replaced : {
 	'activation': ['calloc', 'read', '__read_chk'],
 	'app_input': ['calloc'],
 	'capture': ['calloc'],
 	'clipboard_manager': ['calloc'],
+	'colors': [],
 	'dialogs': ['calloc'],
 	'exchange': ['calloc'],
 	'fullscreen_apps': [],
@@ -255,6 +267,10 @@ foreach name, replaced : {
 	'windows': ['calloc'],
 	'workspaces': ['calloc'],
 }
+	# That build has no Vulkan.
+	if name == 'colors' and 'memory' in get_option('b_sanitize')
+		continue
+	endif
 	link_args = []
 	foreach function : replaced
 		link_args += '-Wl,--wrap=' + function
@@ -275,7 +291,7 @@ foreach name, replaced : {
 			dependencies: [platform_dep, mimalloc_dep, cmocka_dep, app_dep],
 			link_args: link_args,
 		),
-		env: test_env,
+		env: name == 'colors' ? vulkan_env : test_env,
 		protocol: 'tap',
 	)
 endforeach
