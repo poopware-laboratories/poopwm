@@ -301,6 +301,42 @@ foreach name, replaced : {
 	)
 endforeach
 
+# The build for the memory sanitizer has no DRM backend.
+if 'memory' not in get_option('b_sanitize')
+	tty_link_args = []
+	foreach name : [
+		'drmFreeVersion',
+		'drmGetCap',
+		'drmGetDeviceNameFromFd2',
+		'drmGetVersion',
+		'drmIsMaster',
+		'drmModeFreeResources',
+		'drmModeGetResources',
+		'drmSetClientCap',
+		'libseat_close_device',
+	]
+		tty_link_args += '-Wl,--wrap=' + name
+	endforeach
+	test(
+		'tty',
+		executable(
+			'tty_test',
+			'headless/tty_test.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [
+				wlroots_dep,
+				mimalloc_dep,
+				cmocka_dep,
+				dependency('libdrm').partial_dependency(compile_args: true, includes: true).as_system(),
+			],
+			link_args: tty_link_args,
+		),
+		env: test_env,
+		protocol: 'tap',
+	)
+endif
+
 test(
 	'listen_socket',
 	executable(
