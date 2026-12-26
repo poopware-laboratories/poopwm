@@ -251,6 +251,8 @@ static void handle_output_frame(struct wl_listener *listener, void *data) {
 	enum poop_pace pace = POOP_PACE_STEADY;
 	if (poop_windows_cover(output->server->windows, output->output))
 		pace = POOP_PACE_VARYING;
+	if (poop_windows_tear(output->server->windows, output->output))
+		pace = POOP_PACE_TEARING;
 	(void)poop_monitor_draw(output->scene_output, pace);
 	// What has changed may be below the cursor.
 	poop_input_look_again(output->server->input);
