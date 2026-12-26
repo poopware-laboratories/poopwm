@@ -105,7 +105,7 @@ POOP_TEST(session_token, edge, the_next_app_does_not) {
 }
 
 POOP_TEST(session_token, failure, an_empty_one_starts_the_app_without_it) {
-	struct poop_process session = start_with_token("");
+	struct poop_process session = start_with_token("empty");
 	assert_true(poop_services_wait_for("token=.\n", 2));
 	poop_log_out(&session, "");
 	poop_services_forget_log();

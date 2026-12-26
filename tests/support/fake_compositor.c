@@ -10,10 +10,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-enum {
-	EXIT_NO_HOST = 3,
-	MESSAGE_SIZE = 1024, // plenty for what tests ask for
-};
+enum { EXIT_NO_HOST = 3 };
 
 static const char *variable(const char *name) {
 	const char *value = getenv(name);
@@ -67,36 +64,29 @@ static void announce(int argc, char *argv[], bool wants_priority) {
 			wants_priority ? "PRIORITY=normal\n" : "");
 }
 
-// Puts the text behind what is in the message already. Returns the new length,
-// or 0 if there is no room.
-static size_t append(
-	char message[MESSAGE_SIZE], size_t length, const char *text) {
-	size_t size = strlen(text) + 1;
-	if (size > MESSAGE_SIZE - length)
-		return 0;
-	memcpy(message + length, text, size);
-	return length + size;
-}
-
 // Asks for the app in $FAKE_LAUNCH, with a "|" after each argument but the
-// last. $FAKE_TOKEN is for that app only, so another one follows without it.
+// last. If $FAKE_TOKEN is "abc" or "empty", that is its token. It is for that
+// app only, so another one follows without it.
 static void ask_for_app(int argc, char *argv[]) {
 	const char *request = getenv("FAKE_LAUNCH");
 	int fd = descriptor(argc, argv, "--launch-fd");
-	char data[MESSAGE_SIZE];
-	size_t length = request != NULL ? append(data, 0, request) : 0;
-	if (fd < 0 || length == 0)
+	char data[1024];
+	if (request == NULL || fd < 0 || strlen(request) >= sizeof(data))
 		return;
+	size_t length = strlen(request) + 1;
+	memcpy(data, request, length);
 	for (size_t i = 0; i < length; i++)
 		if (data[i] == '|')
 			data[i] = '\0';
 	const char *token = getenv("FAKE_TOKEN");
 	if (token != NULL) {
-		char message[MESSAGE_SIZE] = ""; // a token follows an empty text
-		size_t token_length = append(message, 1, token);
-		if (token_length == 0)
-			return;
-		(void)!send(fd, message, token_length, 0);
+		// It follows an empty text.
+		static const char some[] = "\0abc";
+		static const char empty[] = "\0";
+		if (strcmp(token, "empty") == 0)
+			(void)!send(fd, empty, sizeof(empty), 0);
+		else
+			(void)!send(fd, some, sizeof(some), 0);
 		(void)!send(fd, data, length, 0);
 	}
 	(void)!send(fd, data, length, 0);
