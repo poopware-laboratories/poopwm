@@ -81,8 +81,8 @@ in a `refactor:` commit that includes the new pin, so that each commit builds.
 6. Run the black-box tests on the final programs, `build/release/poopwm` and
    `build/release/poopwm-session`.
 
-`poopwm-session` gets ThinLTO and hardening, but no profile and no BOLT, because it
-sleeps almost all the time.
+`poopwm-session` and `poopwm-x11` get ThinLTO and hardening, but no profile and no BOLT,
+because they sleep almost all the time.
 
 BOLT uses instrumentation because not every CPU can record branches. The profiles
 come from the headless backend, so they say nothing about DRM or GPU rendering.

@@ -30,7 +30,8 @@ short names for people, and passes them on.
 |---|---|
 | `src/core/`, `include/poopwm/core/` | Pure logic. Never includes Wayland, wlroots or platform headers |
 | `src/platform/`, `include/poopwm/platform/` | Everything that touches Wayland or wlroots |
-| `src/main.c`, `src/session.c` | The programs `poopwm` and `poopwm-session` |
+| `src/x11/`, `include/poopwm/x11/` | Everything that speaks X11, for `poopwm-x11` alone |
+| `src/main.c`, `src/session.c`, `src/x11.c` | The programs `poopwm`, `poopwm-session` and `poopwm-x11` |
 | `tests/unit/`, `tests/headless/` | Tests without and with a running compositor |
 | `protocols/` | Wayland protocols of our own |
 | `data/` | What gets installed besides the programs |

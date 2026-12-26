@@ -83,9 +83,9 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
 - [x] **Open where the app was started:** a window that takes long to open waits on the
   workspace where the user was, and does not disturb them\
   [design](docs/architecture.md#where-a-window-opens)
-- [ ] **X11 apps** through Xwayland and a helper of our own. `poopwm` can show their windows.
-  What is missing: the helper itself, its start by the session, the clipboard, sharp text on
-  monitors with a scale, and an X server of its own for each Flatpak app\
+- [ ] **X11 apps** through Xwayland and a helper of our own. They run, with everything that
+  windows can do. What is missing: the clipboard, drag and drop, sharp text on monitors with
+  a scale, games that switch the resolution, and an X server of its own for each Flatpak app\
   C, X11, wlroots · [design](docs/architecture.md#x11-apps)
 - [ ] **Bars, launchers and wallpapers** as programs of their own\
   C, wlroots · needs monitors · [design](docs/decisions/0006-processes-and-threads.md)
