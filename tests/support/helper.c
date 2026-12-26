@@ -76,7 +76,8 @@ static void remove_folder(struct poop_helper *helper) {
 
 void poop_helper_start(
 	struct poop_helper *helper, struct wl_display *display, bool has_xwayland) {
-	*helper = (struct poop_helper){.display = display};
+	*helper = (struct poop_helper){
+		.display = display, .patience_ms = POOP_TIMEOUT_MS};
 	make_folder(helper);
 	char path[PATH_SIZE];
 	join(path, helper->folder, ".X11-unix");
@@ -132,8 +133,8 @@ void poop_helper_expect_failure(struct poop_helper *helper, const char *text) {
 }
 
 void poop_helper_turn(struct poop_helper *helper, int turn) {
-	if (turn >= POOP_TIMEOUT_MS / TURN_MS)
-		fail_msg("nothing has happened for %d ms", POOP_TIMEOUT_MS);
+	if (turn >= helper->patience_ms / TURN_MS)
+		fail_msg("nothing has happened for %d ms", helper->patience_ms);
 	wl_display_flush_clients(helper->display);
 	(void)wl_event_loop_dispatch(
 		wl_display_get_event_loop(helper->display), TURN_MS);

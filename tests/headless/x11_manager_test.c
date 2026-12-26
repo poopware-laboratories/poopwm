@@ -4,6 +4,7 @@
 #include "devices.h"
 #include "helper.h"
 #include "poop_test.h"
+#include "process.h"
 #include "stage.h"
 #include "x11_app.h"
 
@@ -262,6 +263,28 @@ POOP_TEST(x11_app_window, edge, its_number_can_be_used_again) {
 	press_close();
 	poop_x11_app_sync(&app);
 	assert_int_equal(green.close_requests, 1);
+	log_out();
+}
+
+// The next thing that happens would reveal it, but maybe nothing does.
+POOP_TEST(x11_app_window, edge, is_heard_while_the_helper_writes) {
+	char *usual = strdup(poop_require_env("POOPWM_X11_BINARY"));
+	assert_non_null(usual);
+	const char *slow = poop_require_env("POOPWM_X11_SLOW_BINARY");
+	assert_int_equal(setenv("POOPWM_X11_BINARY", slow, 1), 0);
+	log_in();
+	assert_int_equal(setenv("POOPWM_X11_BINARY", usual, 1), 0);
+	free(usual);
+	helper.patience_ms = 2000; // it needs a tenth of a second
+	poop_x11_app_sync(&app);
+	// The helper asks for news of each window. As soon as the server has
+	// answered us, it knows of this one, and waits before it writes that.
+	poop_x11_app_create(&app, &red, RED, 200, 100);
+	(void)poop_x11_app_focused(&app);
+	poop_x11_app_sync(&app);
+	helper.patience_ms = POOP_TIMEOUT_MS;
+	poop_x11_app_show(&red);
+	expect_whole_tile(&red, RED);
 	log_out();
 }
 
@@ -920,6 +943,8 @@ int main(void) {
 		POOP_CASE(x11_app_mouse, edge, or_pull_at_a_corner),
 		POOP_CASE(x11_app_mouse, edge, stops_at_new_limits),
 		POOP_CASE(x11_app_mouse, failure, not_without_a_button),
+		// If it fails, its helper keeps running and slows down all others.
+		POOP_CASE(x11_app_window, edge, is_heard_while_the_helper_writes),
 	};
 	return POOP_RUN(cases);
 }

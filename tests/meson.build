@@ -334,6 +334,20 @@ endforeach
 if 'memory' not in get_option('b_sanitize')
 	x11_env = test_env
 	x11_env.set('POOPWM_X11_BINARY', x11_exe.full_path())
+	slow_x11_exe = executable(
+		'poopwm-x11-slow',
+		'support/slow_x11.c',
+		objects: x11_exe.extract_all_objects(recursive: true),
+		c_args: test_c_args,
+		link_args: ['-Wl,--wrap=xcb_flush'],
+		dependencies: [
+			platform_dep,
+			mimalloc_dep,
+			dependency('wayland-client').as_system(),
+			xcb_deps,
+		],
+	)
+	x11_env.set('POOPWM_X11_SLOW_BINARY', slow_x11_exe.full_path())
 	foreach name : ['x11_helper', 'x11_manager']
 		test(
 			name,
@@ -361,7 +375,7 @@ if 'memory' not in get_option('b_sanitize')
 				],
 			),
 			env: x11_env,
-			depends: x11_exe,
+			depends: [x11_exe, slow_x11_exe],
 			protocol: 'tap',
 		)
 	endforeach

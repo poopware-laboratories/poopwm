@@ -22,6 +22,7 @@ struct poop_helper {
 	struct poop_process process;
 	struct poop_x11_socket listener;
 	char folder[128]; // all files are here
+	int patience_ms; // before a test that waits for something fails
 };
 
 // Starts it. Xwayland is replaced by a script that counts, and then becomes the
