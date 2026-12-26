@@ -8,6 +8,7 @@
 #include "poopwm/platform/activation.h"
 #include "poopwm/platform/input.h"
 #include "poopwm/platform/popup.h"
+#include "poopwm/platform/press.h"
 #include "poopwm/platform/surfaces.h"
 
 #include <wayland-server-core.h>
@@ -350,6 +351,15 @@ static void handle_request_maximize(struct wl_listener *listener, void *data) {
 	answer(window);
 }
 
+// Whether an app can cover its monitor now. Otherwise, one in the background
+// could take the keys while the user types.
+static bool may_cover(const struct window *window) {
+	const struct poop_windows *windows = window->windows;
+	return !poop_desk_takes_focus(windows->desk, window->id) ||
+		poop_press_was_in(poop_input_press(windows->input),
+			wl_resource_get_client(window->toplevel->resource));
+}
+
 static void handle_request_fullscreen(
 	struct wl_listener *listener, void *data) {
 	(void)data;
@@ -357,8 +367,12 @@ static void handle_request_fullscreen(
 		wl_container_of(listener, window, request_fullscreen);
 	const struct wlr_xdg_toplevel *toplevel = window->toplevel;
 	if (toplevel->base->surface->mapped) {
-		(void)poop_desk_set_fullscreen(
-			window->windows->desk, window->id, toplevel->requested.fullscreen);
+		bool wants_it = toplevel->requested.fullscreen;
+		if (wants_it && !may_cover(window))
+			window->wants_attention = true;
+		else
+			(void)poop_desk_set_fullscreen(
+				window->windows->desk, window->id, wants_it);
 		update(window->windows);
 	} else if (toplevel->base->initialized) {
 		announce_size(window);

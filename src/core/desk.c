@@ -125,16 +125,23 @@ static void bring_to_front(struct space *space, struct floating *floating) {
 	*link = raised.lowest;
 }
 
-// Whether nothing covers the window. A fullscreen one covers all but its own
-// dialogs, and theirs.
-static bool is_uncovered(const struct space *space, poop_window window) {
-	while (space->fullscreen != 0 && window != space->fullscreen) {
+// Whether it is this owner, or one of its dialogs, or of theirs.
+static bool belongs_to(
+	const struct space *space, poop_window window, poop_window owner) {
+	while (window != owner) {
 		const struct floating *floating = find_floating(space, window);
 		if (floating == NULL)
 			return false;
 		window = floating->owner;
 	}
 	return true;
+}
+
+// Whether nothing covers the window. A fullscreen one covers all but its own
+// dialogs, and theirs.
+static bool is_uncovered(const struct space *space, poop_window window) {
+	return space->fullscreen == 0 ||
+		belongs_to(space, window, space->fullscreen);
 }
 
 // The floating window that had the focus last, or NULL. It is not a covered
@@ -472,6 +479,13 @@ bool poop_desk_set_fullscreen(
 		end_fullscreen(desk, space);
 	}
 	return true;
+}
+
+bool poop_desk_takes_focus(const struct poop_desk *desk, poop_window window) {
+	const struct space *space = space_of(desk, window);
+	if (space == NULL || space != desk->current)
+		return false;
+	return !belongs_to(space, focused_in(space), window);
 }
 
 bool poop_desk_floats(const struct poop_desk *desk, poop_window window) {

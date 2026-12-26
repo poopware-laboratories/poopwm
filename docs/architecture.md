@@ -351,6 +351,9 @@ same for any window. There is at most one on each monitor: the next one replaces
 
 - **It keeps its place** in the layout, or its size if it floats, and goes back there. The
   others learn at once if their size changes behind it, so they are ready afterwards.
+- **An app in the background** can't cover the window with the focus, or it would get what
+  the user types. Its border changes color instead. It can if the last click or key went to
+  the same app, such as for the slides of a talk after a click in the notes.
 - **Only its own dialogs** can be seen above it. Other windows open behind it, and don't get
   the focus.
 - **The focus** is never on a window that is covered. If it goes to one all the same, such
