@@ -83,11 +83,37 @@ static void drop_offer(struct wl_data_offer **offer) {
 	*offer = NULL;
 }
 
+static void handle_type(
+	void *data, struct wl_data_offer *offer, const char *type) {
+	struct poop_exchange *exchange = data;
+	if (offer != exchange->newest)
+		return;
+	size_t used = strlen(exchange->newest_types);
+	(void)snprintf(exchange->newest_types + used,
+		sizeof(exchange->newest_types) - used, "%s ", type);
+}
+
+// What the source allows, and what will be done with it.
+static void ignore_actions(
+	void *data, struct wl_data_offer *offer, uint32_t actions) {
+	(void)data;
+	(void)offer;
+	(void)actions;
+}
+
+static const struct wl_data_offer_listener offer_listener = {
+	.offer = handle_type,
+	.source_actions = ignore_actions,
+	.action = ignore_actions,
+};
+
 static void handle_offer(
 	void *data, struct wl_data_device *device, struct wl_data_offer *offer) {
 	(void)device;
 	struct poop_exchange *exchange = data;
 	exchange->newest = offer;
+	exchange->newest_types[0] = '\0';
+	wl_data_offer_add_listener(offer, &offer_listener, exchange);
 }
 
 static void handle_drag_enter(void *data, struct wl_data_device *device,
@@ -104,9 +130,14 @@ static void handle_drag_enter(void *data, struct wl_data_device *device,
 	exchange->newest = NULL;
 	if (offer == NULL)
 		return;
+	memcpy(exchange->types, exchange->newest_types, sizeof(exchange->types));
+	if (exchange->refuses)
+		return;
 	wl_data_offer_accept(offer, serial, TEXT);
-	wl_data_offer_set_actions(offer, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY,
-		WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
+	uint32_t wish = exchange->wish;
+	if (wish == 0)
+		wish = WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY;
+	wl_data_offer_set_actions(offer, wish, wish);
 }
 
 static void handle_drag_leave(void *data, struct wl_data_device *device) {

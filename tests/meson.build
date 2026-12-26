@@ -357,7 +357,13 @@ if 'memory' not in get_option('b_sanitize')
 		x11_env.set('POOPWM_X11_' + name.to_upper() + '_BINARY', variant.full_path())
 		x11_variants += variant
 	endforeach
-	foreach name : ['x11_clipboard', 'x11_drops', 'x11_helper', 'x11_manager']
+	foreach name : [
+		'x11_clipboard',
+		'x11_drags',
+		'x11_drops',
+		'x11_helper',
+		'x11_manager',
+	]
 		test(
 			name,
 			executable(
@@ -373,6 +379,7 @@ if 'memory' not in get_option('b_sanitize')
 				'support/scaling.c',
 				'support/stage.c',
 				'support/x11_app.c',
+				'support/x11_source.c',
 				'support/x11_target.c',
 				c_args: test_c_args,
 				include_directories: test_support_inc,

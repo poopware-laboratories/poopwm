@@ -48,10 +48,14 @@ struct poop_exchange {
 
 	// Those of others, or NULL.
 	struct wl_data_offer *newest; // it does not know yet what for
+	char newest_types[256];
 	struct wl_data_offer *clipboard;
 	struct zwp_primary_selection_offer_v1 *newest_primary;
 	struct zwp_primary_selection_offer_v1 *primary;
+	bool refuses; // whatever is dragged over it
+	uint32_t wish; // what it wants to do with that. 0 is a copy
 	struct wl_data_offer *incoming; // what is dragged over it
+	char types[256]; // of that, such as "text/plain image/png "
 	struct wl_surface *below; // the window that this is over
 	int motions; // how often it has moved there
 	int x;
