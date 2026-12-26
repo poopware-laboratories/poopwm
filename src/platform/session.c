@@ -67,6 +67,7 @@ struct session {
 	int wake_fd; // readable after a signal
 	int parent_fd; // for the compositor to notice that we are gone
 	int launch_ends[2]; // for it to ask for apps, see launcher.h
+	struct poop_launcher_request request; // the last one
 	struct poop_session_bus bus;
 	struct poop_priority priority; // of the compositor
 	struct poop_x11_search x11_search;
@@ -314,11 +315,12 @@ static bool takes_requests(const struct session *session) {
 }
 
 static void take_request(struct session *session) {
+	static const char token_variable[] = "XDG_ACTIVATION_TOKEN";
 	if (!takes_requests(session))
 		return;
-	struct poop_launcher_request request;
+	struct poop_launcher_request *request = &session->request;
 	enum poop_launcher_answer answer =
-		poop_launcher_receive(session->launch_ends[0], &request);
+		poop_launcher_receive(session->launch_ends[0], request);
 	if (answer == POOP_LAUNCHER_NONSENSE)
 		(void)fputs(
 			"poopwm-session: poopwm sent a request that makes no "
@@ -326,9 +328,15 @@ static void take_request(struct session *session) {
 			stderr);
 	if (answer != POOP_LAUNCHER_REQUEST)
 		return;
-	const struct poop_announcement changes = describe_changes(session);
+	struct poop_announcement changes = describe_changes(session);
+	// We can have an old one ourselves, from a terminal around us.
+	if (request->token[0] != '\0')
+		changes.set[changes.set_count++] =
+			(struct poop_assignment){token_variable, request->token};
+	else
+		changes.unset[changes.unset_count++] = token_variable;
 	const struct poop_services_host host = describe_host(session, &changes);
-	poop_services_launch(&session->services, &host, request.argv);
+	poop_services_launch(&session->services, &host, request->argv);
 }
 
 // Those that systemd doesn't run. The compositor and the bus end later.
