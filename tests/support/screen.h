@@ -19,6 +19,8 @@ struct poop_screen {
 	const struct wlr_output_mode *refused; // the last one because of that
 	int refusals; // how many there were
 	bool refuses_to_vary; // its refresh rate, whatever it says
+	bool refuses_ten_bits; // for each color
+	bool was_asked_for_ten_bits;
 	int pictures; // how many it got
 };
 

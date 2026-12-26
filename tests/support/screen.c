@@ -6,6 +6,7 @@
 #include <wlr/interfaces/wlr_output.h>
 #include <wlr/types/wlr_output.h>
 
+#include <drm_fourcc.h>
 #include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -26,6 +27,14 @@ static bool test_state(
 			screen->refused = state->mode;
 			return false;
 		}
+	}
+	// NOLINTNEXTLINE(bugprone-signed-bitwise): a macro of libdrm
+	const uint32_t ten_bits = DRM_FORMAT_XRGB2101010;
+	if (has(state, WLR_OUTPUT_STATE_RENDER_FORMAT) &&
+		state->render_format == ten_bits) {
+		screen->was_asked_for_ten_bits = true;
+		if (screen->refuses_ten_bits)
+			return false;
 	}
 	bool varies = has(state, WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED) &&
 		state->adaptive_sync_enabled;
