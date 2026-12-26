@@ -105,7 +105,8 @@ code existed. It can't judge:
 
 It prints each file in the last three groups as `review:`. Read those in review.
 
-Tests draw in software, `tests/headless/colors_test.c` with Vulkan through Mesa's lavapipe.
+Tests draw in software. Only `colors_test.c` and `depth_test.c` in `tests/headless/` use
+Vulkan, through Mesa's lavapipe.
 That needs access to `/dev/udmabuf`: without it, lavapipe can't share pictures as wlroots
 wants it, the log says `VK_EXT_image_drm_format_modifier not found`, and these tests fail.
 Desktops usually grant that. A container needs `--device /dev/udmabuf`.

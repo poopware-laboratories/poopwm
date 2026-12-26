@@ -155,6 +155,12 @@ and can do more. If the cable or the GPU can't do that, `poopwm` tries slower on
 other sizes, the largest first. `src/core/mode.c` has the order, `src/platform/monitor.c` tries
 them, and the log says what works.
 
+**10 bits for each color** instead of 8 make gradients smoother, such as a sky. `poopwm` tries
+them first in each mode. Speed goes before colors: a monitor that can't have both keeps the
+faster mode with 8 bits. In software, drawing takes many times as long with 10 bits, so there
+it is always 8. That a mode works doesn't mean that the panel has 10 bits. If it has fewer,
+the GPU or the monitor rounds.
+
 **A variable refresh rate** (VRR, FreeSync, G-Sync) lets a monitor wait for the next picture of
 a game or a video. `poopwm` uses it while the monitor shows a
 [fullscreen window](#fullscreen-windows), and keeps a fixed rate otherwise: on some monitors, the
@@ -276,6 +282,8 @@ that. PoopWM doesn't ask, and doesn't show it.
   that nobody can see are not in it.
 - **To share the screen,** it asks for one picture after the other. The next one comes with
   the next change, so a screen where nothing moves costs nothing.
+- **8 bits for each color can always be had,** also if the monitor shows 10, because many
+  programs know nothing else. With `ext-image-copy-capture-v1`, a program can choose.
 - **Meanwhile, the monitor shows less by itself.** The picture of a game that covers it takes
   the longer way through our drawing, and so does the cursor, if the program wants that. A
   crash of the program ends this, too.

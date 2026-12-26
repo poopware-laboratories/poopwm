@@ -153,7 +153,8 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
   C, wlroots, a monitor to test with · needs real screens
 - [ ] **Tearing** for games that ask for it, with `tearing-control-v1`\
   C, wlroots, a monitor to test with · needs real screens
-- [ ] **10-bit color,** where the monitor can show it\
+- [ ] **10-bit color,** where the monitor can show it. The
+  [code](docs/architecture.md#monitors) is there, but nobody has tried it on a monitor yet\
   C, wlroots, a monitor to test with · needs real screens
 - [ ] **HDR on the monitor.** Colors are [converted](docs/architecture.md#colors) already, but every
   monitor is taken for sRGB\
