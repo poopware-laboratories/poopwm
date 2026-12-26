@@ -1,14 +1,16 @@
 #include "poopwm/x11/clipboard.h"
 
 #include "poopwm/core/x11_formats.h"
+#include "poopwm/x11/access.h"
 #include "poopwm/x11/atoms.h"
 #include "poopwm/x11/from_x11.h"
+#include "poopwm/x11/names.h"
+#include "poopwm/x11/offer.h"
 #include "poopwm/x11/to_x11.h"
 
 #include <wayland-client-core.h>
 
 #include <ext-data-control-v1-client-protocol.h>
-#include <fcntl.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -23,29 +25,16 @@ enum {
 	COPIED,
 	SELECTED, // for the middle button
 	SLOTS,
-	MAX_FORMATS = 128, // of one thing. Office programs have about 30
-	MAX_NAME = 1024, // the Wayland connection breaks at 4096
+	MAX_TYPES = POOP_MAX_NAMES + 2, // text has two more
 	ALL_BITS = 32, // the numbers in a property have that many
-};
-
-// Names of formats.
-struct names {
-	char *all[MAX_FORMATS];
-	size_t count;
-};
-
-// What a Wayland app offers.
-struct offer {
-	struct ext_data_control_offer_v1 *proxy;
-	struct names types;
 };
 
 // What an X11 app offers, as poopwm knows it.
 struct copy {
 	struct ext_data_control_source_v1 *proxy;
-	struct names names;
-	xcb_atom_t atoms[MAX_FORMATS]; // of the names
-	struct poop_x11_format formats[MAX_FORMATS + 2];
+	struct poop_names names;
+	xcb_atom_t atoms[POOP_MAX_NAMES];
+	struct poop_x11_format formats[MAX_TYPES];
 	size_t format_count;
 };
 
@@ -59,7 +48,7 @@ struct slot {
 	struct poop_clipboard *clipboard;
 	xcb_atom_t selection;
 	xcb_window_t window;
-	struct offer *offer; // or NULL
+	struct poop_offer *offer; // or NULL
 	struct copy *copy; // or NULL
 	bool is_ours; // in the X server
 	uint32_t claim; // the number of the request that has made it ours
@@ -72,7 +61,7 @@ struct poop_clipboard {
 	unsigned owner_event; // the number of the event about a new owner
 	struct ext_data_control_manager_v1 *manager;
 	struct ext_data_control_device_v1 *device;
-	struct offer *newest; // we don't know yet for which slot
+	struct poop_offer *newest; // we don't know yet for which slot
 	struct poop_from_x11 *from;
 	struct poop_to_x11 *to;
 	struct slot slots[SLOTS];
@@ -81,27 +70,6 @@ struct poop_clipboard {
 static xcb_atom_t atom(
 	const struct poop_clipboard *clipboard, enum poop_atom name) {
 	return clipboard->atoms->ids[name];
-}
-
-// Says whether there was room and memory for it.
-static bool add_name(struct names *names, const char *name, size_t length) {
-	if (names->count >= MAX_FORMATS || length > MAX_NAME)
-		return false;
-	char *own = strndup(name, length);
-	if (own == NULL)
-		return false;
-	names->all[names->count++] = own;
-	return true;
-}
-
-static void free_names(struct names *names) {
-	for (size_t i = 0; i < names->count; i++)
-		free(names->all[i]);
-	names->count = 0;
-}
-
-static const char *const *view(const struct names *names) {
-	return (const char *const *)names->all;
 }
 
 // Who has the selection of the X server.
@@ -126,23 +94,27 @@ static void release(struct slot *slot) {
 
 // What Wayland apps offer.
 
-static void free_offer(struct offer *offer) {
+static void free_offer(struct poop_offer *offer) {
 	if (offer == NULL)
 		return;
 	ext_data_control_offer_v1_destroy(offer->proxy);
-	free_names(&offer->types);
+	poop_names_clear(&offer->types);
 	free(offer);
 }
 
 static void handle_type(
 	void *data, struct ext_data_control_offer_v1 *proxy, const char *type) {
 	(void)proxy;
-	struct offer *offer = data;
-	(void)add_name(&offer->types, type, strlen(type));
+	struct poop_offer *offer = data;
+	(void)poop_names_add(&offer->types, type, strlen(type));
 }
 
 static const struct ext_data_control_offer_v1_listener offer_listener = {
 	.offer = handle_type};
+
+static void receive(void *proxy, const char *type, int fd) {
+	ext_data_control_offer_v1_receive(proxy, type, fd);
+}
 
 static void handle_offer(void *data, struct ext_data_control_device_v1 *device,
 	struct ext_data_control_offer_v1 *proxy) {
@@ -155,6 +127,7 @@ static void handle_offer(void *data, struct ext_data_control_device_v1 *device,
 		return;
 	}
 	clipboard->newest->proxy = proxy;
+	clipboard->newest->receive = receive;
 	ext_data_control_offer_v1_add_listener(
 		proxy, &offer_listener, clipboard->newest);
 }
@@ -162,7 +135,7 @@ static void handle_offer(void *data, struct ext_data_control_device_v1 *device,
 // proxy is what handle_offer() has just seen, or NULL.
 static void replace_offer(
 	struct slot *slot, const struct ext_data_control_offer_v1 *proxy) {
-	struct offer *offer = NULL;
+	struct poop_offer *offer = NULL;
 	if (proxy != NULL) {
 		offer = slot->clipboard->newest;
 		slot->clipboard->newest = NULL;
@@ -214,7 +187,7 @@ static void free_copy(struct copy *copy) {
 		return;
 	if (copy->proxy != NULL)
 		ext_data_control_source_v1_destroy(copy->proxy);
-	free_names(&copy->names);
+	poop_names_clear(&copy->names);
 	free(copy);
 }
 
@@ -250,20 +223,20 @@ static const struct ext_data_control_source_v1_listener source_listener = {
 // Asks for all names at once, so it waits for the X server only once.
 static void read_names(const struct poop_clipboard *clipboard,
 	struct copy *copy, const xcb_atom_t *atoms, size_t count) {
-	xcb_get_atom_name_cookie_t cookies[MAX_FORMATS];
+	xcb_get_atom_name_cookie_t cookies[POOP_MAX_NAMES];
 	for (size_t i = 0; i < count; i++)
 		cookies[i] = xcb_get_atom_name(clipboard->x11, atoms[i]);
 	for (size_t i = 0; i < count; i++) {
 		xcb_get_atom_name_reply_t *reply =
 			xcb_get_atom_name_reply(clipboard->x11, cookies[i], NULL);
 		if (reply != NULL &&
-			add_name(&copy->names, xcb_get_atom_name_name(reply),
+			poop_names_add(&copy->names, xcb_get_atom_name_name(reply),
 				(size_t)xcb_get_atom_name_name_length(reply)))
 			copy->atoms[copy->names.count - 1] = atoms[i];
 		free(reply);
 	}
-	copy->format_count = poop_x11_format_types(
-		view(&copy->names), copy->names.count, copy->formats, MAX_FORMATS + 2);
+	copy->format_count = poop_x11_format_types(poop_names_view(&copy->names),
+		copy->names.count, copy->formats, MAX_TYPES);
 }
 
 // The list that the app has written on our window. An app that offers nothing
@@ -272,7 +245,7 @@ static void read_list(const struct slot *slot, struct copy *copy) {
 	const struct poop_clipboard *clipboard = slot->clipboard;
 	xcb_get_property_cookie_t cookie = xcb_get_property(clipboard->x11, 1,
 		slot->window, atom(clipboard, POOP_ATOM_POOPWM_SELECTION),
-		XCB_GET_PROPERTY_TYPE_ANY, 0, MAX_FORMATS);
+		XCB_GET_PROPERTY_TYPE_ANY, 0, POOP_MAX_NAMES);
 	xcb_get_property_reply_t *reply =
 		xcb_get_property_reply(clipboard->x11, cookie, NULL);
 	if (reply != NULL && reply->format == ALL_BITS)
@@ -338,88 +311,6 @@ static void handle_owner(struct slot *slot,
 		event->selection_timestamp);
 }
 
-// What X11 apps ask us for.
-
-static void write_numbers(const struct poop_clipboard *clipboard,
-	const xcb_selection_request_event_t *request, xcb_atom_t type,
-	const uint32_t *numbers, size_t count) {
-	xcb_change_property(clipboard->x11, XCB_PROP_MODE_REPLACE,
-		request->requestor, request->property, type, ALL_BITS, (uint32_t)count,
-		numbers);
-	poop_to_x11_answer(clipboard->x11, request, true);
-}
-
-static void send_list(const struct poop_clipboard *clipboard,
-	const struct offer *offer, const xcb_selection_request_event_t *request) {
-	const char *names[MAX_FORMATS + 1];
-	xcb_intern_atom_cookie_t cookies[MAX_FORMATS + 1];
-	size_t count = poop_x11_format_names(
-		view(&offer->types), offer->types.count, names, MAX_FORMATS + 1);
-	for (size_t i = 0; i < count; i++)
-		cookies[i] = xcb_intern_atom(
-			clipboard->x11, 0, (uint16_t)strlen(names[i]), names[i]);
-	uint32_t atoms[MAX_FORMATS + 3] = {atom(clipboard, POOP_ATOM_TARGETS),
-		atom(clipboard, POOP_ATOM_TIMESTAMP)};
-	size_t used = 2;
-	for (size_t i = 0; i < count; i++) {
-		xcb_intern_atom_reply_t *reply =
-			xcb_intern_atom_reply(clipboard->x11, cookies[i], NULL);
-		if (reply != NULL)
-			atoms[used++] = reply->atom;
-		free(reply);
-	}
-	write_numbers(clipboard, request, XCB_ATOM_ATOM, atoms, used);
-}
-
-// The MIME type that the Wayland app knows, or NULL.
-static const char *find_type(const struct poop_clipboard *clipboard,
-	const struct offer *offer, xcb_atom_t format) {
-	xcb_get_atom_name_reply_t *reply = xcb_get_atom_name_reply(
-		clipboard->x11, xcb_get_atom_name(clipboard->x11, format), NULL);
-	if (reply == NULL)
-		return NULL;
-	char *name = strndup(xcb_get_atom_name_name(reply),
-		(size_t)xcb_get_atom_name_name_length(reply));
-	free(reply);
-	size_t pick = 0;
-	bool fits = name != NULL &&
-		poop_x11_format_pick(
-			name, view(&offer->types), offer->types.count, &pick);
-	free(name);
-	return fits ? offer->types.all[pick] : NULL;
-}
-
-static void send_data(const struct poop_clipboard *clipboard,
-	const struct offer *offer, const xcb_selection_request_event_t *request) {
-	const char *type = find_type(clipboard, offer, request->target);
-	int ends[2] = {-1, -1};
-	if (type == NULL || pipe(ends) != 0) {
-		poop_to_x11_answer(clipboard->x11, request, false);
-		return;
-	}
-	(void)fcntl(ends[0], F_SETFD, FD_CLOEXEC);
-	(void)fcntl(ends[1], F_SETFD, FD_CLOEXEC);
-	ext_data_control_offer_v1_receive(offer->proxy, type, ends[1]);
-	close(ends[1]);
-	poop_to_x11_hand_over(clipboard->to, request, ends[0]);
-}
-
-static void handle_request(
-	const struct slot *slot, const xcb_selection_request_event_t *event) {
-	const struct poop_clipboard *clipboard = slot->clipboard;
-	xcb_selection_request_event_t request = *event;
-	if (request.property == XCB_ATOM_NONE)
-		request.property = request.target; // as very old apps expect
-	if (slot->offer == NULL)
-		poop_to_x11_answer(clipboard->x11, &request, false);
-	else if (request.target == atom(clipboard, POOP_ATOM_TARGETS))
-		send_list(clipboard, slot->offer, &request);
-	else if (request.target == atom(clipboard, POOP_ATOM_TIMESTAMP))
-		write_numbers(clipboard, &request, XCB_ATOM_INTEGER, &slot->since, 1);
-	else
-		send_data(clipboard, slot->offer, &request);
-}
-
 static struct slot *find_slot(
 	struct poop_clipboard *clipboard, xcb_atom_t selection) {
 	for (size_t i = 0; i < SLOTS; i++)
@@ -448,7 +339,8 @@ void poop_clipboard_handle(
 		const xcb_selection_request_event_t *request = any;
 		const struct slot *slot = find_slot(clipboard, request->selection);
 		if (slot != NULL)
-			handle_request(slot, request);
+			poop_offer_answer(slot->offer, clipboard->x11, clipboard->atoms,
+				clipboard->to, request, slot->since);
 	}
 }
 
@@ -469,11 +361,10 @@ static void open_slot(
 }
 
 struct poop_clipboard *poop_clipboard_create(xcb_connection_t *x11,
-	const struct poop_atoms *atoms,
-	const struct poop_clipboard_access *access) {
+	const struct poop_atoms *atoms, const struct poop_access *access) {
 	const xcb_query_extension_reply_t *xfixes =
 		xcb_get_extension_data(x11, &xcb_xfixes_id);
-	if (access->manager == NULL || access->seat == NULL || xfixes == NULL)
+	if (access->clipboards == NULL || access->seat == NULL || xfixes == NULL)
 		return NULL;
 	struct poop_clipboard *clipboard = calloc(1, sizeof(*clipboard));
 	if (clipboard == NULL)
@@ -482,14 +373,14 @@ struct poop_clipboard *poop_clipboard_create(xcb_connection_t *x11,
 	clipboard->atoms = atoms;
 	clipboard->owner_event =
 		(unsigned)xfixes->first_event + XCB_XFIXES_SELECTION_NOTIFY;
-	clipboard->manager = access->manager;
+	clipboard->manager = access->clipboards;
 	clipboard->from = poop_from_x11_create(x11, atoms, access->loop);
 	clipboard->to = poop_to_x11_create(x11, atoms, access->loop);
 	open_slot(clipboard, &clipboard->slots[COPIED],
 		atom(clipboard, POOP_ATOM_CLIPBOARD));
 	open_slot(clipboard, &clipboard->slots[SELECTED], XCB_ATOM_PRIMARY);
 	clipboard->device = ext_data_control_manager_v1_get_data_device(
-		access->manager, access->seat);
+		access->clipboards, access->seat);
 	if (clipboard->from == NULL || clipboard->to == NULL ||
 		clipboard->device == NULL) {
 		poop_clipboard_destroy(clipboard);

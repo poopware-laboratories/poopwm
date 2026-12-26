@@ -3,7 +3,7 @@
 
 #include <stdbool.h>
 
-struct poop_clipboard_access;
+struct poop_access;
 struct poop_manager;
 struct poopwm_x11_server_v1;
 
@@ -12,8 +12,7 @@ struct poopwm_x11_server_v1;
 // poopwm about its windows, and connects the two clipboards. NULL if the server
 // isn't there, or if there is no memory.
 struct poop_manager *poop_manager_create(int fd,
-	struct poopwm_x11_server_v1 *server,
-	const struct poop_clipboard_access *access);
+	struct poopwm_x11_server_v1 *server, const struct poop_access *access);
 
 // Before the server for poopwm is destroyed.
 void poop_manager_destroy(struct poop_manager *manager);

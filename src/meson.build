@@ -193,6 +193,8 @@ if 'memory' not in get_option('b_sanitize')
 		'x11/from_x11.c',
 		'x11/helper.c',
 		'x11/manager.c',
+		'x11/names.c',
+		'x11/offer.c',
 		'x11/send.c',
 		'x11/to_x11.c',
 		'x11/traits.c',

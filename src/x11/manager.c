@@ -744,8 +744,7 @@ static void introduce(struct poop_manager *manager) {
 }
 
 struct poop_manager *poop_manager_create(int fd,
-	struct poopwm_x11_server_v1 *server,
-	const struct poop_clipboard_access *access) {
+	struct poopwm_x11_server_v1 *server, const struct poop_access *access) {
 	xcb_connection_t *x11 = xcb_connect_to_fd(fd, NULL);
 	struct poop_manager *manager = calloc(1, sizeof(*manager));
 	if (manager == NULL || xcb_connection_has_error(x11) != 0) {

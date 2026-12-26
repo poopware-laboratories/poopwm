@@ -2,7 +2,7 @@
 
 #include "poopwm/core/error.h"
 #include "poopwm/platform/spawn.h"
-#include "poopwm/x11/clipboard.h"
+#include "poopwm/x11/access.h"
 #include "poopwm/x11/manager.h"
 
 #include <wayland-client-core.h>
@@ -145,11 +145,11 @@ static bool flush(struct wl_display *display) {
 static void manage(struct helper *helper, int fd) {
 	// Xwayland needs poopwm to get ready.
 	(void)flush(helper->poopwm);
-	const struct poop_clipboard_access access = {
+	const struct poop_access access = {
 		.loop = helper->loop,
 		.poopwm = helper->poopwm,
 		.seat = helper->seat,
-		.manager = helper->clipboards,
+		.clipboards = helper->clipboards,
 	};
 	helper->manager = poop_manager_create(fd, helper->server, &access);
 	if (helper->manager != NULL)
