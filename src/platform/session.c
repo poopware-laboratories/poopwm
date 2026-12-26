@@ -250,7 +250,8 @@ static void announce(struct session *session) {
 		.inside_another = session->inside_another,
 		.display_answers = has_neighbor(session),
 	};
-	const struct poop_session_env env = read_environment();
+	struct poop_session_env env = read_environment();
+	env.x11_display = NULL; // that is the one around us
 	const struct poop_announcement what = poop_announce_plan(&env, own_name);
 	poop_session_bus_announce(&session->bus, &facts, &what);
 }
@@ -294,7 +295,8 @@ static struct poop_services_host describe_host(
 
 static struct poop_announcement describe_changes(
 	const struct session *session) {
-	const struct poop_session_env env = read_environment();
+	struct poop_session_env env = read_environment();
+	env.x11_display = NULL; // that is the one around us
 	return poop_announce_plan(&env, session->listener->name);
 }
 
