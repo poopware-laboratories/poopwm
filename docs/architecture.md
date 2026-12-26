@@ -394,6 +394,7 @@ They need an X server and a window manager for it. See
 | `src/platform/x11_service.c` | Opens the display for the session, and keeps the helper running |
 | `src/x11/helper.c` | Starts Xwayland, and notices when it ends |
 | `src/x11/manager.c` | Reacts to what apps do. `traits.c` reads what they say about a window, and `src/core/x11_hints.c` knows what that means |
+| `src/x11/clipboard.c` | Connects the clipboard of X11 apps with that of all others. `from_x11.c` and `to_x11.c` carry the data |
 | `src/platform/xwayland.c` | Takes the pictures, with `xwayland-shell-v1` |
 | `src/platform/x11_windows.c` | Brings pictures and windows together, with [a protocol of ours](../protocols/poopwm-x11-v1.xml) |
 
@@ -418,14 +419,22 @@ They need an X server and a window manager for it. See
 - **All X11 apps share the connection of Xwayland.** So the process tells them apart: for
   [where they open](#where-a-window-opens), and for whether an app may take the focus. If we
   don't know its process, its border turns orange instead.
+- **The clipboard** is a matter between the helper and the apps. In `poopwm`, the helper is
+  one more [clipboard manager](#copy-and-paste). In the X server, it stands for all Wayland
+  apps. The last one who copies something has it, on both sides, and nobody else.
+- **Data goes in parts** if there is much of it, and never faster than the reader takes it.
+  An X11 app that doesn't answer for five seconds is given up. So nobody waits forever, and
+  the windows of other apps go on meanwhile.
+- **X11 apps can paste without the focus,** as clipboard managers can. Many are used that
+  way, such as `xclip` in a script. In an X server, every app sees all others anyway.
 - **`xwayland-shell-v1` is hidden** from all but X servers that the helper has connected.
   Another app could otherwise pass off its own picture as one of an X11 app.
 - **If Xwayland ends,** its windows disappear. If the helper ends, we disconnect Xwayland,
   because nobody could place or close its windows any more.
 
-**Missing:** the clipboard and drag and drop between X11 and Wayland apps, sharp text on
-monitors with a scale, an X server of its own for each Flatpak app, and games that switch the
-monitor to another resolution.
+**Missing:** drag and drop between X11 and Wayland apps, sharp text on monitors with a scale,
+an X server of its own for each Flatpak app, and games that switch the monitor to another
+resolution. Until then, an X11 app from Flatpak can read the clipboard like any other one.
 
 ### Colors
 
