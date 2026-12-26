@@ -93,6 +93,10 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 - [ ] **Real screens:** start from the login screen, and switch to another TTY\
   C, wlroots, a computer to test on · needs the keyboard and monitors
+- [ ] **Windows return to their monitor** after a switch of the TTY, sleep or a loose cable. With
+  one monitor they do. With several, they all end up on one, because wlroots takes the monitors
+  away one after the other\
+  C, wlroots, two monitors to test with · needs real screens
 - [x] **Copy and paste,** also by drag and drop\
   [design](docs/architecture.md#copy-and-paste)
 - [ ] **Screenshots and screen sharing**\
