@@ -3,10 +3,11 @@
 A Wayland compositor in strict C11, built on the development branch of
 [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots).
 
-**Status: not usable yet.** It shows the windows of apps side by side on every monitor,
-lets you copy and drag things from one to another, and restarts after a crash. But it
-can't start from the login screen. The first release, 0.1.0, will be the first that you
-can log in to and use. See [versions](docs/decisions/0008-semantic-versioning.md).
+**Status: early.** It shows the windows of apps side by side on every monitor, lets you
+copy and drag things from one to another, and restarts after a crash. You can log in to
+it, but so far that has only been tried in a virtual machine, and much is missing, such as
+a lock screen, bars and settings. The first release will be 0.1.0. See
+[versions](docs/decisions/0008-semantic-versioning.md).
 
 ## Try it
 
@@ -23,8 +24,9 @@ Nothing gets installed. It prints the name of its socket, so
 **Shortcuts of your desktop come first,** so those that it has on Super too don't reach
 PoopWM. Turn them off meanwhile, for example with a `mode` of its own in Sway.
 
-`WLR_BACKENDS=headless make run` needs no desktop and draws nothing. On a bare TTY, PoopWM
-refuses to start, because it can't switch to another one yet.
+`WLR_BACKENDS=headless make run` needs no desktop and draws nothing. On a TTY, `make run`
+takes the whole screen. Super+Shift+Q ends it, and [Ctrl+Alt+F2](#shortcuts) and the like
+show another TTY.
 
 `make` lists what else there is.
 
@@ -72,8 +74,7 @@ The environment decides about the rest, for example in `~/.profile`:
 ## Install
 
 `make install` builds an optimized version for your CPU and adds PoopWM to the login
-screen. See [installing](docs/installing.md). Choosing it there does nothing useful yet:
-it refuses to start on a real screen.
+screen. See [installing](docs/installing.md), also for how to get back to your other desktop.
 
 ## Documentation
 

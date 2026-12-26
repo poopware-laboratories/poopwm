@@ -40,7 +40,9 @@ rejected, because a crash doesn't show what was expected.
 `tools/dev test` gives the tests a private runtime directory and points
 `DBUS_SESSION_BUS_ADDRESS`, `DBUS_SYSTEM_BUS_ADDRESS` and the `XDG_CONFIG_*` variables
 nowhere. Otherwise a session under test would talk to your systemd and start your
-autostart apps. `poop_process_start` refuses to work without that. A test that needs a
+autostart apps. `LIBSEAT_BACKEND` has a value that doesn't exist, because a test without
+`WLR_BACKENDS` would otherwise take over the screen in front of you.
+`poop_process_start` refuses to work without that. A test that needs a
 message bus starts its own with `tests/support/bus.c`, and one that needs autostart apps
 adds entries with `tests/support/autostart.c`.
 
