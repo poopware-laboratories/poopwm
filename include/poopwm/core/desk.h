@@ -2,6 +2,7 @@
 #define POOPWM_CORE_DESK_H
 
 #include "poopwm/core/layout.h"
+#include "poopwm/core/pull.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -88,10 +89,31 @@ poop_window poop_desk_next_floating(
 // fullscreen, and nothing has changed.
 bool poop_desk_toggle_floating(struct poop_desk *desk);
 
-// Gives a floating window another size. Its upper left corner stays, unless the
-// window would leave the monitor. False if it does not float, or is fullscreen.
-bool poop_desk_resize(
-	struct poop_desk *desk, poop_window window, int width, int height);
+// Gives a floating window another size. These sides move, as in poop_pull().
+// Without any, those are the right and the lower one. The others stay, unless
+// the window would leave the monitor. False if it does not float, or is
+// fullscreen.
+bool poop_desk_resize(struct poop_desk *desk, poop_window window,
+	unsigned sides, int width, int height);
+
+// The mouse takes hold of a floating window at this point. The window follows
+// it, until poop_desk_let_go(), or until it closes, becomes fullscreen or
+// floats no longer. False if it can't do that now.
+bool poop_desk_hold(struct poop_desk *desk, poop_window window, int x, int y);
+
+// The same, but only these sides of the window follow, as in poop_pull(). That
+// also ends when the window goes to another monitor. False without any side.
+bool poop_desk_hold_sides(struct poop_desk *desk, poop_window window,
+	unsigned sides, const struct poop_limits *limits, int x, int y);
+
+// The mouse is at this point now, on this monitor. A window that follows it
+// does not leave that, and ends what is fullscreen there.
+void poop_desk_drag(struct poop_desk *desk, poop_monitor monitor, int x, int y);
+
+void poop_desk_let_go(struct poop_desk *desk);
+
+// The window that follows the mouse, or 0.
+poop_window poop_desk_held(const struct poop_desk *desk);
 
 // The window with the focus. 0 if the monitor with the focus is empty.
 poop_window poop_desk_focused(const struct poop_desk *desk);

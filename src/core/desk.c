@@ -1,6 +1,7 @@
 #include "poopwm/core/desk.h"
 
 #include "poopwm/core/layout.h"
+#include "poopwm/core/pull.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -537,8 +538,9 @@ bool poop_desk_toggle_floating(struct poop_desk *desk) {
 	return true;
 }
 
-bool poop_desk_resize(
-	struct poop_desk *desk, poop_window window, int width, int height) {
+bool poop_desk_resize(struct poop_desk *desk, poop_window window,
+	unsigned sides, int width, int height) {
+	(void)sides;
 	const struct space *space = space_of(desk, window);
 	struct floating *floating =
 		space != NULL ? find_floating(space, window) : NULL;
@@ -551,6 +553,40 @@ bool poop_desk_resize(
 	wish->width = width;
 	wish->height = height;
 	return true;
+}
+
+bool poop_desk_hold(struct poop_desk *desk, poop_window window, int x, int y) {
+	(void)desk;
+	(void)window;
+	(void)x;
+	(void)y;
+	return false;
+}
+
+bool poop_desk_hold_sides(struct poop_desk *desk, poop_window window,
+	unsigned sides, const struct poop_limits *limits, int x, int y) {
+	(void)desk;
+	(void)window;
+	(void)sides;
+	(void)limits;
+	(void)x;
+	(void)y;
+	return false;
+}
+
+void poop_desk_drag(
+	struct poop_desk *desk, poop_monitor monitor, int x, int y) {
+	(void)desk;
+	(void)monitor;
+	(void)x;
+	(void)y;
+}
+
+void poop_desk_let_go(struct poop_desk *desk) { (void)desk; }
+
+poop_window poop_desk_held(const struct poop_desk *desk) {
+	(void)desk;
+	return 0;
 }
 
 poop_window poop_desk_focused(const struct poop_desk *desk) {

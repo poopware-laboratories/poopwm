@@ -478,6 +478,7 @@ static void handle_toplevel_configure(void *data, struct xdg_toplevel *toplevel,
 	window->is_active = false;
 	window->is_tiled = false;
 	window->is_fullscreen = false;
+	window->is_resizing = false;
 	const uint32_t *state = states->data;
 	for (size_t i = 0; i < states->size / sizeof(*state); i++) {
 		if (state[i] == XDG_TOPLEVEL_STATE_ACTIVATED)
@@ -486,6 +487,8 @@ static void handle_toplevel_configure(void *data, struct xdg_toplevel *toplevel,
 			window->is_tiled = true;
 		if (state[i] == XDG_TOPLEVEL_STATE_FULLSCREEN)
 			window->is_fullscreen = true;
+		if (state[i] == XDG_TOPLEVEL_STATE_RESIZING)
+			window->is_resizing = true;
 	}
 }
 
@@ -787,6 +790,23 @@ void poop_app_ask_for_title_bar(struct poop_app_window *window) {
 void poop_app_maximize(struct poop_app_window *window) {
 	xdg_toplevel_set_maximized(window->toplevel);
 	poop_app_sync(window->app);
+}
+
+void poop_app_move(struct poop_app_window *window, uint32_t serial) {
+	xdg_toplevel_move(window->toplevel, window->app->seat, serial);
+	poop_app_sync(window->app);
+}
+
+void poop_app_resize(
+	struct poop_app_window *window, uint32_t serial, uint32_t sides) {
+	xdg_toplevel_resize(window->toplevel, window->app->seat, serial, sides);
+	poop_app_sync(window->app);
+}
+
+void poop_app_set_limits(struct poop_app_window *window, int min_width,
+	int min_height, int max_width, int max_height) {
+	xdg_toplevel_set_min_size(window->toplevel, min_width, min_height);
+	xdg_toplevel_set_max_size(window->toplevel, max_width, max_height);
 }
 
 void poop_app_set_fullscreen(

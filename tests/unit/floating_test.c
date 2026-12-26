@@ -3,6 +3,7 @@
 
 #include "poopwm/core/desk.h"
 #include "poopwm/core/layout.h"
+#include "poopwm/core/pull.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -491,9 +492,9 @@ POOP_TEST(floating_size, normal, keys_push_the_right_and_the_lower_border) {
 POOP_TEST(floating_size, normal, an_app_can_choose_another_one) {
 	set_up();
 	open_floating(DIALOG, 0, 40, 20);
-	assert_true(poop_desk_resize(desk, DIALOG, 60, 50));
+	assert_true(poop_desk_resize(desk, DIALOG, 0, 60, 50));
 	expect_place(DIALOG, 80, 40, 60, 50);
-	assert_true(poop_desk_resize(desk, DIALOG, 150, 80));
+	assert_true(poop_desk_resize(desk, DIALOG, 0, 150, 80));
 	expect_place(DIALOG, 50, 20, 150, 80);
 	poop_desk_destroy(desk);
 }
@@ -504,7 +505,7 @@ POOP_TEST(floating_size, edge, it_changes_where_the_user_sees_it) {
 	assert_true(poop_desk_open(desk, OTHER_TILE));
 	open_floating(DIALOG, OTHER_TILE, 140, 20);
 	expect_place(DIALOG, 60, 40, 140, 20);
-	assert_true(poop_desk_resize(desk, DIALOG, 40, 20));
+	assert_true(poop_desk_resize(desk, DIALOG, 0, 40, 20));
 	expect_place(DIALOG, 60, 40, 40, 20);
 	open_floating(SECOND, OTHER_TILE, 140, 20);
 	assert_true(poop_desk_push(desk, POOP_DIRECTION_LEFT, STEP));
@@ -517,12 +518,28 @@ POOP_TEST(floating_size, edge, it_changes_where_the_user_sees_it) {
 	poop_desk_destroy(desk);
 }
 
+// Because the user has pulled them.
+POOP_TEST(floating_size, edge, other_sides_can_move_instead) {
+	set_up();
+	open_floating(DIALOG, 0, 40, 20);
+	unsigned sides = POOP_SIDE_LEFT | POOP_SIDE_TOP;
+	assert_true(poop_desk_resize(desk, DIALOG, sides, 60, 30));
+	expect_place(DIALOG, 60, 30, 60, 30);
+	assert_true(poop_desk_resize(desk, DIALOG, POOP_SIDE_LEFT, 40, 20));
+	expect_place(DIALOG, 80, 30, 40, 20);
+	assert_true(poop_desk_resize(desk, DIALOG, POOP_SIDE_RIGHT, 50, 20));
+	expect_place(DIALOG, 80, 30, 50, 20);
+	assert_true(poop_desk_resize(desk, DIALOG, sides, 150, 60));
+	expect_place(DIALOG, 0, 0, 150, 60); // there is no more space
+	poop_desk_destroy(desk);
+}
+
 // An app says it with each picture, also if we can't show all of it.
 POOP_TEST(floating_size, edge, the_same_one_changes_nothing) {
 	set_up();
 	open_floating(DIALOG, 0, 300, 20);
 	expect_place(DIALOG, 0, 40, 200, 20);
-	assert_true(poop_desk_resize(desk, DIALOG, 300, 20));
+	assert_true(poop_desk_resize(desk, DIALOG, 0, 300, 20));
 	const struct poop_rect larger = {0, 0, 400, 100};
 	assert_true(poop_desk_set_monitor(desk, LEFT_MONITOR, larger));
 	expect_place(DIALOG, 50, 40, 300, 20);
@@ -550,8 +567,8 @@ POOP_TEST(floating_size, edge, it_has_limits) {
 POOP_TEST(floating_size, failure, tiles_have_none_of_their_own) {
 	set_up();
 	open_floating(DIALOG, 0, 40, 20);
-	assert_false(poop_desk_resize(desk, TILE, 60, 50));
-	assert_false(poop_desk_resize(desk, SECOND, 60, 50));
+	assert_false(poop_desk_resize(desk, TILE, 0, 60, 50));
+	assert_false(poop_desk_resize(desk, SECOND, 0, 60, 50));
 	expect_place(TILE, 0, 0, 200, 100);
 	assert_false(poop_desk_split(desk, POOP_SPLIT_VERTICAL));
 	assert_true(poop_desk_open(desk, OTHER_TILE)); // so this is beside it
@@ -671,6 +688,7 @@ int main(void) {
 			floating_size, normal, keys_push_the_right_and_the_lower_border),
 		POOP_CASE(floating_size, normal, an_app_can_choose_another_one),
 		POOP_CASE(floating_size, edge, it_changes_where_the_user_sees_it),
+		POOP_CASE(floating_size, edge, other_sides_can_move_instead),
 		POOP_CASE(floating_size, edge, the_same_one_changes_nothing),
 		POOP_CASE(floating_size, edge, it_has_limits),
 		POOP_CASE(floating_size, failure, tiles_have_none_of_their_own),

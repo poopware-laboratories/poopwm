@@ -321,7 +321,7 @@ static void follow_size(const struct window *window) {
 		geometry->height == window->inside.height;
 	if (is_same || base->current.configure_serial != base->scheduled_serial)
 		return;
-	if (poop_desk_resize(window->windows->desk, window->id,
+	if (poop_desk_resize(window->windows->desk, window->id, 0,
 			poop_frame_length(geometry->width, BORDER),
 			poop_frame_length(geometry->height, BORDER)))
 		update(window->windows);
@@ -727,6 +727,15 @@ void poop_windows_click(struct poop_windows *windows, double x, double y) {
 			(void)poop_desk_focus_monitor(windows->desk, monitor->id);
 	}
 	update(windows);
+}
+
+bool poop_windows_grip(
+	struct poop_windows *windows, enum poop_grip grip, double x, double y) {
+	(void)windows;
+	(void)grip;
+	(void)x;
+	(void)y;
+	return false;
 }
 
 void poop_windows_destroy(struct poop_windows *windows) {

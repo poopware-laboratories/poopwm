@@ -4,6 +4,8 @@
 #include "poopwm/core/error.h"
 #include "poopwm/core/shortcut.h"
 
+#include <stdbool.h>
+
 struct poop_press;
 struct wl_display;
 struct wlr_backend;
@@ -21,6 +23,9 @@ struct poop_input_handler {
 	void (*shortcut)(void *data, enum poop_shortcut shortcut);
 	// A mouse button was pressed there. The app gets it afterwards.
 	void (*click)(void *data, double x, double y);
+	// One was pressed there that may move or resize the window. False if there
+	// is none that could follow the mouse. Then it is a click.
+	bool (*grip)(void *data, enum poop_grip grip, double x, double y);
 	void *data;
 };
 

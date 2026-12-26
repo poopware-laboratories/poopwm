@@ -52,3 +52,9 @@ enum poop_shortcut poop_shortcut_find(uint32_t symbol, unsigned modifiers) {
 			return defaults[i].shortcut;
 	return POOP_SHORTCUT_NONE;
 }
+
+enum poop_grip poop_shortcut_find_grip(uint32_t button, unsigned modifiers) {
+	(void)button;
+	(void)modifiers;
+	return POOP_GRIP_NONE;
+}

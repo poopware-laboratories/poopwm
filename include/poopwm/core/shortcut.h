@@ -44,4 +44,15 @@ enum poop_shortcut {
 // ASCII characters are the characters themselves.
 enum poop_shortcut poop_shortcut_find(uint32_t symbol, unsigned modifiers);
 
+// What the mouse does with the window below it while a button is held.
+enum poop_grip {
+	POOP_GRIP_NONE,
+	POOP_GRIP_MOVE, // Super and the left button
+	POOP_GRIP_RESIZE, // Super and the right button
+};
+
+// Finds what a mouse button does while these modifiers are held. They must
+// match exactly, too. The numbers of buttons are those of Linux.
+enum poop_grip poop_shortcut_find_grip(uint32_t button, unsigned modifiers);
+
 #endif

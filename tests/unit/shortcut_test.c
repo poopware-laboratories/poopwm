@@ -15,6 +15,9 @@ enum {
 	UP = 0xff52,
 	RIGHT = 0xff53,
 	DOWN = 0xff54,
+	BUTTON_LEFT = 0x110,
+	BUTTON_RIGHT = 0x111,
+	BUTTON_MIDDLE = 0x112,
 };
 
 POOP_TEST(shortcut_find, normal, knows_the_default_ones) {
@@ -153,6 +156,39 @@ POOP_TEST(shortcut_find, failure, leaves_other_keys_to_apps) {
 		poop_shortcut_find(UINT32_MAX, POOP_MODIFIER_LOGO), POOP_SHORTCUT_NONE);
 }
 
+POOP_TEST(grip, normal, super_and_a_button_move_or_resize) {
+	assert_int_equal(poop_shortcut_find_grip(BUTTON_LEFT, POOP_MODIFIER_LOGO),
+		POOP_GRIP_MOVE);
+	assert_int_equal(poop_shortcut_find_grip(BUTTON_RIGHT, POOP_MODIFIER_LOGO),
+		POOP_GRIP_RESIZE);
+}
+
+// So that apps can use the others.
+POOP_TEST(grip, edge, only_with_super_alone) {
+	static const unsigned more[] = {
+		POOP_MODIFIER_SHIFT, POOP_MODIFIER_CTRL, POOP_MODIFIER_ALT};
+	for (size_t i = 0; i < sizeof(more) / sizeof(more[0]); i++) {
+		assert_int_equal(
+			poop_shortcut_find_grip(BUTTON_LEFT, POOP_MODIFIER_LOGO | more[i]),
+			POOP_GRIP_NONE);
+		assert_int_equal(
+			poop_shortcut_find_grip(BUTTON_LEFT, more[i]), POOP_GRIP_NONE);
+	}
+	assert_int_equal(poop_shortcut_find_grip(BUTTON_LEFT, POOP_MODIFIER_LOGO),
+		POOP_GRIP_MOVE);
+}
+
+POOP_TEST(grip, failure, leaves_other_clicks_to_apps) {
+	assert_int_equal(poop_shortcut_find_grip(BUTTON_LEFT, 0), POOP_GRIP_NONE);
+	assert_int_equal(poop_shortcut_find_grip(BUTTON_RIGHT, 0), POOP_GRIP_NONE);
+	assert_int_equal(poop_shortcut_find_grip(BUTTON_MIDDLE, POOP_MODIFIER_LOGO),
+		POOP_GRIP_NONE);
+	assert_int_equal(
+		poop_shortcut_find_grip(0, POOP_MODIFIER_LOGO), POOP_GRIP_NONE);
+	assert_int_equal(poop_shortcut_find_grip(BUTTON_RIGHT, POOP_MODIFIER_LOGO),
+		POOP_GRIP_RESIZE);
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(shortcut_find, normal, knows_the_default_ones),
@@ -167,6 +203,9 @@ int main(void) {
 		POOP_CASE(shortcut_find, edge, a_small_keyboard_can_let_windows_float),
 		POOP_CASE(shortcut_find, failure, leaves_letters_and_arrows_to_apps),
 		POOP_CASE(shortcut_find, failure, leaves_other_keys_to_apps),
+		POOP_CASE(grip, normal, super_and_a_button_move_or_resize),
+		POOP_CASE(grip, edge, only_with_super_alone),
+		POOP_CASE(grip, failure, leaves_other_clicks_to_apps),
 	};
 	return POOP_RUN(cases);
 }

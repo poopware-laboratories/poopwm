@@ -29,6 +29,12 @@ bool poop_windows_handle(
 // monitor.
 void poop_windows_click(struct poop_windows *windows, double x, double y);
 
+// The user has pressed a button there to move or resize a window. That gets the
+// focus, and follows the mouse until they release the button. False if there is
+// none that floats, and nothing has happened.
+bool poop_windows_grip(
+	struct poop_windows *windows, enum poop_grip grip, double x, double y);
+
 // Call this when all apps are disconnected, before anything that the windows
 // were created with is destroyed. NULL is allowed.
 void poop_windows_destroy(struct poop_windows *windows);
