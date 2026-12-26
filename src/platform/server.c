@@ -102,10 +102,15 @@ static int handle_signal(int number, void *data) {
 
 static void launch_terminal(const struct poop_server *server) {
 	static const char *const terminal[] = {"poopterm", NULL};
-	if (server->launch_fd < 0)
+	if (server->launch_fd < 0) {
 		wlr_log(
 			WLR_ERROR, "Cannot start %s without poopwm-session", terminal[0]);
-	else if (!poop_launcher_send(server->launch_fd, terminal))
+		return;
+	}
+	const char *token = poop_windows_note_start(server->windows, terminal[0]);
+	if (token != NULL)
+		(void)poop_launcher_send_token(server->launch_fd, token);
+	if (!poop_launcher_send(server->launch_fd, terminal))
 		wlr_log(WLR_ERROR, "Cannot start %s: the session does not answer",
 			terminal[0]);
 }

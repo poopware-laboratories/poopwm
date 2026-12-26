@@ -6,11 +6,13 @@
 #include "poopwm/core/layout.h"
 #include "poopwm/core/pull.h"
 #include "poopwm/core/shortcut.h"
+#include "poopwm/core/ticket.h"
 #include "poopwm/platform/activation.h"
 #include "poopwm/platform/input.h"
 #include "poopwm/platform/pointer.h"
 #include "poopwm/platform/popup.h"
 #include "poopwm/platform/press.h"
+#include "poopwm/platform/starts.h"
 #include "poopwm/platform/surfaces.h"
 
 #include <wayland-protocols/tearing-control-v1-enum.h>
@@ -36,6 +38,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <sys/types.h>
 
 enum {
 	SHELL_VERSION = 6,
@@ -84,7 +87,9 @@ struct poop_windows {
 	struct wl_list monitors; // monitor.link
 	struct window *focused; // or NULL
 	struct window *held; // by the mouse, or NULL
+	struct poop_starts *starts;
 	struct poop_activation *activation;
+	uint64_t focus_count; // how often it has moved
 	struct wlr_tearing_control_manager_v1 *tearing; // goes with the display
 	struct wlr_xdg_shell *shell; // NULL before the listeners exist
 	struct wl_listener layout_change;
@@ -108,6 +113,9 @@ struct window {
 	struct wlr_scene_tree *content;
 	struct wlr_scene_tree *popups;
 	bool wants_attention; // until it has the focus
+	uint64_t focused_at; // the focus_count when it got that last, or 0
+	bool has_start;
+	struct poop_workspace start; // where its app was started, if we know that
 	unsigned pulled; // sides that the user moves, until the app has drawn that
 	struct poop_rect inside; // of the border, in the layout of all monitors
 	struct wl_listener map;
@@ -235,6 +243,7 @@ static void update_focus(struct poop_windows *windows) {
 	if (focused != NULL) {
 		wlr_xdg_toplevel_set_activated(focused->toplevel, true);
 		focused->wants_attention = false;
+		focused->focused_at = ++windows->focus_count;
 	}
 	poop_input_focus(windows->input,
 		focused != NULL ? focused->toplevel->base->surface : NULL);
@@ -329,14 +338,50 @@ static bool wants_to_float(const struct window *window) {
 }
 
 // False without memory.
+// Where it opens: a dialog where its owner is, and all others where their app
+// was started or else where the user is.
+static struct poop_workspace start_of(const struct window *window) {
+	if (window->has_start)
+		return window->start;
+	return poop_desk_workspace(window->windows->desk);
+}
+
 static bool open_window(const struct window *window) {
 	struct poop_desk *desk = window->windows->desk;
 	if (!wants_to_float(window))
-		return poop_desk_open(desk, window->id);
+		return poop_desk_open_on(desk, window->id, start_of(window));
 	const struct wlr_box *geometry = &window->toplevel->base->geometry;
-	return poop_desk_open_floating(desk, window->id, owner_id(window),
-		poop_frame_length(geometry->width, BORDER),
-		poop_frame_length(geometry->height, BORDER));
+	int width = poop_frame_length(geometry->width, BORDER);
+	int height = poop_frame_length(geometry->height, BORDER);
+	poop_window owner = owner_id(window);
+	if (owner != 0)
+		return poop_desk_open_floating(desk, window->id, owner, width, height);
+	return poop_desk_open_floating_on(
+		desk, window->id, start_of(window), width, height);
+}
+
+// Whether it has opened on another workspace than the one where the user is,
+// and is not a dialog of a window there.
+static bool waits_elsewhere(const struct window *window) {
+	const struct poop_desk *desk = window->windows->desk;
+	const struct poop_workspace here = poop_desk_workspace(desk);
+	struct poop_workspace there = {0, 0};
+	return owner_id(window) == 0 &&
+		poop_desk_find_workspace(desk, window->id, &there) &&
+		(there.monitor != here.monitor || there.number != here.number);
+}
+
+// Whether an app can cover its monitor now. Otherwise, one in the background
+// could take the keys while the user types.
+static bool may_cover(const struct window *window) {
+	const struct poop_windows *windows = window->windows;
+	const struct monitor *named = named_monitor(window);
+	bool takes_focus = named != NULL
+		? poop_desk_takes_focus_on(windows->desk, window->id, named->id)
+		: poop_desk_takes_focus(windows->desk, window->id);
+	return !takes_focus ||
+		poop_press_was_in(poop_input_press(windows->input),
+			wl_resource_get_client(window->toplevel->resource));
 }
 
 static void handle_map(struct wl_listener *listener, void *data) {
@@ -348,7 +393,12 @@ static void handle_map(struct wl_listener *listener, void *data) {
 		return;
 	}
 	window->pulled = 0;
-	if (window->toplevel->requested.fullscreen)
+	window->has_start = false; // for the first time only
+	bool is_elsewhere = waits_elsewhere(window);
+	if (is_elsewhere)
+		window->wants_attention = true;
+	if (window->toplevel->requested.fullscreen &&
+		(!is_elsewhere || may_cover(window)))
 		cover_monitor(window);
 	update(windows);
 }
@@ -368,7 +418,8 @@ static void announce_size(const struct window *window) {
 	const struct poop_windows *windows = window->windows;
 	bool floats = wants_to_float(window);
 	bool covers = window->toplevel->requested.fullscreen;
-	struct poop_rect place = poop_desk_next_place(windows->desk);
+	struct poop_rect place =
+		poop_desk_next_place_on(windows->desk, start_of(window));
 	if (floats)
 		(void)poop_desk_find(windows->desk, owner_id(window), &place);
 	struct wlr_xdg_toplevel *toplevel = window->toplevel;
@@ -394,8 +445,12 @@ static void announce_size(const struct window *window) {
 }
 
 // The app waits for this before it draws.
-static void welcome(const struct window *window) {
+static void welcome(struct window *window) {
 	struct wlr_xdg_toplevel *toplevel = window->toplevel;
+	struct poop_starts *starts = window->windows->starts;
+	struct wl_client *client = wl_resource_get_client(toplevel->resource);
+	if (poop_starts_is_first(starts, client) && !window->has_start)
+		window->has_start = poop_starts_trace(starts, client, &window->start);
 	announce_size(window);
 	// No shadows and no round corners, please.
 	static const uint32_t all = (uint32_t)WLR_EDGE_LEFT |
@@ -449,19 +504,6 @@ static void handle_request_maximize(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct window *window = wl_container_of(listener, window, request_maximize);
 	answer(window);
-}
-
-// Whether an app can cover its monitor now. Otherwise, one in the background
-// could take the keys while the user types.
-static bool may_cover(const struct window *window) {
-	const struct poop_windows *windows = window->windows;
-	const struct monitor *named = named_monitor(window);
-	bool takes_focus = named != NULL
-		? poop_desk_takes_focus_on(windows->desk, window->id, named->id)
-		: poop_desk_takes_focus(windows->desk, window->id);
-	return !takes_focus ||
-		poop_press_was_in(poop_input_press(windows->input),
-			wl_resource_get_client(window->toplevel->resource));
 }
 
 static void handle_request_fullscreen(
@@ -687,15 +729,42 @@ static void handle_new_toplevel(struct wl_listener *listener, void *data) {
 	wl_list_insert(&windows->windows, &window->link);
 }
 
+static bool find_home(void *data, pid_t pid, struct poop_workspace *place) {
+	const struct poop_windows *windows = data;
+	const struct window *last = NULL;
+	const struct window *window = NULL;
+	wl_list_for_each(window, &windows->windows, link) {
+		if (last != NULL && window->focused_at <= last->focused_at)
+			continue;
+		pid_t owner = 0;
+		wl_client_get_credentials(
+			wl_resource_get_client(window->toplevel->resource), &owner, NULL,
+			NULL);
+		struct poop_workspace ignored = {0, 0};
+		if (owner == pid &&
+			poop_desk_find_workspace(windows->desk, window->id, &ignored))
+			last = window;
+	}
+	return last != NULL &&
+		poop_desk_find_workspace(windows->desk, last->id, place);
+}
+
 // An app asks for the focus. It gets that if it is what the user wants.
 // Otherwise it could take the keys while they type.
-static void handle_activation(
-	void *data, struct wlr_surface *surface, bool is_wanted) {
+static void handle_activation(void *data, struct wlr_surface *surface,
+	struct poop_ticket *ticket, bool is_wanted) {
 	struct poop_windows *windows = data;
 	struct window *window = NULL;
 	wl_list_for_each(window, &windows->windows, link) {
 		if (window->toplevel->base->surface != surface)
 			continue;
+		if (!surface->mapped && ticket != NULL && !ticket->is_used) {
+			window->has_start = true;
+			window->start = ticket->place;
+		}
+		// A shell can pass on the one of its terminal, so it counts once.
+		if (ticket != NULL)
+			ticket->is_used = true;
 		if (is_wanted)
 			(void)poop_desk_focus(windows->desk, window->id);
 		else
@@ -821,14 +890,25 @@ enum poop_error poop_windows_create(struct poop_windows **out,
 	wl_signal_add(&layout->events.change, &windows->layout_change);
 	windows->new_toplevel.notify = handle_new_toplevel;
 	wl_signal_add(&windows->shell->events.new_toplevel, &windows->new_toplevel);
-	enum poop_error error = poop_activation_create(&windows->activation,
-		display, poop_input_press(input), handle_activation, windows);
+	enum poop_error error =
+		poop_starts_create(&windows->starts, find_home, windows);
+	if (error == POOP_OK)
+		error = poop_activation_create(&windows->activation, display,
+			poop_input_press(input), windows->starts, handle_activation,
+			windows);
 	if (error != POOP_OK || !update_monitors(windows)) {
 		poop_windows_destroy(windows);
 		return POOP_ERR_MEMORY;
 	}
 	*out = windows;
 	return POOP_OK;
+}
+
+const char *poop_windows_note_start(
+	struct poop_windows *windows, const char *program) {
+	return poop_starts_note(windows->starts, program,
+		poop_press_count(poop_input_press(windows->input)),
+		poop_desk_workspace(windows->desk));
 }
 
 static void close_focused(const struct poop_windows *windows) {
@@ -1007,6 +1087,7 @@ void poop_windows_destroy(struct poop_windows *windows) {
 	if (windows->tiles != NULL)
 		wlr_scene_node_destroy(&windows->tiles->node);
 	poop_activation_destroy(windows->activation);
+	poop_starts_destroy(windows->starts);
 	poop_desk_destroy(windows->desk);
 	free(windows);
 }
@@ -1029,11 +1110,4 @@ bool poop_windows_tear(
 		wlr_tearing_control_manager_v1_surface_hint_from_surface(
 			windows->tearing, window->toplevel->base->surface) ==
 		WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC;
-}
-
-const char *poop_windows_note_start(
-	struct poop_windows *windows, const char *program) {
-	(void)windows;
-	(void)program;
-	return NULL;
 }

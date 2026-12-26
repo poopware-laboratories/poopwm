@@ -95,6 +95,7 @@ platform_dep = declare_dependency(
 		'platform/session.c',
 		'platform/session_bus.c',
 		'platform/spawn.c',
+		'platform/starts.c',
 		'platform/supervisor.c',
 		'platform/surfaces.c',
 		'platform/system_check.c',
