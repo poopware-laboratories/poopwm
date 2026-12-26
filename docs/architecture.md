@@ -162,6 +162,7 @@ lid switches are ignored so far.
   not start.
 - **Shortcuts** are a table in `src/core/shortcut.c`. They go by the letter on the key, not
   by its place. If the active layout has no Latin letter there, the next one that has decides.
+  Digits also count where they need Shift, as on a French keyboard.
   Apps see neither the press nor the release of the key. Until there is a config file, a test
   makes sure that a 60 % keyboard has the keys for all of them.
 - **Pointers** move one cursor across all monitors. It is hidden while there is none. The
@@ -303,8 +304,8 @@ Three parts work together:
 | Part | Knows |
 |---|---|
 | `src/platform/windows.c` | The apps' windows. It asks the desk what to do and draws the answer |
-| `src/core/desk.c` | Which window is on which monitor, which ones float, and which one has the focus |
-| `src/core/layout.c` | How the windows of one monitor share it |
+| `src/core/desk.c` | Which window is on which monitor and [workspace](#workspaces), which ones float, and which one has the focus |
+| `src/core/layout.c` | How the windows of one workspace share the monitor |
 
 - **What apps can draw with** is in `src/platform/surfaces.c`: pictures in shared memory or
   on the GPU, in any size, areas of one color, and transparency.
@@ -319,8 +320,31 @@ Three parts work together:
   time, so that it is sharp from the start. Later, `wlr_scene` tells it when that changes.
 - **Menus** are above all windows, and may cover a neighbor. They move or flip to stay on the
   monitor. A click elsewhere closes them, and so does a new focus.
-- **When a monitor goes,** its windows move to the closest one. Without any, they wait.
+- **When a monitor goes,** its windows move to the closest one, and keep the numbers of their
+  workspaces. Without any, they wait.
 - **Without memory for a window,** that app is disconnected. The others go on.
+
+### Workspaces
+
+Each monitor has nine workspaces of its own and shows one of them. Super and a digit switch
+the monitor with the focus, and the others stay as they are. In i3 and Sway, all monitors
+share the numbers instead.
+
+- **Each workspace** has its own layout, floating windows, fullscreen window and focus. The
+  desk creates it when it is needed first, and keeps it as long as the monitor is there. So
+  switching back needs no memory.
+- **With Shift,** the window with the focus goes there, and the user stays. Its dialogs go
+  along, and so does the window that a dialog belongs to: nobody could answer a dialog that
+  stays behind.
+- **Hidden windows** learn at once if their size changes, so they are ready when the user
+  comes back. A new dialog opens where its window is, even if that is hidden.
+- **An app that may get the focus,** such as after a click on a link, brings its workspace
+  along. Any other one gets its orange border, which can be seen once the user goes there.
+- **What the mouse holds** comes along if it floats. A tile can be dropped on the workspace
+  that is shown then. A side that the mouse pulls is let go.
+- **When a monitor goes,** each workspace joins the one with the same number on the closest
+  monitor. If it had the focus, that one shows the same workspace, so that the user can go
+  on, but it does not interrupt a fullscreen window.
 
 ### Floating windows
 
@@ -360,7 +384,7 @@ does any other window after Super+Shift+Space.
 ### Fullscreen windows
 
 An app can ask to cover its monitor, also before its window opens, and Super+F does the
-same for any window. There is at most one on each monitor: the next one replaces it.
+same for any window. There is at most one on each workspace: the next one replaces it.
 
 - **It keeps its place** in the layout, or its size if it floats, and goes back there. The
   others learn at once if their size changes behind it, so they are ready afterwards.
@@ -374,15 +398,15 @@ same for any window. There is at most one on each monitor: the next one replaces
   to other monitors only.
 - **Super+Shift with a direction** moves it to the next monitor, where it is fullscreen too.
   Another window that comes to its monitor like that ends it.
-- **If its monitor is unplugged,** it is a normal window on the next one, where it would
-  cover what the user does. Without any monitor, it waits, because some are gone while they
-  sleep.
+- **If its monitor is unplugged** and its workspace joins another one, it becomes a normal
+  window, because it would cover what is there. Without any monitor, it waits, because some
+  are gone while they sleep.
 - **A picture that is smaller** is in the middle, with black around it. wlroots can show it
   on the monitor directly, without drawing anything.
 
 ### Layout
 
-The windows of a monitor that don't float form a tree in `src/core/layout.c`, as in i3. Leaves hold
+The windows of a workspace that don't float form a tree in `src/core/layout.c`, as in i3. Leaves hold
 windows, and containers split their space horizontally or vertically.
 
 - **A new window** takes half of the focused one: beside it if that is wide, below it if it

@@ -42,6 +42,8 @@ work on a 60 % keyboard.
 | Super+Shift+Space | Let the window float above the others, or put it back |
 | Super+Space | Focus the floating windows, or go back to the others |
 | Super+F | Let the window cover its monitor, or end that |
+| Super+1 to 9 | Show another workspace. Each monitor has its own |
+| Super+Shift+1 to 9 | Move the window there, together with its dialogs |
 | Super+Q | Close the window |
 | Super+Shift+Q | Log out |
 

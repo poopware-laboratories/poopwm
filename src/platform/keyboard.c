@@ -96,6 +96,20 @@ static bool unhide(struct source *source, uint32_t key) {
 	return false;
 }
 
+// The digit on the key, even if it needs Shift, as on a French keyboard. If
+// there is none from 1 to 9, there is no symbol.
+static xkb_keysym_t digit_on(
+	struct xkb_keymap *keymap, xkb_keycode_t code, xkb_layout_index_t layout) {
+	for (xkb_level_index_t level = 0; level < 2; level++) {
+		const xkb_keysym_t *symbols = NULL;
+		int found = xkb_keymap_key_get_syms_by_level(
+			keymap, code, layout, level, &symbols);
+		if (found == 1 && symbols[0] >= XKB_KEY_1 && symbols[0] <= XKB_KEY_9)
+			return symbols[0];
+	}
+	return XKB_KEY_NoSymbol;
+}
+
 // What the key means without modifiers. Shortcuts are Latin letters, so if the
 // layout is for another script, the next one that has such a letter decides.
 static xkb_keysym_t plain_symbol(
@@ -107,6 +121,9 @@ static xkb_keysym_t plain_symbol(
 		xkb_keymap_num_layouts_for_key(keyboard->keymap, code);
 	xkb_layout_index_t active =
 		xkb_state_key_get_layout(keyboard->xkb_state, code);
+	xkb_keysym_t digit = digit_on(keyboard->keymap, code, active);
+	if (digit != XKB_KEY_NoSymbol)
+		return digit;
 	for (xkb_layout_index_t i = 0; i < count; i++) {
 		const xkb_keysym_t *symbols = NULL;
 		int found = xkb_keymap_key_get_syms_by_level(

@@ -10,16 +10,20 @@
 // A monitor, as the caller numbers them. Zero is no monitor.
 typedef uint64_t poop_monitor;
 
+// Each monitor has this many workspaces. Their numbers begin with 1.
+#define POOP_WORKSPACES 9
+
 // Where windows are on all monitors together, and which one has the focus. Each
-// monitor has a layout of its own. Without any monitor, windows wait for the
-// next one.
+// monitor shows one of its workspaces, and hides the windows on the others.
+// Each of those has a layout of its own. Without any monitor, windows wait for
+// the next one.
 //
 // Some windows float above the layout of their monitor, such as dialogs. They
 // have a size of their own, but never leave the monitor.
 //
-// One window on each monitor can be fullscreen, a tile or one that floats. It
+// One window on each workspace can be fullscreen, a tile or one that floats. It
 // covers all others there but its own dialogs, and keeps its place among them
-// for later. The focus never goes to a covered window.
+// for later. The focus never goes to a covered window, nor to a hidden one.
 struct poop_desk;
 
 // Creates a desk without monitors. NULL on failure.
@@ -33,8 +37,10 @@ void poop_desk_destroy(struct poop_desk *desk);
 bool poop_desk_set_monitor(
 	struct poop_desk *desk, poop_monitor monitor, struct poop_rect place);
 
-// Forgets a monitor. Its windows go to the closest one. If there is none, or
-// memory is short, they wait.
+// Forgets a monitor. Its windows go to the closest one, to the workspaces with
+// the same numbers. If it had the focus, the workspace that it has shown is
+// also shown there, unless a window is fullscreen. If there is no other
+// monitor, or memory is short, windows wait.
 void poop_desk_remove_monitor(struct poop_desk *desk, poop_monitor monitor);
 
 // Adds a window on the monitor with the focus, like poop_layout_open(). It gets
@@ -42,9 +48,9 @@ void poop_desk_remove_monitor(struct poop_desk *desk, poop_monitor monitor);
 bool poop_desk_open(struct poop_desk *desk, poop_window window);
 
 // Adds a window that floats in this size over the middle of its owner, or of
-// the monitor with the focus if the owner is not visible. When its owner gets
-// the focus, it stays above that. It gets the focus as in poop_desk_open(), and
-// it is false for the same reasons.
+// the monitor with the focus if the owner is not on any. When its owner gets
+// the focus, it stays above that. It gets the focus as in poop_desk_open(), but
+// not if its owner is on a hidden workspace. False for the same reasons.
 bool poop_desk_open_floating(struct poop_desk *desk, poop_window window,
 	poop_window owner, int width, int height);
 
@@ -56,12 +62,13 @@ struct poop_rect poop_desk_next_place(const struct poop_desk *desk);
 // it was before on this monitor. False if the window is not there.
 bool poop_desk_close(struct poop_desk *desk, poop_window window);
 
-// Where a window is, even if a fullscreen one covers it. False if it is not
-// there, or waits for a monitor.
+// Where a window is, even if a fullscreen one covers it or its workspace is
+// hidden. False if it is not there, or waits for a monitor.
 bool poop_desk_find(
 	const struct poop_desk *desk, poop_window window, struct poop_rect *place);
 
-// Whether it is on a monitor, and no fullscreen window covers it.
+// Whether it is on a workspace that a monitor shows, and no fullscreen window
+// covers it.
 bool poop_desk_is_visible(const struct poop_desk *desk, poop_window window);
 
 // Lets a window cover its monitor instead of the one that did before, or no
@@ -138,13 +145,28 @@ poop_window poop_desk_held(const struct poop_desk *desk);
 // The window with the focus. 0 if the monitor with the focus is empty.
 poop_window poop_desk_focused(const struct poop_desk *desk);
 
-// Gives the focus to a window, and to its monitor. If a fullscreen one covers
-// it, that ends. False if it is not there, or waits for a monitor.
+// Gives the focus to a window, and to its monitor, which shows its workspace.
+// If a fullscreen one covers it, that ends. False if it is not there, or waits
+// for a monitor.
 bool poop_desk_focus(struct poop_desk *desk, poop_window window);
 
 // Gives the focus to a monitor, and to the window there that had it last.
 // False if there is no such monitor.
 bool poop_desk_focus_monitor(struct poop_desk *desk, poop_monitor monitor);
+
+// Shows this workspace on the monitor with the focus, which goes to the window
+// that had it there last. One that floats and that the mouse moves comes along.
+// A tile can be dropped there. False without a monitor or memory, or if there
+// is no such number, and nothing has changed.
+bool poop_desk_show_workspace(struct poop_desk *desk, int number);
+
+// Sends the focused window to this workspace of its monitor, like a new one. If
+// it is a dialog, the window that it belongs to goes along, and all dialogs of
+// that. The monitor still shows the same workspace, and the focus goes to the
+// next window there. One that is fullscreen stays so, and one that is so there
+// already still covers the others. False if there is no window, if it is there
+// already, or as in poop_desk_show_workspace(), and nothing has changed.
+bool poop_desk_send_to_workspace(struct poop_desk *desk, int number);
 
 // Moves the focus from the floating windows of a monitor to the others, or
 // back, to the one that had it last. If one is fullscreen, it goes from its

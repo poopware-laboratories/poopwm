@@ -35,6 +35,26 @@ enum poop_shortcut {
 	POOP_SHORTCUT_TOGGLE_FLOATING, // Super+Shift+Space, the focused window
 	POOP_SHORTCUT_SWITCH_FOCUS, // Super+Space, to the floating ones and back
 	POOP_SHORTCUT_TOGGLE_FULLSCREEN, // Super+F, the focused window
+	// Super and a digit: which workspace the monitor shows
+	POOP_SHORTCUT_WORKSPACE_1,
+	POOP_SHORTCUT_WORKSPACE_2,
+	POOP_SHORTCUT_WORKSPACE_3,
+	POOP_SHORTCUT_WORKSPACE_4,
+	POOP_SHORTCUT_WORKSPACE_5,
+	POOP_SHORTCUT_WORKSPACE_6,
+	POOP_SHORTCUT_WORKSPACE_7,
+	POOP_SHORTCUT_WORKSPACE_8,
+	POOP_SHORTCUT_WORKSPACE_9,
+	// The same with Shift: where the focused window goes
+	POOP_SHORTCUT_SEND_1,
+	POOP_SHORTCUT_SEND_2,
+	POOP_SHORTCUT_SEND_3,
+	POOP_SHORTCUT_SEND_4,
+	POOP_SHORTCUT_SEND_5,
+	POOP_SHORTCUT_SEND_6,
+	POOP_SHORTCUT_SEND_7,
+	POOP_SHORTCUT_SEND_8,
+	POOP_SHORTCUT_SEND_9,
 };
 
 // Finds what a key does while these modifiers are held. They must match

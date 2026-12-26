@@ -12,6 +12,11 @@ struct wlr_pointer;
 // As in linux/input-event-codes.h, which other systems lack. The names are
 // those of an American keyboard.
 enum {
+	KEY_1 = 2,
+	KEY_2 = 3,
+	KEY_3 = 4,
+	KEY_9 = 10,
+	KEY_0 = 11,
 	KEY_Q = 16,
 	KEY_ENTER = 28,
 	KEY_LEFTCTRL = 29,
