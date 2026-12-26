@@ -614,6 +614,49 @@ test(
 	timeout: 60,
 )
 
+test(
+	'x11_service',
+	executable(
+		'x11_service_test',
+		'headless/x11_service_test.c',
+		'support/process.c',
+		'support/services.c',
+		'support/x11_home.c',
+		c_args: test_c_args,
+		include_directories: test_support_inc,
+		dependencies: [platform_dep, mimalloc_dep, cmocka_dep, test_client_dep],
+		link_args: '-Wl,--wrap=poop_now_ms',
+	),
+	env: test_env,
+	protocol: 'tap',
+)
+# As above: no libxcb for the memory sanitizer.
+if 'memory' not in get_option('b_sanitize')
+	session_x11_test = executable(
+		'session_x11_test',
+		'headless/session_x11_test.c',
+		'support/process.c',
+		'support/services.c',
+		'support/session.c',
+		'support/x11_home.c',
+		c_args: test_c_args,
+		include_directories: test_support_inc,
+		dependencies: [cmocka_dep, test_client_dep, xcb_deps],
+	)
+	foreach part : range(4)
+		part_env = supervisor_env
+		part_env.set('POOP_PART', '@0@/4'.format(part))
+		test(
+			'session x11 @0@'.format(part),
+			session_x11_test,
+			env: part_env,
+			depends: [session_exe, poopwm_exe, x11_exe, fake_compositor, fake_service],
+			protocol: 'tap',
+			timeout: 60,
+		)
+	endforeach
+endif
+
 if sd_bus_dep.found()
 	test(
 		'session bus',
@@ -642,13 +685,14 @@ if sd_bus_dep.found()
 		'support/process.c',
 		'support/services.c',
 		'support/session.c',
+		'support/x11_home.c',
 		c_args: test_c_args,
 		include_directories: test_support_inc,
 		dependencies: [cmocka_dep, test_client_dep],
 	)
-	foreach part : range(7)
+	foreach part : range(8)
 		part_env = announce_env
-		part_env.set('POOP_PART', '@0@/7'.format(part))
+		part_env.set('POOP_PART', '@0@/8'.format(part))
 		test(
 			'session announcement @0@'.format(part),
 			session_announcement_test,
@@ -668,6 +712,7 @@ if sd_bus_dep.found()
 			'support/process.c',
 			'support/services.c',
 			'support/session.c',
+			'support/x11_home.c',
 			c_args: test_c_args,
 			include_directories: test_support_inc,
 			dependencies: [cmocka_dep, test_client_dep],

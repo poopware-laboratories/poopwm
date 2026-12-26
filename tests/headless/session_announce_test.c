@@ -5,8 +5,10 @@
 #include "process.h"
 #include "services.h"
 #include "session.h"
+#include "x11_home.h"
 
 #include <poll.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -14,6 +16,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <sys/un.h>
 #include <unistd.h>
 
@@ -247,6 +250,63 @@ POOP_TEST(announcing, edge, leaves_an_x11_session_alone) {
 	poop_desktop_stop(&desktop);
 }
 
+static struct poop_process start_with_x11(struct poop_x11_home *home) {
+	char fake[256];
+	(void)snprintf(
+		fake, sizeof(fake), "%s", poop_require_env("FAKE_COMPOSITOR"));
+	poop_x11_home_create(home, fake);
+	setenv("FAKE_COMPOSITOR", home->compositor, 1);
+	struct poop_process session = poop_start_alone("run");
+	setenv("FAKE_COMPOSITOR", fake, 1);
+	return session;
+}
+
+// It must not take its own display for that of another session.
+POOP_TEST(announcing_x11, normal, tells_systemd_about_our_display) {
+	struct poop_desktop desktop = poop_desktop_start();
+	struct poop_x11_home home;
+	struct poop_process session = start_with_x11(&home);
+	const char *all = ANNOUNCED
+		"WAYLAND_DISPLAY=wayland-0 DISPLAY=:0 "
+		"XDG_CURRENT_DESKTOP=poopwm:wlroots XDG_SESSION_DESKTOP=poopwm "
+		"XDG_SESSION_TYPE=wayland\n";
+	assert_true(poop_services_wait_for(ANNOUNCED, 1));
+	assert_int_equal(poop_services_count(all), 1);
+	poop_log_out(&session, "");
+	const char *back = TAKEN_BACK "WAYLAND_DISPLAY=wayland-0 DISPLAY=:0 ";
+	assert_int_equal(poop_services_count(back), 1);
+	poop_x11_home_destroy(&home);
+	poop_desktop_stop(&desktop);
+}
+
+// systemd stops the apps, but doesn't know the helper.
+POOP_TEST(announcing_x11, edge, waits_for_the_helper) {
+	struct poop_desktop desktop = poop_desktop_start();
+	struct poop_x11_home home;
+	struct poop_process session = start_with_x11(&home);
+	assert_true(poop_services_wait_for("helper start ", 1));
+	assert_true(poop_services_wait_for(ANNOUNCED, 1));
+	poop_log_out(&session, "");
+	assert_int_equal(poop_services_count("helper end\n"), 1);
+	poop_x11_home_destroy(&home);
+	poop_desktop_stop(&desktop);
+}
+
+POOP_TEST(announcing_x11, failure, does_not_wait_forever) {
+	struct poop_desktop desktop = poop_desktop_start();
+	struct poop_x11_home home;
+	setenv("FAKE_HELPER", "stubborn", 1);
+	struct poop_process session = start_with_x11(&home);
+	unsetenv("FAKE_HELPER");
+	assert_true(poop_services_wait_for("helper start ", 1));
+	assert_true(poop_services_wait_for(ANNOUNCED, 1));
+	pid_t helper = poop_services_read_pid("helper start ");
+	poop_log_out(&session, "");
+	assert_int_equal(kill(helper, 0), -1);
+	poop_x11_home_destroy(&home);
+	poop_desktop_stop(&desktop);
+}
+
 POOP_TEST(announcing, edge, leaves_an_active_desktop_alone) {
 	setenv("SERVICES_TARGET", "active", 1);
 	struct poop_desktop desktop = poop_desktop_start();
@@ -319,6 +379,9 @@ int main(void) {
 		POOP_CASE(announcing, edge, leaves_a_neighbor_alone),
 		POOP_CASE(announcing, edge, leaves_an_x11_session_alone),
 		POOP_CASE(announcing, edge, leaves_an_active_desktop_alone),
+		POOP_CASE(announcing_x11, normal, tells_systemd_about_our_display),
+		POOP_CASE(announcing_x11, edge, waits_for_the_helper),
+		POOP_CASE(announcing_x11, failure, does_not_wait_forever),
 		POOP_CASE(announcing, failure, does_not_wait_for_a_silent_systemd),
 		POOP_CASE(announcing, failure, tells_a_slow_systemd_too),
 		POOP_CASE(announcing, failure, a_refusal_does_not_end_the_session),

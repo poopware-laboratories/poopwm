@@ -140,7 +140,7 @@ bool poop_system_check(const char *compositor) {
 		.has_compositor = has_program(compositor),
 		.has_screen = poop_host_allows_start(&host),
 		.inside_another = poop_session_env_is_nested(&env),
-		.has_neighbor = poop_neighbor_answers(NULL) || has_x11_session(),
+		.has_neighbor = poop_neighbor_answers(NULL, NULL) || has_x11_session(),
 		.bus = POOP_CHECK_NO_BUS,
 		.systemd = POOP_CHECK_NO_SYSTEMD,
 		.priority = POOP_CHECK_NO_PRIORITY,

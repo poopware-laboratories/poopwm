@@ -90,18 +90,20 @@ static bool names_an_x11_display(const char *name) {
 		name[1 + strspn(name + 1, "0123456789")] == '\0';
 }
 
-bool poop_x11_server_answers(const char *folder, uid_t user) {
+bool poop_x11_server_answers(
+	const char *folder, uid_t user, const char *own_display) {
+	(void)own_display;
 	const struct wanted wanted = {
 		.names_a_display = names_an_x11_display, .owner = &user};
 	return any_answers(folder, &wanted);
 }
 
-bool poop_neighbor_answers(const char *own_name) {
+bool poop_neighbor_answers(const char *own_name, const char *own_display) {
 	// Always there, except in tests.
 	const char *x11_sockets = getenv("POOPWM_X11_SOCKETS");
 	if (x11_sockets == NULL)
 		x11_sockets = "/tmp/.X11-unix";
-	if (poop_x11_server_answers(x11_sockets, getuid()))
+	if (poop_x11_server_answers(x11_sockets, getuid(), own_display))
 		return true;
 	const char *runtime_dir = getenv("XDG_RUNTIME_DIR");
 	return runtime_dir != NULL &&

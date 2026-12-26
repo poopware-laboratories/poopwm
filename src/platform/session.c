@@ -141,7 +141,7 @@ static void enter(struct session *session, enum phase phase, int timeout_ms) {
 
 static bool has_neighbor(const struct session *session) {
 	return session->x11_search.has_found_one ||
-		poop_neighbor_answers(session->listener->name);
+		poop_neighbor_answers(session->listener->name, NULL);
 }
 
 // While the compositor still runs, if it does.
