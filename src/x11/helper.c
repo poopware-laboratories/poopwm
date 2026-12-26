@@ -2,6 +2,7 @@
 
 #include "poopwm/core/error.h"
 #include "poopwm/platform/spawn.h"
+#include "poopwm/x11/clipboard.h"
 #include "poopwm/x11/manager.h"
 
 #include <wayland-client-core.h>
@@ -9,6 +10,7 @@
 #include <wayland-server-core.h>
 
 #include <errno.h>
+#include <ext-data-control-v1-client-protocol.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <poopwm-x11-v1-client-protocol.h>
@@ -43,6 +45,8 @@ struct helper {
 	struct wl_event_source *deadline; // for the end of Xwayland
 	struct wl_display *poopwm;
 	struct poopwm_x11_v1 *windows;
+	struct ext_data_control_manager_v1 *clipboards;
+	struct wl_seat *seat;
 	struct poopwm_x11_server_v1 *server; // only while Xwayland runs
 	pid_t xwayland; // or 0
 	struct poop_manager *manager; // only while Xwayland answers
@@ -141,7 +145,13 @@ static bool flush(struct wl_display *display) {
 static void manage(struct helper *helper, int fd) {
 	// Xwayland needs poopwm to get ready.
 	(void)flush(helper->poopwm);
-	helper->manager = poop_manager_create(fd, helper->server);
+	const struct poop_clipboard_access access = {
+		.loop = helper->loop,
+		.poopwm = helper->poopwm,
+		.seat = helper->seat,
+		.manager = helper->clipboards,
+	};
+	helper->manager = poop_manager_create(fd, helper->server, &access);
 	if (helper->manager != NULL)
 		helper->x11 =
 			wl_event_loop_add_fd(helper->loop, poop_manager_fd(helper->manager),
@@ -230,8 +240,13 @@ static int handle_child(int number, void *data) {
 static int handle_poopwm(int fd, uint32_t mask, void *data) {
 	(void)fd;
 	(void)mask;
-	struct helper *helper = data;
-	(void)wl_display_dispatch(helper->poopwm); // the loop asks for errors
+	const struct helper *helper = data;
+	// Another event may have led to an answer of poopwm, and with that,
+	// everything was read. wl_display_dispatch() would wait for more.
+	while (wl_display_prepare_read(helper->poopwm) != 0)
+		if (wl_display_dispatch_pending(helper->poopwm) < 0)
+			return 0; // run() asks for errors
+	(void)wl_display_read_events(helper->poopwm);
 	return 0;
 }
 
@@ -242,6 +257,11 @@ static void handle_global(void *data, struct wl_registry *registry,
 	if (strcmp(interface, poopwm_x11_v1_interface.name) == 0)
 		helper->windows =
 			wl_registry_bind(registry, name, &poopwm_x11_v1_interface, 1);
+	if (strcmp(interface, ext_data_control_manager_v1_interface.name) == 0)
+		helper->clipboards = wl_registry_bind(
+			registry, name, &ext_data_control_manager_v1_interface, 1);
+	if (strcmp(interface, wl_seat_interface.name) == 0 && helper->seat == NULL)
+		helper->seat = wl_registry_bind(registry, name, &wl_seat_interface, 1);
 }
 
 static void handle_global_remove(
@@ -320,6 +340,10 @@ enum poop_error poop_helper_run(int listen_fd, const char *display_name) {
 		poopwm_x11_server_v1_destroy(helper.server);
 	if (helper.windows != NULL)
 		poopwm_x11_v1_destroy(helper.windows);
+	if (helper.clipboards != NULL)
+		ext_data_control_manager_v1_destroy(helper.clipboards);
+	if (helper.seat != NULL)
+		wl_seat_destroy(helper.seat);
 	if (helper.poopwm != NULL)
 		wl_display_disconnect(helper.poopwm);
 	wl_event_loop_destroy(helper.loop);

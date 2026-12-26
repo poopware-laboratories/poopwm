@@ -3,6 +3,7 @@
 #include "poopwm/core/pull.h"
 #include "poopwm/core/x11_hints.h"
 #include "poopwm/x11/atoms.h"
+#include "poopwm/x11/clipboard.h"
 #include "poopwm/x11/send.h"
 #include "poopwm/x11/traits.h"
 
@@ -38,6 +39,7 @@ struct place {
 struct poop_manager {
 	xcb_connection_t *x11;
 	struct poopwm_x11_server_v1 *server; // the same one for poopwm
+	struct poop_clipboard *clipboard; // NULL if there is none
 	struct poop_atoms atoms;
 	xcb_window_t root;
 	xcb_window_t self; // a window that shows that we are here
@@ -608,6 +610,18 @@ static void handle_property(
 		window->is_stale = true;
 }
 
+// An app can paste into any window of its own, also into a part of one. Then we
+// have to hear when it wants the rest, and when it is gone.
+static void watch_part(const struct poop_manager *manager,
+	const xcb_selection_request_event_t *event) {
+	if (find_window(manager, event->requestor) != NULL)
+		return; // we watch it already
+	const uint32_t events = (uint32_t)XCB_EVENT_MASK_PROPERTY_CHANGE |
+		(uint32_t)XCB_EVENT_MASK_STRUCTURE_NOTIFY;
+	xcb_change_window_attributes(
+		manager->x11, event->requestor, XCB_CW_EVENT_MASK, &events);
+}
+
 static void handle_event(
 	struct poop_manager *manager, const xcb_generic_event_t *event) {
 	const void *any = event;
@@ -653,9 +667,14 @@ static void handle_event(
 	case XCB_FOCUS_IN:
 		handle_focus_in(manager, any);
 		break;
+	case XCB_SELECTION_REQUEST:
+		watch_part(manager, any);
+		break;
 	default: // such as an error, because a window is gone already
 		break;
 	}
+	if (manager->clipboard != NULL)
+		poop_clipboard_handle(manager->clipboard, event);
 }
 
 // How we become the window manager.
@@ -724,8 +743,9 @@ static void introduce(struct poop_manager *manager) {
 		atom(manager, POOP_ATOM_WM_S0), XCB_CURRENT_TIME);
 }
 
-struct poop_manager *poop_manager_create(
-	int fd, struct poopwm_x11_server_v1 *server) {
+struct poop_manager *poop_manager_create(int fd,
+	struct poopwm_x11_server_v1 *server,
+	const struct poop_clipboard_access *access) {
 	xcb_connection_t *x11 = xcb_connect_to_fd(fd, NULL);
 	struct poop_manager *manager = calloc(1, sizeof(*manager));
 	if (manager == NULL || xcb_connection_has_error(x11) != 0) {
@@ -746,6 +766,7 @@ struct poop_manager *poop_manager_create(
 	poopwm_x11_server_v1_add_listener(server, &server_listener, manager);
 	do_not_count(manager);
 	take_windows(manager);
+	manager->clipboard = poop_clipboard_create(x11, &manager->atoms, access);
 	introduce(manager);
 	(void)xcb_flush(x11);
 	return manager;
@@ -758,6 +779,7 @@ void poop_manager_destroy(struct poop_manager *manager) {
 	struct window *next = NULL;
 	wl_list_for_each_safe(window, next, &manager->windows, link)
 		remove_window(window);
+	poop_clipboard_destroy(manager->clipboard);
 	poopwm_x11_server_v1_set_user_data(manager->server, NULL);
 	xcb_disconnect(manager->x11);
 	free(manager);
