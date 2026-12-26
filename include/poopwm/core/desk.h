@@ -73,17 +73,19 @@ bool poop_desk_is_visible(const struct poop_desk *desk, poop_window window);
 
 // Lets a window cover its monitor instead of the one that did before, or no
 // longer. If that covers the window with the focus, this one gets it, or its
-// dialog that had it later. False if it is not there.
+// dialog that had it later. False if it is not there, or without memory if it
+// is a dialog of one from another monitor.
 bool poop_desk_set_fullscreen(
 	struct poop_desk *desk, poop_window window, bool is_fullscreen);
 
-// Lets a window cover this monitor, on the workspace that is shown there. Its
-// dialogs come along, and so does the focus if it has that. Until it covers it
-// no longer, it is there. Then it goes back to where it was, unless the user
-// has moved it since. Meanwhile, the others there use its space. If they have
-// changed, it goes next to one that was beside it. If its workspace is gone, it
-// stays. False if there is no such window or monitor, or without memory, and it
-// is where it was.
+// Lets a window cover this monitor, on the workspace that is shown there, or on
+// its own if that is one of this monitor. Its dialogs come along, and so does
+// the focus if one of them has it. When it covers the monitor no longer, it
+// goes back to where it was, or a dialog to its window. Meanwhile, the others
+// there use its space. If they have changed, it goes next to one that was
+// beside it. It stays if its workspace is gone, or if the user has moved it
+// since. False if there is no such window or monitor, and nothing changes, or
+// without memory, and it is where it goes back to.
 bool poop_desk_cover_monitor(
 	struct poop_desk *desk, poop_window window, poop_monitor monitor);
 
