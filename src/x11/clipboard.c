@@ -1,9 +1,9 @@
 #include "poopwm/x11/clipboard.h"
 
-#include "poopwm/core/x11_formats.h"
 #include "poopwm/x11/access.h"
 #include "poopwm/x11/atoms.h"
 #include "poopwm/x11/from_x11.h"
+#include "poopwm/x11/listing.h"
 #include "poopwm/x11/names.h"
 #include "poopwm/x11/offer.h"
 #include "poopwm/x11/to_x11.h"
@@ -25,17 +25,13 @@ enum {
 	COPIED,
 	SELECTED, // for the middle button
 	SLOTS,
-	MAX_TYPES = POOP_MAX_NAMES + 2, // text has two more
 	ALL_BITS = 32, // the numbers in a property have that many
 };
 
 // What an X11 app offers, as poopwm knows it.
 struct copy {
 	struct ext_data_control_source_v1 *proxy;
-	struct poop_names names;
-	xcb_atom_t atoms[POOP_MAX_NAMES];
-	struct poop_x11_format formats[MAX_TYPES];
-	size_t format_count;
+	struct poop_listing listing;
 };
 
 // The last one who copies something has it, on both sides:
@@ -187,7 +183,7 @@ static void free_copy(struct copy *copy) {
 		return;
 	if (copy->proxy != NULL)
 		ext_data_control_source_v1_destroy(copy->proxy);
-	poop_names_clear(&copy->names);
+	poop_listing_clear(&copy->listing);
 	free(copy);
 }
 
@@ -195,15 +191,11 @@ static void handle_send(void *data, struct ext_data_control_source_v1 *source,
 	const char *type, int32_t fd) {
 	(void)source;
 	const struct slot *slot = data;
-	const struct copy *copy = slot->copy;
-	for (size_t i = 0; i < copy->format_count; i++) {
-		if (strcmp(copy->formats[i].type, type) != 0)
-			continue;
-		poop_from_x11_fetch(slot->clipboard->from, slot->selection,
-			copy->atoms[copy->formats[i].name], fd);
-		return;
-	}
-	close(fd);
+	xcb_atom_t format = poop_listing_find(&slot->copy->listing, type);
+	if (format != XCB_ATOM_NONE)
+		poop_from_x11_fetch(slot->clipboard->from, slot->selection, format, fd);
+	else
+		close(fd);
 }
 
 // A Wayland app has copied something else, or somebody has cleared it. X11 apps
@@ -220,25 +212,6 @@ static void handle_cancelled(
 static const struct ext_data_control_source_v1_listener source_listener = {
 	.send = handle_send, .cancelled = handle_cancelled};
 
-// Asks for all names at once, so it waits for the X server only once.
-static void read_names(const struct poop_clipboard *clipboard,
-	struct copy *copy, const xcb_atom_t *atoms, size_t count) {
-	xcb_get_atom_name_cookie_t cookies[POOP_MAX_NAMES];
-	for (size_t i = 0; i < count; i++)
-		cookies[i] = xcb_get_atom_name(clipboard->x11, atoms[i]);
-	for (size_t i = 0; i < count; i++) {
-		xcb_get_atom_name_reply_t *reply =
-			xcb_get_atom_name_reply(clipboard->x11, cookies[i], NULL);
-		if (reply != NULL &&
-			poop_names_add(&copy->names, xcb_get_atom_name_name(reply),
-				(size_t)xcb_get_atom_name_name_length(reply)))
-			copy->atoms[copy->names.count - 1] = atoms[i];
-		free(reply);
-	}
-	copy->format_count = poop_x11_format_types(poop_names_view(&copy->names),
-		copy->names.count, copy->formats, MAX_TYPES);
-}
-
 // The list that the app has written on our window. An app that offers nothing
 // that others understand has an empty one.
 static void read_list(const struct slot *slot, struct copy *copy) {
@@ -249,7 +222,8 @@ static void read_list(const struct slot *slot, struct copy *copy) {
 	xcb_get_property_reply_t *reply =
 		xcb_get_property_reply(clipboard->x11, cookie, NULL);
 	if (reply != NULL && reply->format == ALL_BITS)
-		read_names(clipboard, copy, xcb_get_property_value(reply),
+		poop_listing_read(&copy->listing, clipboard->x11,
+			xcb_get_property_value(reply),
 			(size_t)xcb_get_property_value_length(reply) / sizeof(xcb_atom_t));
 	free(reply);
 }
@@ -258,8 +232,9 @@ static void tell_poopwm(struct slot *slot, const struct copy *copy) {
 	struct poop_clipboard *clipboard = slot->clipboard;
 	ext_data_control_source_v1_add_listener(
 		copy->proxy, &source_listener, slot);
-	for (size_t i = 0; i < copy->format_count; i++)
-		ext_data_control_source_v1_offer(copy->proxy, copy->formats[i].type);
+	for (size_t i = 0; i < copy->listing.format_count; i++)
+		ext_data_control_source_v1_offer(
+			copy->proxy, copy->listing.formats[i].type);
 	if (slot == &clipboard->slots[COPIED])
 		ext_data_control_device_v1_set_selection(
 			clipboard->device, copy->proxy);

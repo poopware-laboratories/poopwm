@@ -4,8 +4,8 @@
 #include "poopwm/x11/atoms.h"
 #include "poopwm/x11/names.h"
 #include "poopwm/x11/offer.h"
-#include "poopwm/x11/send.h"
 #include "poopwm/x11/to_x11.h"
+#include "poopwm/x11/xdnd.h"
 
 #include <wayland-client-protocol.h>
 #include <wayland-util.h>
@@ -19,11 +19,8 @@
 #include <xcb/xproto.h>
 
 enum {
-	VERSION = 5, // of XDND
-	OLDEST_VERSION = 3, // that anybody uses
-	FEW = 3, // formats that a message has room for
 	MAX_DEPTH = 32, // of windows in each other
-	ALL_BITS = 32, // the numbers in a message have that many
+	ALL_BITS = 32, // the numbers in a message or property have that many
 };
 
 // What wl_data_device_manager calls them.
@@ -95,22 +92,9 @@ static uint32_t suggest(const struct thing *thing) {
 	return NOTHING;
 }
 
-static xcb_atom_t name_action(const struct poop_drops *drops, uint32_t action) {
-	if (action == MOVE)
-		return atom(drops, POOP_ATOM_XDND_ACTION_MOVE);
-	if (action == ASK)
-		return atom(drops, POOP_ATOM_XDND_ACTION_ASK);
-	return atom(drops, POOP_ATOM_XDND_ACTION_COPY);
-}
-
-// X11 apps know more than Wayland apps, and may want what the other one doesn't
-// allow.
+// The X11 app may want what the other one doesn't allow.
 static uint32_t read_action(const struct poop_drops *drops, xcb_atom_t name) {
-	uint32_t action = COPY;
-	if (name == atom(drops, POOP_ATOM_XDND_ACTION_MOVE))
-		action = MOVE;
-	if (name == atom(drops, POOP_ATOM_XDND_ACTION_ASK))
-		action = ASK;
+	uint32_t action = poop_xdnd_read_action(drops->atoms, name);
 	const struct thing *thing = drops->thing;
 	return (thing->actions & action) != 0 ? action : suggest(thing);
 }
@@ -146,21 +130,15 @@ static void forget(struct poop_drops *drops) {
 
 static void tell(const struct poop_drops *drops, enum poop_atom message,
 	uint32_t second, uint32_t third, uint32_t fourth, uint32_t fifth) {
-	const xcb_client_message_event_t event = {
-		.response_type = XCB_CLIENT_MESSAGE,
-		.format = ALL_BITS,
-		.window = drops->visit.target,
-		.type = atom(drops, message),
-		.data = {.data32 = {drops->source, second, third, fourth, fifth}},
-	};
-	poop_x11_send(drops->x11, drops->visit.target, XCB_EVENT_MASK_NO_EVENT,
-		&event, sizeof(event));
+	const uint32_t rest[4] = {second, third, fourth, fifth};
+	poop_xdnd_tell(drops->x11, drops->atoms, drops->source, drops->visit.target,
+		message, rest);
 }
 
 static void enter_target(const struct poop_drops *drops) {
 	const struct thing *thing = drops->thing;
 	uint32_t about = drops->visit.version << 24U;
-	if (thing->format_count > FEW) {
+	if (thing->format_count > POOP_XDND_FEW) {
 		about |= 1U;
 		xcb_change_property(drops->x11, XCB_PROP_MODE_REPLACE, drops->source,
 			atom(drops, POOP_ATOM_XDND_TYPE_LIST), XCB_ATOM_ATOM, ALL_BITS,
@@ -196,7 +174,7 @@ static void send_place(struct poop_drops *drops) {
 		(uint32_t)(uint16_t)place->dst_x << 16U | (uint16_t)place->dst_y;
 	free(place);
 	tell(drops, POOP_ATOM_XDND_POSITION, 0, both, visit->time,
-		name_action(drops, suggest(drops->thing)));
+		poop_xdnd_name_action(drops->atoms, suggest(drops->thing)));
 	visit->has_moved = false;
 	visit->is_waiting = true;
 }
@@ -215,9 +193,7 @@ static uint32_t read_version(
 		xcb_get_property_value_length(reply) >= (int)sizeof(version))
 		memcpy(&version, xcb_get_property_value(reply), sizeof(version));
 	free(reply);
-	if (version < OLDEST_VERSION)
-		return 0;
-	return version < VERSION ? version : VERSION;
+	return poop_xdnd_agree(version);
 }
 
 static xcb_window_t find_target(
@@ -436,7 +412,7 @@ static void handle_finished(struct poop_drops *drops, const uint32_t *data) {
 		return;
 	bool has_worked = true;
 	uint32_t action = visit->action;
-	if (visit->version >= VERSION) {
+	if (visit->version >= POOP_XDND_VERSION) {
 		has_worked = (data[1] & 1U) != 0;
 		action = read_action(drops, data[2]);
 	}
