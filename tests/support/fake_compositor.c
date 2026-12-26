@@ -10,7 +10,10 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-enum { EXIT_NO_HOST = 3 };
+enum {
+	EXIT_NO_HOST = 3,
+	MESSAGE_SIZE = 1024, // plenty for what tests ask for
+};
 
 static const char *variable(const char *name) {
 	const char *value = getenv(name);
@@ -64,24 +67,36 @@ static void announce(int argc, char *argv[], bool wants_priority) {
 			wants_priority ? "PRIORITY=normal\n" : "");
 }
 
+// Puts the text behind what is in the message already. Returns the new length,
+// or 0 if there is no room.
+static size_t append(
+	char message[MESSAGE_SIZE], size_t length, const char *text) {
+	size_t size = strlen(text) + 1;
+	if (size > MESSAGE_SIZE - length)
+		return 0;
+	memcpy(message + length, text, size);
+	return length + size;
+}
+
 // Asks for the app in $FAKE_LAUNCH, with a "|" after each argument but the
 // last. $FAKE_TOKEN is for that app only, so another one follows without it.
 static void ask_for_app(int argc, char *argv[]) {
 	const char *request = getenv("FAKE_LAUNCH");
 	int fd = descriptor(argc, argv, "--launch-fd");
-	char data[1024];
-	if (request == NULL || fd < 0 || strlen(request) >= sizeof(data))
+	char data[MESSAGE_SIZE];
+	size_t length = request != NULL ? append(data, 0, request) : 0;
+	if (fd < 0 || length == 0)
 		return;
-	size_t length = strlen(request) + 1;
-	memcpy(data, request, length);
 	for (size_t i = 0; i < length; i++)
 		if (data[i] == '|')
 			data[i] = '\0';
 	const char *token = getenv("FAKE_TOKEN");
 	if (token != NULL) {
-		char message[64] = "";
-		(void)snprintf(message + 1, sizeof(message) - 1, "%s", token);
-		(void)!send(fd, message, strlen(token) + 2, 0);
+		char message[MESSAGE_SIZE] = ""; // a token follows an empty text
+		size_t token_length = append(message, 1, token);
+		if (token_length == 0)
+			return;
+		(void)!send(fd, message, token_length, 0);
 		(void)!send(fd, data, length, 0);
 	}
 	(void)!send(fd, data, length, 0);
