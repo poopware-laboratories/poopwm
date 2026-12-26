@@ -71,12 +71,13 @@ code.
 It leaves out the DRM, libinput, X11, GLES and Vulkan parts of wlroots. If a test fails
 in it, cmocka itself may trigger a report while it prints the failure, because cmocka
 is not instrumented: look at the failure first. PoopWM is single-threaded so far, so `thread` mostly guards
-against future mistakes. Sanitizer builds are not optimized and don't use mimalloc.
+against future mistakes. Only the Vulkan driver brings threads of its own. Sanitizer builds are not optimized and don't use mimalloc.
 Tests compute several times as much there, so each may take four times as long as elsewhere
 before it counts as hanging.
 
 If `undefined` is wrong about code in wlroots, add an exception to
-`tools/ubsan-exceptions.txt`, with the reason. Findings in our own code get fixed.
+`tools/ubsan-exceptions.txt`, with the reason. If `thread` is wrong about a library that is
+built without it, use `tools/tsan-exceptions.txt`. Findings in our own code get fixed.
 
 ## Speed
 
