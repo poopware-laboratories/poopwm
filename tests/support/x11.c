@@ -21,8 +21,17 @@ static void handle_focus(void *data, struct poopwm_x11_server_v1 *server,
 	x11->focus_changes++;
 }
 
+static void handle_held(
+	void *data, struct poopwm_x11_server_v1 *server, uint32_t below) {
+	(void)server;
+	struct poop_x11 *x11 = data;
+	x11->below = below;
+	x11->below_changes++;
+}
+
 static const struct poopwm_x11_server_v1_listener server_listener = {
 	.focus = handle_focus,
+	.held = handle_held,
 };
 
 static void handle_place(void *data, struct poopwm_x11_window_v1 *resource,

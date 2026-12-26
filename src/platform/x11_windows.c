@@ -638,10 +638,17 @@ static void handle_create_popup(
 		created, &popup_calls, popup, handle_popup_destroy);
 }
 
+static void handle_drop(
+	struct wl_client *client, struct wl_resource *resource) {
+	(void)client;
+	(void)resource;
+}
+
 static const struct poopwm_x11_server_v1_interface server_calls = {
 	.destroy = handle_destroy,
 	.create_window = handle_create_window,
 	.create_popup = handle_create_popup,
+	.drop = handle_drop,
 };
 
 static void retire_all(const struct server *server) {

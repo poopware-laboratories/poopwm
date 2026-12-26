@@ -283,6 +283,7 @@ foreach name, replaced : {
 	'colors': [],
 	'depth': [],
 	'dialogs': ['calloc'],
+	'drag_agent': [],
 	'exchange': ['calloc'],
 	'fullscreen_apps': [],
 	'gamma': ['calloc'],

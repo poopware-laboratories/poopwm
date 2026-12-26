@@ -28,6 +28,8 @@ struct poop_x11 {
 	struct xwayland_shell_v1 *shell;
 	const struct poopwm_x11_window_v1 *focused; // or NULL
 	int focus_changes;
+	uint32_t below; // what it is that the cursor is over while a button is held
+	int below_changes;
 	uint32_t serials; // how many are in use
 };
 

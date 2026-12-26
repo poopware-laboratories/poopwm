@@ -43,6 +43,12 @@
 			<entry name="order" value="3" summary="opened twice"/>
 		</enum>
 
+		<enum name="below">
+			<entry name="nothing" value="0" summary="no button is held here"/>
+			<entry name="itself" value="1" summary="a picture of this server"/>
+			<entry name="other" value="2" summary="anything else"/>
+		</enum>
+
 		<request name="destroy" type="destructor">
 			<description summary="disconnect the X server">
 				Its windows disappear.
@@ -63,12 +69,37 @@
 			<arg name="id" type="new_id" interface="poopwm_x11_popup_v1"/>
 		</request>
 
+		<request name="drop">
+			<description summary="the app has let go of what it drags">
+				Ends the drag that the helper has started with
+				wl_data_device.start_drag. As always, its source learns whether
+				somebody has taken it. Without such a drag, nothing happens.
+			</description>
+		</request>
+
 		<event name="focus">
 			<description summary="which window gets the keys">
 				None of this server if it is null.
 			</description>
 			<arg name="window" type="object" interface="poopwm_x11_window_v1"
 				allow-null="true"/>
+		</event>
+
+		<event name="held">
+			<description summary="what is below the cursor">
+				While the user holds a button that was pressed on a picture of this
+				server. The X server only knows its own windows, so an X11 app that
+				drags something out of them needs the helper for the rest.
+
+				After "other", the helper may start a drag for the app, with any
+				serial, until "itself" or the next click. The app keeps the pointer
+				and the keys. Once no button is held, what is dragged stays where
+				it is, and waits for a drop. The next click ends it.
+
+				A popup that has moved since the button was pressed shows what is
+				dragged. It doesn't count, but what is below it.
+			</description>
+			<arg name="below" type="uint" enum="below"/>
 		</event>
 	</interface>
 

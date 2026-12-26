@@ -301,8 +301,17 @@ static void handle_focus(void *data, struct poopwm_x11_server_v1 *server,
 	manager->informed = manager->focused;
 }
 
+static void handle_held(
+	void *data, struct poopwm_x11_server_v1 *server, uint32_t below) {
+	(void)data;
+	(void)server;
+	(void)below;
+}
+
 static const struct poopwm_x11_server_v1_listener server_listener = {
-	.focus = handle_focus};
+	.focus = handle_focus,
+	.held = handle_held,
+};
 
 // An app can give the keys to any window. We only allow it within the app that
 // has them.
