@@ -20,8 +20,11 @@ struct poop_x11_app {
 	struct {
 		const char *name;
 		xcb_atom_t atom;
-	} atoms[32]; // which it has asked for already
+	} atoms[48]; // which it has asked for already
 	size_t atom_count;
+	// Hears of every event, unless it is NULL.
+	void (*listener)(void *data, const xcb_generic_event_t *event);
+	void *listener_data;
 };
 
 struct poop_x11_app_window {
@@ -48,6 +51,9 @@ void poop_x11_app_stop(struct poop_x11_app *app);
 // Until our helper has handled everything that the app has done, and the app
 // has heard of the consequences.
 void poop_x11_app_sync(struct poop_x11_app *app);
+
+// Takes the events that have arrived.
+void poop_x11_app_read(struct poop_x11_app *app);
 
 // The answer to the request with this number, or NULL if it has failed. Lets
 // the compositor work meanwhile. Whoever calls it frees the answer.

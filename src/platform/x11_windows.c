@@ -478,6 +478,13 @@ static void handle_ask_for_focus(
 		poop_view_ask_for_focus(&window->view);
 }
 
+static void handle_set_window_drop_surface(struct wl_client *client,
+	struct wl_resource *resource, struct wl_resource *surface) {
+	(void)client;
+	(void)resource;
+	(void)surface;
+}
+
 static const struct poopwm_x11_window_v1_interface window_calls = {
 	.destroy = handle_destroy,
 	.set_process = handle_set_process,
@@ -490,6 +497,7 @@ static const struct poopwm_x11_window_v1_interface window_calls = {
 	.resize = handle_resize,
 	.take = handle_take,
 	.ask_for_focus = handle_ask_for_focus,
+	.set_drop_surface = handle_set_window_drop_surface,
 };
 
 // Requests about a popup.
@@ -527,11 +535,19 @@ static void handle_set_popup_serial(struct wl_client *client,
 		set_serial(&popup->picture, high, low);
 }
 
+static void handle_set_popup_drop_surface(struct wl_client *client,
+	struct wl_resource *resource, struct wl_resource *surface) {
+	(void)client;
+	(void)resource;
+	(void)surface;
+}
+
 static const struct poopwm_x11_popup_v1_interface popup_calls = {
 	.destroy = handle_destroy,
 	.set_owner = handle_set_popup_owner,
 	.place = handle_place_popup,
 	.set_serial = handle_set_popup_serial,
+	.set_drop_surface = handle_set_popup_drop_surface,
 };
 
 // X servers.

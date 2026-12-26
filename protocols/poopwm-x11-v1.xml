@@ -152,6 +152,17 @@
 			<description summary="the app wants the user's attention"/>
 		</request>
 
+		<request name="set_drop_surface">
+			<description summary="who hears what is dragged over the window">
+				Xwayland takes no part in drag and drop between Wayland apps. So
+				the helper does it, with a surface of its own that nobody sees.
+				While something is dragged over the picture, PoopWM acts as if
+				that was the surface below the cursor.
+			</description>
+			<arg name="surface" type="object" interface="wl_surface"
+				allow-null="true"/>
+		</request>
+
 		<event name="place">
 			<description summary="where the window is">
 				The app can't refuse that.
@@ -193,6 +204,17 @@
 			</description>
 			<arg name="high" type="uint"/>
 			<arg name="low" type="uint"/>
+		</request>
+
+		<request name="set_drop_surface">
+			<description summary="who hears what is dragged over the popup">
+				Xwayland takes no part in drag and drop between Wayland apps. So
+				the helper does it, with a surface of its own that nobody sees.
+				While something is dragged over the picture, PoopWM acts as if
+				that was the surface below the cursor.
+			</description>
+			<arg name="surface" type="object" interface="wl_surface"
+				allow-null="true"/>
 		</request>
 	</interface>
 </protocol>

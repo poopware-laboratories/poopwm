@@ -2,6 +2,7 @@
 // of a Wayland app.
 #include "app.h"
 #include "devices.h"
+#include "exchange.h"
 #include "poop_test.h"
 #include "stage.h"
 #include "x11.h"
@@ -845,6 +846,148 @@ POOP_TEST(x11_focus, failure, without_a_process_it_only_gets_a_mark) {
 	log_out();
 }
 
+// What is dragged. Xwayland takes no part in that.
+
+static struct wl_surface *hidden[2]; // of the helper
+
+// A Wayland app on the left, an X11 app on the right, and a menu of that.
+static void log_in_for_drags(void) {
+	log_in();
+	poop_app_open(&other, &red, RED);
+	poop_x11_open(&x11, &green, GREEN, 100, 60);
+	poop_x11_open_popup(&x11, &blue, &green, BLUE, 300, 100, 50, 50);
+	for (int i = 0; i < 2; i++) {
+		hidden[i] = wl_compositor_create_surface(x11.helper.compositor);
+		assert_non_null(hidden[i]);
+	}
+	poopwm_x11_window_v1_set_drop_surface(green.window, hidden[0]);
+	poopwm_x11_popup_v1_set_drop_surface(blue.popup, hidden[1]);
+	sync_all();
+}
+
+static void log_out_after_drags(void) {
+	poop_x11_close(&blue);
+	poop_x11_close(&green);
+	for (int i = 0; i < 2; i++)
+		if (hidden[i] != NULL)
+			wl_surface_destroy(hidden[i]);
+	log_out();
+}
+
+static void move_by(int x, int y) {
+	poop_move_mouse(0, x, y);
+	poop_end_frame(0);
+	sync_all();
+}
+
+// Moves it to 252, 52.
+static void drag_over_green(const char *text) {
+	press_at(52, 52);
+	poop_app_drag(&red, text, other.serial, 0, 0);
+	move_by(200, 0);
+}
+
+POOP_TEST(x11_drop_surface, normal, the_helper_gets_what_is_for_the_window) {
+	log_in_for_drags();
+	const struct poop_exchange *helper = &x11.helper.exchange;
+	drag_over_green("hello");
+	assert_ptr_equal(helper->below, hidden[0]);
+	assert_int_equal(helper->x, 50);
+	assert_int_equal(helper->y, 50);
+	move_by(5, 3);
+	assert_int_equal(helper->x, 55);
+	assert_int_equal(helper->y, 53);
+	assert_null(x11.xwayland.exchange.below);
+	let_go();
+	assert_string_equal(poop_app_take(&x11.helper, &other), "hello");
+	log_out_after_drags();
+}
+
+POOP_TEST(x11_drop_surface, edge, a_menu_has_its_own) {
+	log_in_for_drags();
+	const struct poop_exchange *helper = &x11.helper.exchange;
+	drag_over_green("hello");
+	move_by(58, 58);
+	assert_ptr_equal(helper->below, hidden[1]);
+	assert_int_equal(helper->x, 10);
+	assert_int_equal(helper->y, 10);
+	move_by(-58, -58);
+	assert_ptr_equal(helper->below, hidden[0]);
+	assert_int_equal(helper->x, 50);
+	move_by(-200, 0);
+	assert_null(helper->below);
+	assert_ptr_equal(other.exchange.below, red.surface);
+	let_go();
+	log_out_after_drags();
+}
+
+// The mouse itself is not for the helper.
+POOP_TEST(x11_drop_surface, edge, only_counts_during_a_drag) {
+	log_in_for_drags();
+	press_at(252, 52);
+	assert_ptr_equal(x11.xwayland.pointed, green.surface);
+	let_go();
+	drag_over_green("hello");
+	assert_null(x11.xwayland.pointed);
+	assert_ptr_equal(x11.helper.exchange.below, hidden[0]);
+	let_go();
+	assert_ptr_equal(x11.xwayland.pointed, green.surface);
+	assert_null(x11.helper.pointed);
+	log_out_after_drags();
+}
+
+POOP_TEST(x11_drop_surface, edge, can_be_replaced) {
+	log_in_for_drags();
+	poopwm_x11_window_v1_set_drop_surface(green.window, hidden[1]);
+	sync_all();
+	wl_surface_destroy(hidden[0]);
+	hidden[0] = NULL;
+	sync_all();
+	drag_over_green("hello");
+	assert_ptr_equal(x11.helper.exchange.below, hidden[1]);
+	poopwm_x11_window_v1_set_drop_surface(green.window, NULL);
+	sync_all();
+	move_by(1, 0);
+	assert_null(x11.helper.exchange.below);
+	assert_ptr_equal(x11.xwayland.exchange.below, green.surface);
+	let_go();
+	log_out_after_drags();
+}
+
+POOP_TEST(x11_drop_surface, failure, may_go_during_a_drag) {
+	log_in_for_drags();
+	drag_over_green("hello");
+	assert_ptr_equal(x11.helper.exchange.below, hidden[0]);
+	wl_surface_destroy(hidden[0]);
+	hidden[0] = NULL;
+	sync_all();
+	assert_null(x11.helper.exchange.below);
+	move_by(1, 0);
+	assert_null(x11.helper.exchange.below);
+	assert_ptr_equal(x11.xwayland.exchange.below, green.surface);
+	let_go();
+	assert_false(x11.helper.is_broken);
+	log_out_after_drags();
+}
+
+// And the surface goes after it.
+POOP_TEST(x11_drop_surface, failure, the_window_may_go_during_a_drag) {
+	log_in_for_drags();
+	drag_over_green("hello");
+	assert_ptr_equal(x11.helper.exchange.below, hidden[0]);
+	poop_x11_close(&blue);
+	poop_x11_close(&green);
+	sync_all();
+	poop_stage_draw(&stage);
+	sync_all();
+	assert_null(x11.helper.exchange.below);
+	for (int i = 0; i < 2; i++)
+		wl_surface_destroy(hidden[i]);
+	let_go();
+	assert_false(x11.helper.is_broken);
+	log_out();
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(x11_window, normal, knows_its_place_before_it_draws),
@@ -884,6 +1027,13 @@ int main(void) {
 		POOP_CASE(x11_focus, normal, the_app_in_use_can_move_it),
 		POOP_CASE(x11_focus, edge, another_x11_app_only_gets_a_mark),
 		POOP_CASE(x11_focus, failure, without_a_process_it_only_gets_a_mark),
+		POOP_CASE(
+			x11_drop_surface, normal, the_helper_gets_what_is_for_the_window),
+		POOP_CASE(x11_drop_surface, edge, a_menu_has_its_own),
+		POOP_CASE(x11_drop_surface, edge, only_counts_during_a_drag),
+		POOP_CASE(x11_drop_surface, edge, can_be_replaced),
+		POOP_CASE(x11_drop_surface, failure, may_go_during_a_drag),
+		POOP_CASE(x11_drop_surface, failure, the_window_may_go_during_a_drag),
 	};
 	return POOP_RUN(cases);
 }
