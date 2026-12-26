@@ -102,6 +102,7 @@ platform_dep = declare_dependency(
 		'platform/virtual_input.c',
 		'platform/windows.c',
 		'platform/x11_search.c',
+		'platform/xdg_windows.c',
 		host_machine.system() == 'linux' ? 'platform/realtime_linux.c' : 'platform/realtime_none.c',
 		host_machine.system() == 'linux' ? 'platform/reaper_linux.c' : 'platform/reaper_none.c',
 		c_args: sd_bus_args,
