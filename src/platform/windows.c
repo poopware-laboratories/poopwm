@@ -969,3 +969,10 @@ void poop_windows_destroy(struct poop_windows *windows) {
 	poop_desk_destroy(windows->desk);
 	free(windows);
 }
+
+bool poop_windows_cover(
+	const struct poop_windows *windows, const struct wlr_output *output) {
+	const struct monitor *monitor = find_monitor(windows, output);
+	return monitor != NULL &&
+		poop_desk_covering(windows->desk, monitor->id) != 0;
+}

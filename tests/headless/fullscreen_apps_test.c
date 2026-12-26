@@ -5,6 +5,8 @@
 #include "poop_test.h"
 #include "stage.h"
 
+#include "poopwm/platform/windows.h"
+
 #include <wlr/types/wlr_output.h>
 
 #include <linux/input-event-codes.h>
@@ -451,6 +453,44 @@ POOP_TEST(fullscreen_shortcut, failure, needs_a_window) {
 	log_out();
 }
 
+POOP_TEST(fullscreen_monitor, normal, is_covered_until_that_ends) {
+	log_in();
+	struct poop_app_window film;
+	poop_app_open(&app, &film, RED);
+	assert_false(poop_windows_cover(stage.windows, monitor));
+	poop_app_set_fullscreen(&film, true);
+	assert_true(poop_windows_cover(stage.windows, monitor));
+	poop_app_set_fullscreen(&film, false);
+	assert_false(poop_windows_cover(stage.windows, monitor));
+	log_out();
+}
+
+POOP_TEST(fullscreen_monitor, edge, others_are_not_covered) {
+	log_in();
+	const struct wlr_output *other =
+		poop_stage_add_monitor(&stage, WIDTH, HEIGHT);
+	struct poop_app_window film;
+	poop_app_open(&app, &film, RED);
+	poop_app_set_fullscreen(&film, true);
+	assert_int_not_equal(poop_windows_cover(stage.windows, monitor),
+		poop_windows_cover(stage.windows, other));
+	log_out();
+}
+
+POOP_TEST(fullscreen_monitor, failure, a_crash_ends_it) {
+	log_in();
+	struct poop_app game;
+	poop_app_start(&game, stage.display);
+	struct poop_app_window window;
+	poop_app_open_fullscreen(&game, &window, RED);
+	assert_true(poop_windows_cover(stage.windows, monitor));
+	poop_app_crash(&game);
+	poop_app_stop(&game);
+	poop_app_sync(&app);
+	assert_false(poop_windows_cover(stage.windows, monitor));
+	log_out();
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(fullscreen_app, normal, covers_the_monitor_without_a_border),
@@ -475,6 +515,9 @@ int main(void) {
 			fullscreen_shortcut, normal, covers_the_monitor_and_ends_that),
 		POOP_CASE(fullscreen_shortcut, edge, ends_what_an_app_has_asked_for),
 		POOP_CASE(fullscreen_shortcut, failure, needs_a_window),
+		POOP_CASE(fullscreen_monitor, normal, is_covered_until_that_ends),
+		POOP_CASE(fullscreen_monitor, edge, others_are_not_covered),
+		POOP_CASE(fullscreen_monitor, failure, a_crash_ends_it),
 	};
 	return POOP_RUN(cases);
 }

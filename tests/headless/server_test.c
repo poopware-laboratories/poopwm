@@ -18,6 +18,7 @@
 #include <wlr/backend/headless.h>
 #include <wlr/backend/multi.h>
 #include <wlr/backend/session.h>
+#include <wlr/interfaces/wlr_output.h>
 #include <wlr/render/allocator.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_linux_drm_syncobj_v1.h>
@@ -825,6 +826,36 @@ POOP_TEST(server_apps, normal, a_click_moves_the_focus) {
 	stop_with_app(server, &app);
 }
 
+// Then it can show each picture when it is ready.
+POOP_TEST(server_apps, normal, a_fullscreen_one_sets_the_pace) {
+	struct poop_server *server = start_with_monitors();
+	struct poop_screen screen;
+	poop_screen_init(&screen, only_backend(), last_loop);
+	poop_screen_add_mode(&screen, 200, 100, 60000);
+	screen.output.adaptive_sync_supported = true;
+	wl_signal_emit_mutable(&last_backend->events.new_output, &screen.output);
+	struct poop_app app;
+	struct poop_app_window window;
+	poop_app_start(&app, last_display);
+	poop_app_open(&app, &window, 0xcc2222);
+	wlr_output_send_frame(&screen.output);
+	assert_int_equal(
+		screen.output.adaptive_sync_status, WLR_OUTPUT_ADAPTIVE_SYNC_DISABLED);
+	poop_app_set_fullscreen(&window, true);
+	poop_app_draw(&window, 200, 100);
+	wlr_output_send_frame(&screen.output);
+	assert_int_equal(
+		screen.output.adaptive_sync_status, WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED);
+	poop_app_set_fullscreen(&window, false);
+	poop_app_draw(&window, window.width, window.height);
+	wlr_output_send_frame(&screen.output);
+	assert_int_equal(
+		screen.output.adaptive_sync_status, WLR_OUTPUT_ADAPTIVE_SYNC_DISABLED);
+	poop_app_stop(&app);
+	wlr_output_destroy(&screen.output);
+	poop_server_destroy(server);
+}
+
 static void handle_frame(
 	void *data, struct wl_callback *callback, uint32_t time) {
 	(void)callback;
@@ -874,10 +905,9 @@ POOP_TEST(server_apps, edge, each_frame_looks_below_the_cursor) {
 	stop_with_app(server, &app);
 }
 
-// Until the server has drawn something. A frame may take its time on a busy
-// computer.
+// Until the server has drawn something. On a busy computer, that may take its
+// time, or be over already: set output_commits to 0 before a change, not after.
 static void wait_for_a_frame(struct poop_app *app) {
-	output_commits = 0;
 	for (int i = 0; i < 100 && output_commits == 0; i++) {
 		(void)wl_event_loop_dispatch(last_loop, 100);
 		poop_app_sync(app);
@@ -895,6 +925,8 @@ POOP_TEST(server_apps, edge, a_monitor_can_be_off_for_a_while) {
 	struct zwlr_output_power_v1 *power =
 		zwlr_output_power_manager_v1_get_output_power(
 			switches, app.extras.monitors[0]);
+	output_commits = 0;
+	poop_app_draw(&window, 196, 96);
 	wait_for_a_frame(&app);
 	zwlr_output_power_v1_set_mode(power, ZWLR_OUTPUT_POWER_V1_MODE_OFF);
 	poop_app_sync(&app);
@@ -1145,6 +1177,7 @@ int main(void) {
 		POOP_CASE(server_shortcuts, failure, no_terminal_is_no_reason_to_end),
 		POOP_CASE(server_apps, normal, they_get_windows_and_keys),
 		POOP_CASE(server_apps, normal, a_click_moves_the_focus),
+		POOP_CASE(server_apps, normal, a_fullscreen_one_sets_the_pace),
 		POOP_CASE(server_apps, edge, each_frame_looks_below_the_cursor),
 		POOP_CASE(server_apps, edge, a_monitor_can_be_off_for_a_while),
 		POOP_CASE(server_apps, edge, windows_do_not_block_shutdown),

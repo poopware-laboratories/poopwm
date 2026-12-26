@@ -8,6 +8,7 @@
 
 struct poop_input;
 struct wl_display;
+struct wlr_output;
 struct wlr_output_layout;
 struct wlr_scene;
 
@@ -35,6 +36,10 @@ void poop_windows_click(struct poop_windows *windows, double x, double y);
 // there is nothing to move or resize, and nothing has happened.
 bool poop_windows_grip(
 	struct poop_windows *windows, enum poop_grip grip, double x, double y);
+
+// Whether this monitor shows a fullscreen window now.
+bool poop_windows_cover(
+	const struct poop_windows *windows, const struct wlr_output *output);
 
 // Call this when all apps are disconnected, before anything that the windows
 // were created with is destroyed. NULL is allowed.

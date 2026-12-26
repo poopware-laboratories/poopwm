@@ -547,6 +547,38 @@ POOP_TEST(fullscreen_takes_focus, failure, not_if_it_is_not_there) {
 	poop_desk_destroy(desk);
 }
 
+POOP_TEST(fullscreen_covering, normal, the_one_that_covers_it) {
+	set_up();
+	assert_int_equal(poop_desk_covering(desk, LEFT_MONITOR), 0);
+	cover(FILM);
+	assert_int_equal(poop_desk_covering(desk, LEFT_MONITOR), FILM);
+	assert_int_equal(poop_desk_covering(desk, RIGHT_MONITOR), 0);
+	uncover(FILM);
+	assert_int_equal(poop_desk_covering(desk, LEFT_MONITOR), 0);
+	poop_desk_destroy(desk);
+}
+
+POOP_TEST(fullscreen_covering, edge, only_on_the_workspace_that_is_shown) {
+	set_up_film();
+	assert_true(poop_desk_show_workspace(desk, 2));
+	assert_int_equal(poop_desk_covering(desk, LEFT_MONITOR), 0);
+	assert_true(poop_desk_show_workspace(desk, 1));
+	assert_int_equal(poop_desk_covering(desk, LEFT_MONITOR), FILM);
+	poop_desk_destroy(desk);
+}
+
+POOP_TEST(fullscreen_covering, failure, none_without_the_monitor) {
+	set_up_film();
+	assert_int_equal(poop_desk_covering(desk, 3), 0);
+	// Zero is no monitor, even while windows wait for one.
+	assert_int_equal(poop_desk_covering(desk, 0), 0);
+	poop_desk_remove_monitor(desk, RIGHT_MONITOR);
+	poop_desk_remove_monitor(desk, LEFT_MONITOR);
+	assert_int_equal(poop_desk_covering(desk, LEFT_MONITOR), 0);
+	assert_int_equal(poop_desk_covering(desk, 0), 0);
+	poop_desk_destroy(desk);
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(fullscreen, normal, covers_its_monitor),
@@ -589,6 +621,10 @@ int main(void) {
 		POOP_CASE(fullscreen_takes_focus, edge, not_from_its_own_dialogs),
 		POOP_CASE(fullscreen_takes_focus, edge, not_from_another_monitor),
 		POOP_CASE(fullscreen_takes_focus, failure, not_if_it_is_not_there),
+		POOP_CASE(fullscreen_covering, normal, the_one_that_covers_it),
+		POOP_CASE(
+			fullscreen_covering, edge, only_on_the_workspace_that_is_shown),
+		POOP_CASE(fullscreen_covering, failure, none_without_the_monitor),
 	};
 	return POOP_RUN(cases);
 }

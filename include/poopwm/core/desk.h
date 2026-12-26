@@ -79,6 +79,11 @@ bool poop_desk_set_fullscreen(
 
 bool poop_desk_is_fullscreen(const struct poop_desk *desk, poop_window window);
 
+// The fullscreen window that this monitor shows now. 0 if there is none, or no
+// such monitor.
+poop_window poop_desk_covering(
+	const struct poop_desk *desk, poop_monitor monitor);
+
 // Whether it would take the focus from another window if it became fullscreen,
 // because it would cover that.
 bool poop_desk_takes_focus(const struct poop_desk *desk, poop_window window);

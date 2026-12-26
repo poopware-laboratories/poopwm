@@ -1,4 +1,5 @@
-// Which mode a monitor gets when it is plugged in.
+// Which mode a monitor gets when it is plugged in, and when its refresh rate
+// varies.
 #include "poopwm/platform/monitor.h"
 
 #include "poop_test.h"
@@ -9,6 +10,7 @@
 #include <wlr/backend/headless.h>
 #include <wlr/render/wlr_renderer.h>
 #include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_scene.h>
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -97,12 +99,85 @@ POOP_TEST(monitor_switch_on, failure, it_stays_off_if_nothing_works) {
 	unplug();
 }
 
+// Lets the monitor show the scene. Each call gives it something new to show.
+static bool draw(bool may_vary) {
+	struct wlr_scene_output *output =
+		wlr_scene_get_scene_output(stage.scene, &screen.output);
+	if (output == NULL)
+		output = wlr_scene_output_create(stage.scene, &screen.output);
+	assert_non_null(output);
+	const float red[] = {1, 0, 0, 1};
+	assert_non_null(wlr_scene_rect_create(&stage.scene->tree, 100, 100, red));
+	return poop_monitor_draw(output, may_vary);
+}
+
+static bool does_vary(void) {
+	return screen.output.adaptive_sync_status ==
+		WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
+}
+
+static void plug_in_varying(void) {
+	plug_in();
+	screen.output.adaptive_sync_supported = true;
+	assert_true(poop_monitor_switch_on(&screen.output));
+	screen.pictures = 0;
+}
+
+POOP_TEST(monitor_draw, normal, the_rate_varies_when_it_may) {
+	plug_in_varying();
+	assert_true(draw(false));
+	assert_false(does_vary());
+	assert_true(draw(true));
+	assert_true(does_vary());
+	assert_true(draw(true));
+	assert_true(does_vary());
+	assert_true(draw(false));
+	assert_false(does_vary());
+	assert_int_equal(screen.pictures, 4);
+	unplug();
+}
+
+POOP_TEST(monitor_draw, edge, one_that_can_not_gets_pictures_too) {
+	plug_in_varying();
+	screen.output.adaptive_sync_supported = false;
+	assert_true(draw(true));
+	assert_false(does_vary());
+	assert_int_equal(screen.pictures, 1);
+	unplug();
+}
+
+// Otherwise it would draw all the time, because each picture asks for the next.
+POOP_TEST(monitor_draw, edge, nothing_new_is_no_picture) {
+	plug_in_varying();
+	assert_true(draw(false));
+	assert_int_equal(screen.pictures, 1);
+	struct wlr_scene_output *output =
+		wlr_scene_get_scene_output(stage.scene, &screen.output);
+	assert_true(poop_monitor_draw(output, true));
+	assert_int_equal(screen.pictures, 1);
+	unplug();
+}
+
+POOP_TEST(monitor_draw, failure, a_refusal_costs_no_picture) {
+	plug_in_varying();
+	screen.refuses_to_vary = true;
+	assert_true(draw(true));
+	assert_true(draw(true));
+	assert_false(does_vary());
+	assert_int_equal(screen.pictures, 2);
+	unplug();
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(monitor_switch_on, normal, it_is_as_fast_as_it_can_be),
 		POOP_CASE(monitor_switch_on, edge, a_poor_cable_makes_it_slower),
 		POOP_CASE(monitor_switch_on, edge, one_without_modes_keeps_its_size),
 		POOP_CASE(monitor_switch_on, failure, it_stays_off_if_nothing_works),
+		POOP_CASE(monitor_draw, normal, the_rate_varies_when_it_may),
+		POOP_CASE(monitor_draw, edge, one_that_can_not_gets_pictures_too),
+		POOP_CASE(monitor_draw, edge, nothing_new_is_no_picture),
+		POOP_CASE(monitor_draw, failure, a_refusal_costs_no_picture),
 	};
 	return POOP_RUN(cases);
 }
