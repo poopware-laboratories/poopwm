@@ -32,12 +32,13 @@ SANITIZER_GROUPS = (("address", "undefined"), ("thread",), ("memory",))
 # MemorySanitizer needs these built with it. All other builds use the system's copies.
 INSTRUMENTED = ("basu", "expat", "libdrm", "libxkbcommon", "pixman", "wayland")
 
-# Tests must never reach the message bus, the services, the X server and the settings of
-# whoever runs them. They start their own bus where they need one.
+# Tests must never reach the message bus, the services, the screen, the X server and the
+# settings of whoever runs them. They start their own bus where they need one.
 NOWHERE = "/nonexistent/poopwm-tests"
 ISOLATED = {
     "DBUS_SESSION_BUS_ADDRESS": f"unix:path={NOWHERE}",
     "DBUS_SYSTEM_BUS_ADDRESS": f"unix:path={NOWHERE}",
+    "LIBSEAT_BACKEND": "none",  # not a real one, so libseat finds no screen
     "POOPWM_X11_SOCKETS": NOWHERE,
     "XDG_CONFIG_HOME": NOWHERE,
     "XDG_CONFIG_DIRS": NOWHERE,
