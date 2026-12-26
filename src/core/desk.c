@@ -638,9 +638,9 @@ bool poop_desk_is_fullscreen(const struct poop_desk *desk, poop_window window) {
 
 poop_window poop_desk_covering(
 	const struct poop_desk *desk, poop_monitor monitor) {
-	(void)desk;
-	(void)monitor;
-	return UINT64_MAX;
+	// Windows that wait for a monitor have 0 as theirs.
+	const struct space *space = monitor != 0 ? find_shown(desk, monitor) : NULL;
+	return space != NULL ? space->fullscreen : 0;
 }
 
 bool poop_desk_set_fullscreen(

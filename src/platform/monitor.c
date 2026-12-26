@@ -4,9 +4,11 @@
 
 #include <wayland-util.h>
 #include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 
 // Without a mode, the monitor keeps its size.
@@ -60,7 +62,24 @@ bool poop_monitor_switch_on(struct wlr_output *output) {
 }
 
 bool poop_monitor_draw(struct wlr_scene_output *scene_output, bool may_vary) {
-	(void)scene_output;
-	(void)may_vary;
-	return false;
+	// Each picture asks for the next, so one without news would never end.
+	if (!wlr_scene_output_needs_frame(scene_output))
+		return true;
+	struct wlr_output *output = scene_output->output;
+	bool varies =
+		output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
+	if (varies == may_vary || !output->adaptive_sync_supported)
+		return wlr_scene_output_commit(scene_output, NULL);
+	struct wlr_output_state state;
+	wlr_output_state_init(&state);
+	bool has_worked = wlr_scene_output_build_state(scene_output, &state, NULL);
+	if (has_worked) {
+		wlr_output_state_set_adaptive_sync_enabled(&state, may_vary);
+		if (!wlr_output_test_state(output, &state))
+			state.committed &=
+				~(uint32_t)WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED;
+		has_worked = wlr_output_commit_state(output, &state);
+	}
+	wlr_output_state_finish(&state);
+	return has_worked;
 }

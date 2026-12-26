@@ -228,8 +228,8 @@ static void offer_explicit_sync(const struct poop_server *server) {
 static void handle_output_frame(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct poop_output *output = wl_container_of(listener, output, frame);
-	// The scene draws only what changed, so a frame may have nothing to do.
-	(void)wlr_scene_output_commit(output->scene_output, NULL);
+	(void)poop_monitor_draw(output->scene_output,
+		poop_windows_cover(output->server->windows, output->output));
 	// What has changed may be below the cursor.
 	poop_input_look_again(output->server->input);
 	struct timespec now;
