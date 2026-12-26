@@ -191,6 +191,24 @@ static void destroy_backend(struct poop_server *server) {
 	}
 }
 
+// Vulkan if possible, because no other renderer of wlroots converts colors. A
+// choice of the user in WLR_RENDERER counts more. wlroots reads only that, so
+// this is also how we tell it ours.
+static struct wlr_renderer *create_renderer(struct wlr_backend *backend) {
+	static const char variable[] = "WLR_RENDERER";
+	const char *chosen = getenv(variable);
+	if ((chosen != NULL && chosen[0] != '\0') ||
+		setenv(variable, "vulkan", 1) != 0)
+		return wlr_renderer_autocreate(backend);
+	struct wlr_renderer *renderer = wlr_renderer_autocreate(backend);
+	// Apps must not inherit it.
+	unsetenv(variable);
+	if (renderer != NULL)
+		return renderer;
+	wlr_log(WLR_INFO, "Vulkan does not work here, trying other renderers");
+	return wlr_renderer_autocreate(backend);
+}
+
 // Lets clients say when a buffer is ready, instead of the driver guessing. The
 // scene graph honors it. Everything also works without, so this cannot fail.
 static void offer_explicit_sync(const struct poop_server *server) {
@@ -332,7 +350,7 @@ static enum poop_error init(struct poop_server *server) {
 		return POOP_ERR_BACKEND;
 	if (!watch_backend(server))
 		return POOP_ERR_MEMORY;
-	server->renderer = wlr_renderer_autocreate(server->backend);
+	server->renderer = create_renderer(server->backend);
 	if (server->renderer == NULL)
 		return POOP_ERR_RENDERER;
 	offer_explicit_sync(server);

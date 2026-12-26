@@ -47,8 +47,9 @@ jobs:
       image: ${{ matrix.image || 'archlinux:base-devel' }}
       # LeakSanitizer needs ptrace. The thread and memory sanitizers need
       # personality(), which the default seccomp profile blocks. Realtime
-      # scheduling needs nice.
-      options: --cap-add SYS_PTRACE --cap-add SYS_NICE --security-opt seccomp=unconfined
+      # scheduling needs nice. Vulkan without a GPU needs udmabuf, see
+      # docs/testing.md.
+      options: --cap-add SYS_PTRACE --cap-add SYS_NICE --security-opt seccomp=unconfined --device /dev/udmabuf
     steps:
       # Without Git, checkout would download an archive with no history.
       - name: Install Git
@@ -172,7 +173,8 @@ jobs:
         run: zstd -dc ~/image.tar.zst | docker load
       - name: Run tools/dev
         run: |
-          docker run --rm --cap-add SYS_NICE --env CI --env PYTHONUNBUFFERED=1 \
+          docker run --rm --cap-add SYS_NICE --device /dev/udmabuf \
+            --env CI --env PYTHONUNBUFFERED=1 \
             --volume "$PWD:/src" --workdir /src poopwm-ci tools/dev test
       - name: Keep the logs of a failure
         if: failure()

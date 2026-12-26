@@ -144,9 +144,12 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 - [ ] **GPUs that come, go or fail,** and choosing between several\
   C, wlroots, two GPUs to test with · needs real screens
-- [ ] **Variable refresh rate,** and tearing for games\
+- [ ] **Variable refresh rate** while a window is fullscreen, and tearing for games\
   C, wlroots, a monitor to test with · needs real screens
-- [ ] **HDR, 10-bit color and color management**\
+- [ ] **10-bit color,** where the monitor can show it\
+  C, wlroots, a monitor to test with · needs real screens
+- [ ] **HDR on the monitor.** Colors are [converted](docs/architecture.md#colors) already, but every
+  monitor is taken for sRGB\
   C, wlroots, a monitor to test with · needs real screens
 
 ### Input
@@ -250,6 +253,9 @@ and devices. All of it takes C and wlroots.
 - [x] `presentation-time`: when a frame was visible, for smooth video
 - [x] `single-pixel-buffer-v1`: areas of one color
 - [x] `alpha-modifier-v1`: transparency
+- [x] `color-management-v1`: [color spaces](docs/architecture.md#colors), such as the wide one of
+  HDR videos. wlroots can't read ICC profiles yet
+- [x] `color-representation-v1`: how a video [stores its colors](docs/architecture.md#colors)
 - [x] `xdg-output-unstable-v1`: position and size of monitors
 - [x] `wl_fixes`: small additions to Wayland itself
 - [x] `xdg-activation-v1`: an app asks for the focus, for example after a click on a link
@@ -282,7 +288,6 @@ and devices. All of it takes C and wlroots.
 
 ### First: what wlroots does almost alone
 
-- [ ] `color-representation-v1`: how a video stores its colors
 - [x] Two mistakes of wlroots with transparency, with [patches](docs/building.md#patches) of
   our own. If an app faded an area of one color, that got brighter. If a window became
   see-through and kept its size, what was behind it stayed black
@@ -309,7 +314,6 @@ and devices. All of it takes C and wlroots.
 
 ### Monitors
 
-- [ ] `color-management-v1`: HDR and color profiles
 - [ ] `drm-lease-v1`: VR headsets
 
 ### Powerful: hidden from sandboxed apps

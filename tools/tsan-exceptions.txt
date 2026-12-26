@@ -1,0 +1,8 @@
+# False alarms of the thread sanitizer in code that is not ours. Each needs a reason, and
+# names the check and the library.
+
+# Mesa's Vulkan driver without a GPU, which tests/headless/colors_test.c draws with. When its
+# thread for the shader cache ends, the main thread waits for a fence, and then destroys a
+# barrier (util_queue_finish). The fence is made of atomics and futexes. The sanitizer can't
+# see those in a library that is built without it, so it takes the barrier for still in use.
+race:libvulkan_lvp.so
