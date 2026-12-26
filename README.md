@@ -47,6 +47,7 @@ work on a 60 % keyboard.
 | Super+Shift+1 to 9 | Move the window there, together with its dialogs |
 | Super+Q | Close the window |
 | Super+Shift+Q | Log out |
+| Ctrl+Alt+F1 to F12, or Super+Ctrl+Alt+1 to 9 | Show another TTY |
 
 A click also focuses a window, and the app gets it, too. Moving the mouse alone doesn't.
 Dialogs, and windows that can't be resized, float from the start.
