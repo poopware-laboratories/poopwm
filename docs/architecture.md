@@ -396,6 +396,7 @@ They need an X server and a window manager for it. See
 | `src/x11/manager.c` | Reacts to what apps do. `traits.c` reads what they say about a window, and `src/core/x11_hints.c` knows what that means |
 | `src/x11/clipboard.c` | Connects the clipboard of X11 apps with that of all others. `from_x11.c` and `to_x11.c` carry the data |
 | `src/x11/drops.c` | Passes on what is dragged from a Wayland app over an X11 app, with the drag and drop protocol of X11, XDND |
+| `src/x11/drags.c` | The other way: passes on what is dragged out of an X11 app |
 | `src/platform/xwayland.c` | Takes the pictures, with `xwayland-shell-v1` |
 | `src/platform/x11_windows.c` | Brings pictures and windows together, with [a protocol of ours](../protocols/poopwm-x11-v1.xml) |
 
@@ -434,14 +435,23 @@ They need an X server and a window manager for it. See
   any other, and to the X11 app a source like any other.
 - **A slow X11 app** only hears of the last place, not of all on the way there. If the user
   lets go before it has answered, the drop waits for that.
+- **Something dragged out of an X11 app** takes a detour, because the app only finds windows
+  of its X server. While a button is held, we tell the helper whether the cursor is over one
+  of those. If not, the helper lays an invisible window over everything. The app talks to that
+  one, and the helper drags the same for us.
+- **The X11 app keeps the mouse and the keys** meanwhile. It draws the cursor, it hears of
+  Escape and Shift, and it says when to drop. If it doesn't within five seconds after the
+  button is up, that was it. The next click ends it, too.
+- **What follows the cursor,** such as a picture of a dragged file, is an X11 window like any
+  other. If one moves while a button is held on another one, the mouse goes through it.
 - **`xwayland-shell-v1` is hidden** from all but X servers that the helper has connected.
   Another app could otherwise pass off its own picture as one of an X11 app.
 - **If Xwayland ends,** its windows disappear. If the helper ends, we disconnect Xwayland,
   because nobody could place or close its windows any more.
 
-**Missing:** drag and drop from X11 to Wayland apps, sharp text on monitors with a scale, an X
-server of its own for each Flatpak app, and games that switch the monitor to another
-resolution. Until then, an X11 app from Flatpak can read the clipboard like any other one.
+**Missing:** sharp text on monitors with a scale, an X server of its own for each Flatpak app,
+and games that switch the monitor to another resolution. Until then, an X11 app from Flatpak
+can read the clipboard like any other one.
 
 ### Colors
 

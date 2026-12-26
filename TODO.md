@@ -84,9 +84,9 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
   workspace where the user was, and does not disturb them\
   [design](docs/architecture.md#where-a-window-opens)
 - [ ] **X11 apps** through Xwayland and a helper of our own. They run, with everything that
-  windows can do, share the clipboard with all others, and take what is dragged from Wayland
-  apps. What is missing: drag and drop the other way, sharp text on monitors with a scale,
-  games that switch the resolution, and an X server of its own for each Flatpak app\
+  windows can do, share the clipboard with all others, and drag and drop works in both
+  directions. What is missing: sharp text on monitors with a scale, games that switch the
+  resolution, and an X server of its own for each Flatpak app\
   C, X11, wlroots · [design](docs/architecture.md#x11-apps)
 - [ ] **Bars, launchers and wallpapers** as programs of their own\
   C, wlroots · needs monitors · [design](docs/decisions/0006-processes-and-threads.md)
