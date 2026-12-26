@@ -29,7 +29,7 @@ makes them worse.
 ## What we do today
 
 - Tests run under Clang's address, leak, undefined, thread and memory sanitizers.
-  The memory sanitizer covers `src/core` only.
+  The memory sanitizer leaves out the parts of wlroots that need a GPU or real devices.
 - Release builds use PIE, full RELRO, stack protectors and `_FORTIFY_SOURCE=3`,
   for wlroots too. System libraries are built by your distribution.
 - Release builds use [mimalloc's hardening](docs/decisions/0003-mimalloc.md), also for the
