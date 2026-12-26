@@ -36,6 +36,11 @@ static bool test_state(
 		if (screen->refuses_ten_bits)
 			return false;
 	}
+	if (state->tearing_page_flip) {
+		screen->was_asked_to_tear = true;
+		if (screen->refuses_to_tear)
+			return false;
+	}
 	bool varies = has(state, WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED) &&
 		state->adaptive_sync_enabled;
 	return !varies ||
@@ -51,6 +56,8 @@ static bool commit_state(
 			: WLR_OUTPUT_ADAPTIVE_SYNC_DISABLED;
 	if (has(state, WLR_OUTPUT_STATE_BUFFER))
 		screen->pictures++;
+	if (state->tearing_page_flip)
+		screen->torn++;
 	return true;
 }
 

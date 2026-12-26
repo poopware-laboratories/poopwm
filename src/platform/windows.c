@@ -988,3 +988,10 @@ bool poop_windows_cover(
 	return monitor != NULL &&
 		poop_desk_covering(windows->desk, monitor->id) != 0;
 }
+
+bool poop_windows_tear(
+	const struct poop_windows *windows, const struct wlr_output *output) {
+	(void)windows;
+	(void)output;
+	return false;
+}

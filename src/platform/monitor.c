@@ -80,11 +80,13 @@ bool poop_monitor_switch_on(struct wlr_output *output) {
 	return index >= 0;
 }
 
-bool poop_monitor_draw(struct wlr_scene_output *scene_output, bool may_vary) {
+bool poop_monitor_draw(
+	struct wlr_scene_output *scene_output, enum poop_pace pace) {
 	// Each picture asks for the next, so one without news would never end.
 	if (!wlr_scene_output_needs_frame(scene_output))
 		return true;
 	struct wlr_output *output = scene_output->output;
+	bool may_vary = pace != POOP_PACE_STEADY;
 	bool varies =
 		output->adaptive_sync_status == WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED;
 	if (varies == may_vary || !output->adaptive_sync_supported)

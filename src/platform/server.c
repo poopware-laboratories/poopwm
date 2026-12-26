@@ -248,8 +248,10 @@ static void offer_explicit_sync(const struct poop_server *server) {
 static void handle_output_frame(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct poop_output *output = wl_container_of(listener, output, frame);
-	(void)poop_monitor_draw(output->scene_output,
-		poop_windows_cover(output->server->windows, output->output));
+	enum poop_pace pace = POOP_PACE_STEADY;
+	if (poop_windows_cover(output->server->windows, output->output))
+		pace = POOP_PACE_VARYING;
+	(void)poop_monitor_draw(output->scene_output, pace);
 	// What has changed may be below the cursor.
 	poop_input_look_again(output->server->input);
 	struct timespec now;

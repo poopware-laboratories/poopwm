@@ -21,7 +21,10 @@ struct poop_screen {
 	bool refuses_to_vary; // its refresh rate, whatever it says
 	bool refuses_ten_bits; // for each color
 	bool was_asked_for_ten_bits;
+	bool refuses_to_tear;
+	bool was_asked_to_tear;
 	int pictures; // how many it got
+	int torn; // how many of them may have torn
 };
 
 // It works with every mode at first. The caller destroys its output.
