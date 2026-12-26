@@ -21,6 +21,7 @@
 #include "poopwm/platform/session_bus.h"
 #include "poopwm/platform/spawn.h"
 #include "poopwm/platform/x11_search.h"
+#include "poopwm/platform/x11_service.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -72,6 +73,7 @@ struct session {
 	struct poop_priority priority; // of the compositor
 	struct poop_x11_search x11_search;
 	bool has_to_announce; // once that is over
+	struct poop_x11_service *x11;
 	struct poop_services services;
 	int64_t services_due; // when to start them, or POOP_NEVER
 	bool uses_force; // to clean up
@@ -141,7 +143,8 @@ static void enter(struct session *session, enum phase phase, int timeout_ms) {
 
 static bool has_neighbor(const struct session *session) {
 	return session->x11_search.has_found_one ||
-		poop_neighbor_answers(session->listener->name, NULL);
+		poop_neighbor_answers(
+			session->listener->name, poop_x11_service_display(session->x11));
 }
 
 // While the compositor still runs, if it does.
@@ -154,6 +157,7 @@ static void stop_services(struct session *session) {
 static void end(struct session *session, enum poop_error result) {
 	session->result = result;
 	poop_services_pause(&session->services);
+	poop_x11_service_pause(session->x11);
 	// Only systemd has something that we could take from others.
 	if (poop_session_bus_systemd(&session->bus) != NULL) {
 		poop_x11_search_begin(&session->x11_search);
@@ -172,6 +176,7 @@ static void take_back(struct session *session) {
 
 static void handle_failure(struct session *session, const char *what) {
 	poop_services_pause(&session->services);
+	poop_x11_service_pause(session->x11);
 	int64_t now = poop_now_ms();
 	if (session->phase == PHASE_STARTING)
 		session->starting_ms = now - session->started;
@@ -240,19 +245,24 @@ static struct poop_session_env read_environment(void) {
 	};
 }
 
+// What apps get that we don't have ourselves.
+static struct poop_announcement describe_changes(
+	const struct session *session) {
+	struct poop_session_env env = read_environment();
+	env.x11_display = poop_x11_service_display(session->x11);
+	return poop_announce_plan(&env, session->listener->name);
+}
+
 static void announce(struct session *session) {
 	if (!session->has_to_announce || !session->x11_search.is_over ||
 		session->phase != PHASE_RUNNING)
 		return;
 	session->has_to_announce = false;
-	const char *own_name = session->listener->name;
 	const struct poop_shared_facts facts = {
 		.inside_another = session->inside_another,
 		.display_answers = has_neighbor(session),
 	};
-	struct poop_session_env env = read_environment();
-	env.x11_display = NULL; // that is the one around us
-	const struct poop_announcement what = poop_announce_plan(&env, own_name);
+	const struct poop_announcement what = describe_changes(session);
 	poop_session_bus_announce(&session->bus, &facts, &what);
 }
 
@@ -268,6 +278,8 @@ static void handle_ready(struct session *session) {
 	session->was_ready = true;
 	session->has_to_announce = true;
 	poop_x11_search_begin(&session->x11_search);
+	const struct poop_announcement changes = describe_changes(session);
+	poop_x11_service_start(session->x11, &changes);
 	if (session->message.wants_priority)
 		poop_priority_ask(&session->priority, session->compositor);
 }
@@ -291,13 +303,6 @@ static struct poop_services_host describe_host(
 		.others_have_them = session->inside_another || session->bus.is_shared,
 		.changes = changes,
 	};
-}
-
-static struct poop_announcement describe_changes(
-	const struct session *session) {
-	struct poop_session_env env = read_environment();
-	env.x11_display = NULL; // that is the one around us
-	return poop_announce_plan(&env, session->listener->name);
 }
 
 static void start_services(struct session *session) {
@@ -341,9 +346,11 @@ static void take_request(struct session *session) {
 	poop_services_launch(&session->services, &host, request->argv);
 }
 
-// Those that systemd doesn't run. The compositor and the bus end later.
+// Those that systemd doesn't run. The compositor and the bus end later, and so
+// does the helper for X11 apps, or they could not save anything.
 static bool end_children(struct session *session, bool by_force) {
-	const pid_t keep[] = {session->compositor, session->bus.daemon};
+	const pid_t keep[] = {session->compositor, session->bus.daemon,
+		session->compositor != 0 ? session->x11->pid : 0};
 	return poop_services_end_children(
 		&session->services, keep, sizeof(keep) / sizeof(keep[0]), by_force);
 }
@@ -438,12 +445,24 @@ static void reap(struct session *session) {
 			handle_compositor_end(session, status);
 		poop_session_bus_note_end(&session->bus, child);
 		poop_services_note_end(&session->services, child, status);
+		poop_x11_service_note_end(session->x11, child, status);
 	}
 }
 
 static void stop_bus(struct session *session) {
 	poop_session_bus_end(&session->bus);
 	enter(session, PHASE_STOPPING_BUS, STOP_TIMEOUT_MS);
+}
+
+// Whether anything is left to wait for. The helper for X11 apps ends without
+// the compositor, and systemd never runs it.
+static bool clean_up(struct session *session) {
+	bool has_children = end_children(session, session->uses_force);
+	if (session->x11->pid == 0)
+		return has_children;
+	if (session->uses_force)
+		(void)kill(session->x11->pid, SIGKILL);
+	return true;
 }
 
 static void handle_deadline(struct session *session) {
@@ -474,7 +493,7 @@ static void handle_deadline(struct session *session) {
 		}
 		session->uses_force = true;
 		enter(session, PHASE_CLEANING_UP, KILL_TIMEOUT_MS);
-		(void)end_children(session, true); // each end wakes us for the next
+		(void)clean_up(session); // each end wakes us for the next
 		return;
 	}
 	session->hang = "did not answer in time";
@@ -490,6 +509,7 @@ static void wait_for_event(const struct session *session) {
 	const int64_t others[] = {
 		services_deadline(session),
 		poop_services_deadline_ms(&session->services),
+		poop_x11_service_deadline_ms(session->x11),
 		poop_session_bus_deadline_ms(&session->bus),
 		poop_bus_deadline_ms(session->priority.system),
 		poop_bus_deadline_ms(session->x11_search.system),
@@ -518,10 +538,12 @@ static void wait_for_event(const struct session *session) {
 }
 
 static enum poop_error run(const struct poop_session_config *config,
-	const struct poop_listen_socket *listener, bool inside_another) {
+	const struct poop_listen_socket *listener, struct poop_x11_service *x11,
+	bool inside_another) {
 	struct session session = {
 		.config = config,
 		.listener = listener,
+		.x11 = x11,
 		.inside_another = inside_another,
 		.wake_fd = wake_ends[0],
 		.parent_fd = life_ends[0],
@@ -549,6 +571,7 @@ static enum poop_error run(const struct poop_session_config *config,
 		start_services(&session);
 		take_request(&session);
 		poop_services_process(&session.services);
+		poop_x11_service_process(session.x11);
 		if (logout_requested != 0 && session.phase < PHASE_LOOKING)
 			end(&session, POOP_OK);
 		reap(&session);
@@ -563,8 +586,7 @@ static enum poop_error run(const struct poop_session_config *config,
 			stop_bus(&session);
 		if (session.phase == PHASE_STOPPING_BUS && session.bus.daemon == 0)
 			enter(&session, PHASE_CLEANING_UP, STOP_TIMEOUT_MS);
-		if (session.phase == PHASE_CLEANING_UP &&
-			!end_children(&session, session.uses_force))
+		if (session.phase == PHASE_CLEANING_UP && !clean_up(&session))
 			enter(&session, PHASE_ENDED, -1);
 		if (poop_now_ms() >= session.deadline)
 			handle_deadline(&session);
@@ -575,15 +597,20 @@ static enum poop_error run(const struct poop_session_config *config,
 }
 
 // WAYLAND_DISPLAY and DISPLAY stay as they are: if we run inside another
-// session, poopwm needs them to open its window there.
-static bool describe_session(
-	const struct poop_listen_socket *listener, bool *inside_another) {
-	// Unless it names our own socket. Then that session is long gone.
+// session, poopwm needs them to open its window there. own_display is ours for
+// X11, or NULL.
+static bool describe_session(const struct poop_listen_socket *listener,
+	const char *own_display, bool *inside_another) {
+	// Unless one names our own socket. Then that session is long gone.
 	const char *display = getenv("WAYLAND_DISPLAY");
 	if (display != NULL &&
 		(strcmp(display, listener->name) == 0 ||
 			strcmp(display, listener->address.sun_path) == 0) &&
 		unsetenv("WAYLAND_DISPLAY") != 0)
+		return false;
+	const char *x11_display = getenv("DISPLAY");
+	if (x11_display != NULL && own_display != NULL &&
+		strcmp(x11_display, own_display) == 0 && unsetenv("DISPLAY") != 0)
 		return false;
 	const struct poop_session_env inherited = read_environment();
 	*inside_another = poop_session_env_is_nested(&inherited);
@@ -605,11 +632,15 @@ enum poop_error poop_session_run(const struct poop_session_config *config) {
 	error = poop_listen_socket_open(getenv("XDG_RUNTIME_DIR"), &listener);
 	if (error != POOP_OK)
 		return error;
+	struct poop_x11_service x11;
+	poop_x11_service_open(&x11, config->compositor);
 	bool inside_another = false;
-	if (describe_session(&listener, &inside_another))
-		error = run(config, &listener, inside_another);
+	if (describe_session(
+			&listener, poop_x11_service_display(&x11), &inside_another))
+		error = run(config, &listener, &x11, inside_another);
 	else
 		error = POOP_ERR_MEMORY;
+	poop_x11_service_close(&x11);
 	poop_listen_socket_close(&listener);
 	return error;
 }

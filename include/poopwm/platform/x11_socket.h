@@ -20,13 +20,15 @@ struct poop_x11_socket {
 	char lock[POOP_X11_LOCK_SIZE]; // the path of the file
 };
 
-// Takes the first free display from :0 to :32 and listens. The folder is
-// /tmp/.X11-unix, except in tests, and the locks are next to it. On error,
-// nothing is left behind.
+// Where the sockets of all X servers are: /tmp/.X11-unix, except in tests.
+const char *poop_x11_socket_folder(void);
+
+// Takes the first free display from :0 to :32 and listens. The locks are next
+// to the folder. On error, nothing is left behind.
 enum poop_error poop_x11_socket_open(
 	const char *folder, struct poop_x11_socket *out);
 
-// Stops listening and removes the files.
+// Stops listening and removes the files. The name stays readable.
 void poop_x11_socket_close(struct poop_x11_socket *listener);
 
 #endif

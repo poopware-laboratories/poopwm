@@ -2,6 +2,7 @@
 
 #include "poopwm/core/error.h"
 #include "poopwm/core/session_env.h"
+#include "poopwm/platform/x11_socket.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -92,22 +93,23 @@ static bool names_an_x11_display(const char *name) {
 
 bool poop_x11_server_answers(
 	const char *folder, uid_t user, const char *own_display) {
-	(void)own_display;
-	const struct wanted wanted = {
-		.names_a_display = names_an_x11_display, .owner = &user};
+	char own_name[POOP_X11_NAME_SIZE] = "";
+	if (own_display != NULL)
+		(void)snprintf(own_name, sizeof(own_name), "X%s", own_display + 1);
+	const struct wanted wanted = {.names_a_display = names_an_x11_display,
+		.except = own_name,
+		.owner = &user};
 	return any_answers(folder, &wanted);
 }
 
 bool poop_neighbor_answers(const char *own_name, const char *own_display) {
-	// Always there, except in tests.
-	const char *x11_sockets = getenv("POOPWM_X11_SOCKETS");
-	if (x11_sockets == NULL)
-		x11_sockets = "/tmp/.X11-unix";
-	if (poop_x11_server_answers(x11_sockets, getuid(), own_display))
-		return true;
+	// X11 comes last, because a question can start an X server.
 	const char *runtime_dir = getenv("XDG_RUNTIME_DIR");
-	return runtime_dir != NULL &&
-		poop_other_display_answers(runtime_dir, own_name);
+	if (runtime_dir != NULL &&
+		poop_other_display_answers(runtime_dir, own_name))
+		return true;
+	return poop_x11_server_answers(
+		poop_x11_socket_folder(), getuid(), own_display);
 }
 
 enum poop_error poop_runtime_dir_probe(void) {

@@ -11,6 +11,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -129,6 +130,11 @@ static void close_sockets(struct poop_x11_socket *listener) {
 		close(listener->reserved_fd);
 	listener->fd = -1;
 	listener->reserved_fd = -1;
+}
+
+const char *poop_x11_socket_folder(void) {
+	const char *folder = getenv("POOPWM_X11_SOCKETS");
+	return folder != NULL ? folder : "/tmp/.X11-unix";
 }
 
 enum poop_error poop_x11_socket_open(
