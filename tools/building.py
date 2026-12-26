@@ -190,8 +190,21 @@ def compile_all(build, quiet=False):
         run(*POLITELY, "meson", "compile", "-C", build, "-j", JOBS, quiet=quiet)
 
 
+def separate_xwayland(folder):
+    """The settings with which tests start tools/xwayland.sh, which says why, as Xwayland."""
+    real = shutil.which("Xwayland")
+    if real is None:
+        return {}
+    programs = Path(folder) / "bin"
+    programs.mkdir()
+    (programs / "Xwayland").symlink_to(ROOT / "tools" / "xwayland.sh")
+    path = os.pathsep.join((str(programs), os.environ["PATH"]))
+    return {"PATH": path, "REAL_XWAYLAND": real}
+
+
 def run_tests(build, quiet=False, patience=1, **extra_env):
     with tempfile.TemporaryDirectory(prefix="poopwm-") as runtime:
+        isolated = {**ISOLATED, **separate_xwayland(runtime), "XDG_RUNTIME_DIR": runtime}
         run(
             "meson",
             "test",
@@ -205,6 +218,6 @@ def run_tests(build, quiet=False, patience=1, **extra_env):
             TESTS_AT_ONCE,
             "--timeout-multiplier",
             patience,
-            env=build_env(XDG_RUNTIME_DIR=runtime, **ISOLATED, **extra_env),
+            env=build_env(**isolated, **extra_env),
             quiet=quiet,
         )

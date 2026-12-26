@@ -1,5 +1,8 @@
 """Tests for tools/building.py, and for how tools/dev uses it."""
 
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -57,6 +60,42 @@ class CompileAllTest(unittest.TestCase):
             ):
                 building.compile_all(Path(folder))
             self.assertEqual(self.compile_twice(Path(folder), Path(folder)), 1)
+
+
+class SeparateXwaylandTest(unittest.TestCase):
+    """Servers with the same number take each other's keymap away."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        real = self.folder / "real" / "Xwayland"
+        real.parent.mkdir()
+        real.write_text('#!/bin/sh\nprintf "%s\\n" $$ "$@"\n')
+        real.chmod(0o755)
+        self.path = f"{real.parent}{os.pathsep}{os.environ['PATH']}"
+
+    def start(self, *words):
+        """Returns its process id, and the words that the real one gets."""
+        with mock.patch.dict(os.environ, PATH=self.path):
+            env = {**os.environ, **building.separate_xwayland(self.folder)}
+        program = shutil.which("Xwayland", path=env["PATH"])
+        done = subprocess.run([program, *words], env=env, capture_output=True, check=True)
+        pid, *got = done.stdout.decode().splitlines()
+        return int(pid), got
+
+    def test_the_number_comes_from_the_process(self):
+        pid, got = self.start(":0")
+        self.assertEqual(got, [f":{pid // 100}.{pid % 100:02}"])
+
+    def test_the_other_words_stay_as_they_are(self):
+        _, got = self.start("-wm", "5", ":0", "a b", "", "*", "-terminate")
+        self.assertEqual(got[:2] + got[3:], ["-wm", "5", "a b", "", "*", "-terminate"])
+
+    def test_without_xwayland_nothing_changes(self):
+        with mock.patch.object(building.shutil, "which", return_value=None):
+            self.assertEqual(building.separate_xwayland(self.folder), {})
+        self.assertFalse((self.folder / "bin").exists())
 
 
 class ShareSubprojectsTest(unittest.TestCase):
