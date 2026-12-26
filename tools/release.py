@@ -51,16 +51,18 @@ def require_profiles(folder, pattern):
     return found
 
 
-def require_fast_allocator(binary):
-    """mimalloc checks itself unless it is built without that, and is slower than glibc then."""
+def require_good_allocator(binary):
+    """mimalloc has to be hardened, but without its debug checks: with them, glibc is faster."""
     # It reports how it was built when the program starts. A wrong argument ends that early.
     env = build_env(MIMALLOC_VERBOSE="1", **ISOLATED)
     done = subprocess.run([binary, "--nonsense"], env=env, capture_output=True, text=True)
-    level = re.search(r"debug level\s*:\s*(\d+)", done.stderr)
-    if level is None:
+    levels = dict(re.findall(r"(debug|secure) level\s*:\s*(\d+)", done.stderr))
+    if len(levels) != 2:
         raise CommandFailed(f"mimalloc does not say how it was built in {binary}")
-    if level[1] != "0":
+    if levels["debug"] != "0":
         raise CommandFailed(f"mimalloc has its debug checks in {binary}")
+    if levels["secure"] != "2":
+        raise CommandFailed(f"mimalloc is not hardened in {binary}")
 
 
 def exercise(build, binary, test="program_test", **extra_env):
@@ -109,7 +111,7 @@ def build(native=False, prefix="/usr/local"):
     compile_all(optimized, quiet=True)
     run_tests(optimized, quiet=True)
     linked = optimized / "src" / "poopwm"
-    require_fast_allocator(linked)
+    require_good_allocator(linked)
 
     print("release: 4/6 recording the BOLT profile", flush=True)
     instrumented = OUTPUT / "poopwm-instrumented"

@@ -34,26 +34,31 @@ class RequireProfilesTest(unittest.TestCase):
             release.require_profiles(self.folder, "*.profraw")
 
 
-class RequireFastAllocatorTest(unittest.TestCase):
-    def program(self, message):
+class RequireGoodAllocatorTest(unittest.TestCase):
+    def program(self, *lines):
         """A program that writes this when it starts, and then fails."""
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         path = Path(scratch.name) / "program"
-        path.write_text(f'#!/bin/sh\necho "$MIMALLOC_VERBOSE {message}" >&2\nexit 2\n')
+        echo = "".join(f'echo "$MIMALLOC_VERBOSE {line}" >&2\n' for line in lines)
+        path.write_text(f"#!/bin/sh\n{echo}exit 2\n")
         path.chmod(0o755)
         return path
 
-    def test_without_checks(self):
-        release.require_fast_allocator(self.program("debug level : 0"))
+    def test_hardened_without_checks(self):
+        release.require_good_allocator(self.program("debug level : 0", "secure level: 2"))
 
     def test_with_checks(self):
         with self.assertRaisesRegex(CommandFailed, "has its debug checks"):
-            release.require_fast_allocator(self.program("debug level : 2"))
+            release.require_good_allocator(self.program("debug level : 2", "secure level: 2"))
+
+    def test_not_hardened(self):
+        with self.assertRaisesRegex(CommandFailed, "is not hardened"):
+            release.require_good_allocator(self.program("debug level : 0", "secure level: 0"))
 
     def test_another_allocator(self):
         with self.assertRaisesRegex(CommandFailed, "does not say"):
-            release.require_fast_allocator(self.program("hello"))
+            release.require_good_allocator(self.program("hello"))
 
 
 if __name__ == "__main__":
