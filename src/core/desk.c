@@ -1,6 +1,7 @@
 #include "poopwm/core/desk.h"
 
 #include "poopwm/core/layout.h"
+#include "poopwm/core/pull.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -27,10 +28,21 @@ struct space {
 	poop_window fullscreen; // covers all of it, or 0
 };
 
+// What follows the mouse.
+struct hold {
+	poop_window window; // one that floats and is not fullscreen, or 0
+	unsigned sides; // the only ones that follow, or 0 for all of it
+	struct poop_limits limits; // for these sides
+	struct poop_rect start; // where the window was at first
+	int x; // where the mouse was then
+	int y;
+};
+
 struct poop_desk {
 	struct space *first; // never NULL
 	struct space *current; // has the focus, never NULL
 	uint64_t time; // counts how often the focus has moved
+	struct hold hold;
 };
 
 static struct space *add_space(struct poop_desk *desk) {
@@ -192,6 +204,23 @@ static void focus_floating(
 	bring_to_front(space, floating);
 }
 
+// The mouse holds this window no longer.
+static void release(struct poop_desk *desk, poop_window window) {
+	if (desk->hold.window == window)
+		desk->hold.window = 0;
+}
+
+// Gives what floats to another monitor. Its sides can't follow the mouse there.
+static void transfer(struct poop_desk *desk, struct floating *floating,
+	struct space *from, struct space *to) {
+	if (from == to)
+		return;
+	detach(from, floating);
+	attach(to, floating);
+	if (desk->hold.sides != 0)
+		release(desk, floating->window);
+}
+
 // Moves one of two lengths so that it is within the other, and shortens it if
 // it can't be.
 static void fit_length(int *start, int *length, int outer_start, int outer) {
@@ -310,9 +339,8 @@ static void hand_over(
 		return;
 	while (space->lowest != NULL) {
 		struct floating *floating = space->lowest;
-		detach(space, floating);
 		move_along(floating, &space->place, &heir->place);
-		attach(heir, floating);
+		transfer(desk, floating, space, heir);
 		bring_to_front(heir, floating);
 	}
 	focus_only_in(desk, heir, focused);
@@ -429,6 +457,7 @@ bool poop_desk_close(struct poop_desk *desk, poop_window window) {
 	if (space == NULL)
 		return false;
 	disown(desk, window);
+	release(desk, window);
 	if (space->fullscreen == window)
 		space->fullscreen = 0;
 	struct floating *floating = find_floating(space, window);
@@ -470,6 +499,7 @@ bool poop_desk_set_fullscreen(
 	if (space == NULL)
 		return false;
 	if (is_fullscreen) {
+		release(desk, window);
 		poop_window focused = focused_in(space);
 		space->fullscreen = window;
 		focus_fullscreen_tile(space);
@@ -520,6 +550,7 @@ bool poop_desk_toggle_floating(struct poop_desk *desk) {
 	if (floating != NULL) {
 		if (!poop_layout_open(space->layout, window))
 			return false;
+		release(desk, window);
 		detach(space, floating);
 		free(floating);
 		focus_layout(desk, space);
@@ -537,20 +568,111 @@ bool poop_desk_toggle_floating(struct poop_desk *desk) {
 	return true;
 }
 
-bool poop_desk_resize(
-	struct poop_desk *desk, poop_window window, int width, int height) {
+// The one that floats, unless it is fullscreen. NULL otherwise.
+static struct floating *find_free(
+	const struct space *space, poop_window window) {
+	if (space == NULL || space->fullscreen == window)
+		return NULL;
+	return find_floating(space, window);
+}
+
+bool poop_desk_resize(struct poop_desk *desk, poop_window window,
+	unsigned sides, int width, int height) {
 	const struct space *space = space_of(desk, window);
-	struct floating *floating =
-		space != NULL ? find_floating(space, window) : NULL;
-	if (floating == NULL || space->fullscreen == window)
+	struct floating *floating = find_free(space, window);
+	if (floating == NULL)
 		return false;
 	struct poop_rect *wish = &floating->wish;
 	if (wish->width == width && wish->height == height)
 		return true;
 	*wish = fit(*wish, &space->place);
+	if ((sides & POOP_SIDE_LEFT) != 0)
+		wish->x += wish->width - width;
+	if ((sides & POOP_SIDE_TOP) != 0)
+		wish->y += wish->height - height;
 	wish->width = width;
 	wish->height = height;
 	return true;
+}
+
+static bool begin_hold(struct poop_desk *desk, const struct hold *hold) {
+	const struct space *space = space_of(desk, hold->window);
+	const struct floating *floating = find_free(space, hold->window);
+	if (floating == NULL || space->monitor == 0)
+		return false;
+	desk->hold = *hold;
+	desk->hold.start = fit(floating->wish, &space->place);
+	return true;
+}
+
+bool poop_desk_hold(struct poop_desk *desk, poop_window window, int x, int y) {
+	const struct hold hold = {.window = window, .x = x, .y = y};
+	return begin_hold(desk, &hold);
+}
+
+bool poop_desk_hold_sides(struct poop_desk *desk, poop_window window,
+	unsigned sides, const struct poop_limits *limits, int x, int y) {
+	const struct hold hold = {
+		.window = window, .sides = sides, .limits = *limits, .x = x, .y = y};
+	return sides != 0 && begin_hold(desk, &hold);
+}
+
+// Puts its upper left corner there on this monitor, or as close as possible.
+static void carry(struct poop_desk *desk, struct floating *floating,
+	struct space *to, int x, int y) {
+	struct space *from = space_of(desk, floating->window);
+	bool has_focus = poop_desk_focused(desk) == floating->window;
+	struct poop_rect *wish = &floating->wish;
+	const struct poop_rect place =
+		fit((struct poop_rect){x, y, wish->width, wish->height}, &to->place);
+	// Its size stays, even if only a part fits here.
+	wish->x = place.x;
+	wish->y = place.y;
+	if (from == to)
+		return;
+	transfer(desk, floating, from, to);
+	uncover(desk, to, floating->window);
+	if (has_focus)
+		focus_floating(desk, to, floating);
+	else
+		bring_to_front(to, floating);
+}
+
+static void pull_held(const struct hold *hold, struct floating *floating,
+	const struct poop_rect *outer, int x, int y) {
+	const struct poop_rect place =
+		poop_pull(hold->start, hold->sides, x, y, &hold->limits, outer);
+	struct poop_rect *wish = &floating->wish;
+	if ((hold->sides & (POOP_SIDE_LEFT | POOP_SIDE_RIGHT)) != 0) {
+		wish->x = place.x;
+		wish->width = place.width;
+	}
+	if ((hold->sides & (POOP_SIDE_TOP | POOP_SIDE_BOTTOM)) != 0) {
+		wish->y = place.y;
+		wish->height = place.height;
+	}
+}
+
+void poop_desk_drag(
+	struct poop_desk *desk, poop_monitor monitor, int x, int y) {
+	const struct hold *hold = &desk->hold;
+	const struct space *space = space_of(desk, hold->window);
+	struct space *to = monitor != 0 ? find_space(desk, monitor) : NULL;
+	if (space == NULL || space->monitor == 0 || to == NULL)
+		return;
+	struct floating *floating = find_floating(space, hold->window);
+	x -= hold->x;
+	y -= hold->y;
+	if (hold->sides != 0)
+		pull_held(hold, floating, &space->place, x, y);
+	else
+		carry(desk, floating, to, hold->start.x + x, hold->start.y + y);
+}
+
+void poop_desk_let_go(struct poop_desk *desk) { desk->hold.window = 0; }
+
+poop_window poop_desk_held(const struct poop_desk *desk) {
+	return desk->hold.window;
 }
 
 poop_window poop_desk_focused(const struct poop_desk *desk) {
@@ -745,8 +867,7 @@ static bool move_floating(struct poop_desk *desk, struct floating *floating,
 	// Its size stays, even if only a part fits here.
 	floating->wish.x = after.x;
 	floating->wish.y = after.y;
-	detach(from, floating);
-	attach(to, floating);
+	transfer(desk, floating, from, to);
 	uncover(desk, to, floating->window);
 	focus_floating(desk, to, floating);
 	return true;
@@ -767,9 +888,8 @@ static bool move_fullscreen(
 	poop_window window = from->fullscreen;
 	struct floating *floating = find_floating(from, window);
 	if (floating != NULL) {
-		detach(from, floating);
 		move_along(floating, &from->place, &to->place);
-		attach(to, floating);
+		transfer(desk, floating, from, to);
 	} else if (poop_layout_enter(to->layout, window, opposite_of(direction))) {
 		(void)poop_layout_remove(from->layout, window);
 	} else {

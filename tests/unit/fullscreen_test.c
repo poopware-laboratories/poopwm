@@ -104,7 +104,7 @@ POOP_TEST(fullscreen, edge, one_that_floats_keeps_its_size) {
 	expect_focus(DIALOG);
 	assert_false(poop_desk_is_visible(desk, TILE));
 	assert_true(poop_desk_floats(desk, DIALOG));
-	assert_false(poop_desk_resize(desk, DIALOG, 200, 100));
+	assert_false(poop_desk_resize(desk, DIALOG, 0, 200, 100));
 	uncover(DIALOG);
 	expect_place(DIALOG, 80, 40, 40, 20);
 	expect_focus(DIALOG);

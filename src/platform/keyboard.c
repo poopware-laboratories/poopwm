@@ -118,25 +118,6 @@ static xkb_keysym_t plain_symbol(
 	return XKB_KEY_NoSymbol;
 }
 
-static enum poop_shortcut find_shortcut(
-	struct wlr_keyboard *keyboard, uint32_t key) {
-	static const struct {
-		uint32_t theirs;
-		unsigned ours;
-	} names[] = {
-		{WLR_MODIFIER_SHIFT, POOP_MODIFIER_SHIFT},
-		{WLR_MODIFIER_CTRL, POOP_MODIFIER_CTRL},
-		{WLR_MODIFIER_ALT, POOP_MODIFIER_ALT},
-		{WLR_MODIFIER_LOGO, POOP_MODIFIER_LOGO},
-	};
-	uint32_t held = wlr_keyboard_get_modifiers(keyboard);
-	unsigned modifiers = 0;
-	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
-		if ((held & names[i].theirs) != 0)
-			modifiers |= names[i].ours;
-	return poop_shortcut_find(plain_symbol(keyboard, key), modifiers);
-}
-
 // From now on, apps have to read keys with the layout and the modifiers of this
 // one.
 static void use(struct source *source) {
@@ -153,7 +134,9 @@ static void handle_key(struct wl_listener *listener, void *data) {
 	use(source);
 	if (is_press) {
 		poop_press_begin(keyboards->press);
-		enum poop_shortcut shortcut = find_shortcut(keyboard, event->keycode);
+		enum poop_shortcut shortcut =
+			poop_shortcut_find(plain_symbol(keyboard, event->keycode),
+				poop_seat_modifiers(keyboards->seat));
 		if (shortcut != POOP_SHORTCUT_NONE && hide(source, event->keycode)) {
 			keyboards->handler.shortcut(keyboards->handler.data, shortcut);
 			return;

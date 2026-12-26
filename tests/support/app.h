@@ -92,9 +92,10 @@ struct poop_app_window {
 	bool is_active;
 	bool is_tiled;
 	bool is_fullscreen;
+	bool is_resizing; // the user is doing it now
 	bool can_be_fullscreen; // if it asks for that
-	int capability_count; // how much else the compositor could do
 	bool is_asked_to_close;
+	int capability_count; // how much else the compositor could do
 	uint32_t decoration_mode; // 0 if the compositor said nothing
 	struct poop_window_scaling scaling;
 };
@@ -179,6 +180,17 @@ void poop_app_ask_for_title_bar(struct poop_app_window *window);
 
 // Asks for all of the space that windows can have.
 void poop_app_maximize(struct poop_app_window *window);
+
+// Lets the window follow the mouse, because of the event with this serial.
+void poop_app_move(struct poop_app_window *window, uint32_t serial);
+
+// The same for some of its sides, a value of xdg_toplevel_resize_edge.
+void poop_app_resize(
+	struct poop_app_window *window, uint32_t serial, uint32_t sides);
+
+// Tells how small and how large it can be. The next picture brings that along.
+void poop_app_set_limits(struct poop_app_window *window, int min_width,
+	int min_height, int max_width, int max_height);
 
 // Asks to cover the monitor, or to do so no longer.
 void poop_app_set_fullscreen(

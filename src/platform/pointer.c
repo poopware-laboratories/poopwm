@@ -2,6 +2,7 @@
 
 #include "poopwm/core/error.h"
 #include "poopwm/core/number.h"
+#include "poopwm/core/shortcut.h"
 #include "poopwm/platform/clock.h"
 #include "poopwm/platform/drag.h"
 #include "poopwm/platform/input.h"
@@ -39,6 +40,9 @@ struct poop_pointers {
 	struct poop_drags *drags;
 	struct poop_press *press;
 	struct poop_input_handler handler;
+	struct poop_grab grab; // has the mouse, unless move is NULL
+	uint32_t grab_button; // ends it
+	uint32_t last_button; // that was pressed
 	double origin_x; // of the surface that has the pointer
 	double origin_y;
 	struct wlr_xcursor_manager *theme;
@@ -91,7 +95,7 @@ static struct wlr_surface *find_surface(
 static void point(struct poop_pointers *pointers, uint32_t time) {
 	struct wlr_seat *seat = pointers->seat;
 	const struct wlr_cursor *cursor = pointers->cursor;
-	if (wl_list_empty(&pointers->members))
+	if (wl_list_empty(&pointers->members) || pointers->grab.move != NULL)
 		return;
 	poop_drags_move(pointers->drags, cursor->x, cursor->y);
 	if (!is_held(seat)) {
@@ -123,13 +127,23 @@ void poop_pointers_look_again(struct poop_pointers *pointers) {
 		wlr_seat_pointer_notify_frame(pointers->seat);
 }
 
+// The cursor has moved.
+static void follow(struct poop_pointers *pointers, uint32_t time) {
+	const struct poop_grab *grab = &pointers->grab;
+	const struct wlr_cursor *cursor = pointers->cursor;
+	if (grab->move != NULL)
+		grab->move(grab->data, cursor->x, cursor->y);
+	else
+		point(pointers, time);
+}
+
 static void handle_motion(struct wl_listener *listener, void *data) {
 	struct poop_pointers *pointers =
 		wl_container_of(listener, pointers, motion);
 	const struct wlr_pointer_motion_event *event = data;
 	wlr_cursor_move(pointers->cursor, &event->pointer->base, event->delta_x,
 		event->delta_y);
-	point(pointers, event->time_msec);
+	follow(pointers, event->time_msec);
 }
 
 // From devices that know where they are, such as that of a virtual machine.
@@ -139,6 +153,59 @@ static void handle_motion_absolute(struct wl_listener *listener, void *data) {
 	const struct wlr_pointer_motion_absolute_event *event = data;
 	wlr_cursor_warp_absolute(
 		pointers->cursor, &event->pointer->base, event->x, event->y);
+	follow(pointers, event->time_msec);
+}
+
+void poop_pointers_grab(struct poop_pointers *pointers,
+	const struct poop_grab *grab, const char *shape) {
+	struct wlr_seat *seat = pointers->seat;
+	const struct wlr_seat_pointer_state *state = &seat->pointer_state;
+	pointers->grab = *grab;
+	// An app may have got others since the one that it asks for.
+	pointers->grab_button =
+		state->button_count > 0 ? state->grab_button : pointers->last_button;
+	wlr_seat_pointer_end_grab(seat);
+	wlr_seat_keyboard_end_grab(seat);
+	wlr_seat_pointer_notify_clear_focus(seat);
+	wlr_cursor_set_xcursor(pointers->cursor, pointers->theme, shape);
+}
+
+void poop_pointers_end_grab(struct poop_pointers *pointers) {
+	pointers->grab = (struct poop_grab){0};
+}
+
+const struct wlr_cursor *poop_pointers_cursor(
+	const struct poop_pointers *pointers) {
+	return pointers->cursor;
+}
+
+// Whether this press lets a window follow the mouse, so that it is not for an
+// app.
+static bool begin_grip(const struct poop_pointers *pointers, uint32_t button) {
+	struct wlr_seat *seat = pointers->seat;
+	const struct wlr_cursor *cursor = pointers->cursor;
+	const struct poop_input_handler *handler = &pointers->handler;
+	if (seat->pointer_state.button_count > 0 || seat->drag != NULL)
+		return false;
+	enum poop_grip grip =
+		poop_shortcut_find_grip(button, poop_seat_modifiers(seat));
+	return grip != POOP_GRIP_NONE &&
+		handler->grip(handler->data, grip, cursor->x, cursor->y);
+}
+
+// While something else has the mouse, apps only have to let go of the buttons
+// that they know. The seat ignores the others.
+static void handle_grabbed_button(struct poop_pointers *pointers,
+	const struct wlr_pointer_button_event *event) {
+	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED)
+		return;
+	wlr_seat_pointer_notify_button(
+		pointers->seat, event->time_msec, event->button, event->state);
+	if (event->button != pointers->grab_button)
+		return;
+	const struct poop_grab grab = pointers->grab;
+	poop_pointers_end_grab(pointers);
+	grab.end(grab.data);
 	point(pointers, event->time_msec);
 }
 
@@ -151,6 +218,15 @@ static void handle_button(struct wl_listener *listener, void *data) {
 	bool is_press = event->state == WL_POINTER_BUTTON_STATE_PRESSED;
 	if (is_press)
 		poop_press_begin(pointers->press);
+	if (pointers->grab.move != NULL) {
+		handle_grabbed_button(pointers, event);
+		return;
+	}
+	if (is_press) {
+		pointers->last_button = event->button;
+		if (begin_grip(pointers, event->button))
+			return;
+	}
 	if (is_press && !is_held(seat) && seat->drag == NULL) {
 		pointers->handler.click(pointers->handler.data, cursor->x, cursor->y);
 		// A menu may have closed, and so given the pointer back.

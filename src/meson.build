@@ -20,6 +20,7 @@ core_dep = declare_dependency(
 		'core/number.c',
 		'core/options.c',
 		'core/protocol.c',
+		'core/pull.c',
 		'core/ready_message.c',
 		'core/restart.c',
 		'core/service_restart.c',

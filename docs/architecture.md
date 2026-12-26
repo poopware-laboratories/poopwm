@@ -169,6 +169,9 @@ lid switches are ignored so far.
   the name of a cursor from our theme. While a button is held, it keeps getting that,
   wherever the cursor goes. After each frame we look again what is below the cursor,
   because windows also move without it.
+- **While a window follows the mouse,** no app gets it, and menus are closed. That ends when
+  the button is released, or earlier if the window closes. See
+  [floating windows](#floating-windows).
 - **The focus** gets the keys. Only a click or a shortcut moves it, never the cursor alone.
   The app that was clicked learns about the click afterwards.
 - **An app that asks for the focus,** `src/platform/activation.c`, gets it only if the user's
@@ -340,7 +343,17 @@ does any other window after Super+Shift+Space.
   would hide what it asks.
 - **The focus** goes back to where it was when a floating window closes. In a direction, it
   goes to the closest one whose middle is on that side, and then to the next monitor.
-- **Moving and resizing** work by 50 pixels. Resizing moves the right or the lower border.
+- **Moving and resizing** with keys work by 50 pixels. Resizing moves the right or the lower
+  border.
+- **With the mouse,** Super and the left button move a window, and Super and the right button
+  resize it. The closest corner follows the mouse, or only the closest side in the middle
+  third between two corners. An app can start both from its own title bar or edges, but only
+  while the user holds a button that they have pressed in it. The arithmetic is in
+  `src/core/pull.c`, and the desk knows which window follows the mouse.
+- **At the side of a monitor,** a window stops, so that all of it can be seen. It jumps to the
+  next one as soon as the mouse is there.
+- **While the left or the upper side moves,** the last picture of the app stays at the
+  opposite one. The app always draws the new size a moment later, so it would shake otherwise.
 - **Without a dark background:** what is below shows where the app draws nothing, such as in
   round corners.
 

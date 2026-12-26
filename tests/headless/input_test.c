@@ -51,6 +51,8 @@ static int click_count;
 static int click_x; // of the last one
 static int click_y;
 static enum poop_shortcut last_shortcut;
+static enum poop_grip last_grip;
+static bool has_window; // that could follow the mouse
 
 static int calls_until_failure; // of calloc, or 0 for never
 static bool has_no_layouts;
@@ -90,9 +92,18 @@ static void note_place(void *data, double x, double y) {
 	click_y = (int)y;
 }
 
+static bool note_grip(void *data, enum poop_grip grip, double x, double y) {
+	assert_ptr_equal(data, &shortcut_count);
+	last_grip = grip;
+	click_x = (int)x;
+	click_y = (int)y;
+	return has_window;
+}
+
 static enum poop_error create_input(void) {
 	const struct poop_input_handler handler = {.shortcut = note_shortcut,
 		.click = note_place,
+		.grip = note_grip,
 		.data = &shortcut_count};
 	return poop_input_create(
 		&input, display, backend, monitors, scene, &handler);
@@ -656,6 +667,85 @@ POOP_TEST(pointers, failure, nonsense_still_gives_a_cursor) {
 	assert_int_equal(huge, 24);
 }
 
+// A mouse and a keyboard at the point 100, 50.
+static void log_in_to_grip(void) {
+	log_in();
+	(void)add_monitor(1920, 1080);
+	poop_plug_keyboard(backend, 0);
+	poop_plug_mouse(backend, 0);
+	poop_move_mouse_home(0);
+	poop_move_mouse(0, 100, 50);
+	last_grip = POOP_GRIP_NONE;
+	has_window = true;
+}
+
+POOP_TEST(grips, normal, apps_do_not_get_them) {
+	log_in_to_grip();
+	poop_press(0, KEY_LEFTMETA);
+	poop_press_button(0);
+	assert_int_equal(last_grip, POOP_GRIP_MOVE);
+	assert_int_equal(click_x, 100);
+	assert_int_equal(click_y, 50);
+	poop_release_button(0);
+	poop_press_right_button(0);
+	assert_int_equal(last_grip, POOP_GRIP_RESIZE);
+	poop_release_right_button(0);
+	assert_int_equal(click_count, 0);
+	assert_string_equal(clicked, "");
+	poop_release(0, KEY_LEFTMETA);
+	last_grip = POOP_GRIP_NONE;
+	poop_press_button(0);
+	poop_release_button(0);
+	assert_int_equal(last_grip, POOP_GRIP_NONE);
+	assert_int_equal(click_count, 1);
+	assert_string_equal(clicked, "+272 -272 ");
+	log_out();
+}
+
+POOP_TEST(grips, edge, caps_lock_does_not_matter_but_shift_does) {
+	log_in_to_grip();
+	poop_tap(0, KEY_CAPSLOCK);
+	poop_press(0, KEY_LEFTMETA);
+	poop_press_button(0);
+	poop_release_button(0);
+	assert_int_equal(last_grip, POOP_GRIP_MOVE);
+	last_grip = POOP_GRIP_NONE;
+	poop_press(0, KEY_LEFTSHIFT);
+	poop_press_button(0);
+	poop_release_button(0);
+	assert_int_equal(last_grip, POOP_GRIP_NONE);
+	assert_string_equal(clicked, "+272 -272 ");
+	log_out();
+}
+
+// Such as in a drawing program that is about to get Super, too.
+POOP_TEST(grips, edge, not_while_an_app_has_a_button) {
+	log_in_to_grip();
+	poop_press(0, KEY_LEFTMETA);
+	has_window = false;
+	poop_press_button(0);
+	assert_int_equal(last_grip, POOP_GRIP_MOVE);
+	has_window = true;
+	last_grip = POOP_GRIP_NONE;
+	poop_press_right_button(0);
+	poop_release_right_button(0);
+	poop_release_button(0);
+	assert_string_equal(clicked, "+272 +273 -273 -272 ");
+	log_out();
+}
+
+POOP_TEST(grips, failure, without_a_window_it_is_a_click) {
+	log_in_to_grip();
+	has_window = false;
+	poop_press(0, KEY_LEFTMETA);
+	poop_press_right_button(0);
+	assert_int_equal(last_grip, POOP_GRIP_RESIZE);
+	assert_int_equal(click_count, 1);
+	poop_release_right_button(0);
+	assert_string_equal(clicked, "+273 -273 ");
+	log_out();
+}
+
 POOP_TEST(shortcuts, normal, apps_do_not_get_them) {
 	log_in();
 	poop_plug_keyboard(backend, 0);
@@ -768,6 +858,10 @@ int main(void) {
 		POOP_CASE(pointers, edge, monitors_may_come_later),
 		POOP_CASE(pointers, failure, an_unplugged_one_lets_go_of_its_buttons),
 		POOP_CASE(pointers, failure, nonsense_still_gives_a_cursor),
+		POOP_CASE(grips, normal, apps_do_not_get_them),
+		POOP_CASE(grips, edge, caps_lock_does_not_matter_but_shift_does),
+		POOP_CASE(grips, edge, not_while_an_app_has_a_button),
+		POOP_CASE(grips, failure, without_a_window_it_is_a_click),
 		POOP_CASE(shortcuts, normal, apps_do_not_get_them),
 		POOP_CASE(shortcuts, normal, shift_makes_another_one),
 		POOP_CASE(shortcuts, edge, caps_lock_does_not_matter),

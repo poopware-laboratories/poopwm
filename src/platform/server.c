@@ -124,6 +124,11 @@ static void handle_click(void *data, double x, double y) {
 	poop_windows_click(server->windows, x, y);
 }
 
+static bool handle_grip(void *data, enum poop_grip grip, double x, double y) {
+	const struct poop_server *server = data;
+	return poop_windows_grip(server->windows, grip, x, y);
+}
+
 static void forget_part(struct backend_part *part) {
 	wl_list_remove(&part->destroy.link);
 	wl_list_remove(&part->link);
@@ -352,8 +357,10 @@ static enum poop_error init(struct poop_server *server) {
 		wlr_fixes_create(server->display, FIXES_VERSION) == NULL)
 		return POOP_ERR_MEMORY;
 	// Before the backend starts, which is when it reports its devices.
-	const struct poop_input_handler handler = {
-		.shortcut = handle_shortcut, .click = handle_click, .data = server};
+	const struct poop_input_handler handler = {.shortcut = handle_shortcut,
+		.click = handle_click,
+		.grip = handle_grip,
+		.data = server};
 	enum poop_error error = poop_input_create(&server->input, server->display,
 		server->backend, server->layout, server->scene, &handler);
 	if (error != POOP_OK)

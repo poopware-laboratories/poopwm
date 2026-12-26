@@ -25,6 +25,7 @@
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/box.h>
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -38,6 +39,11 @@ static void handle_shortcut(void *data, enum poop_shortcut shortcut) {
 static void handle_click(void *data, double x, double y) {
 	const struct poop_stage *stage = data;
 	poop_windows_click(stage->windows, x, y);
+}
+
+static bool handle_grip(void *data, enum poop_grip grip, double x, double y) {
+	const struct poop_stage *stage = data;
+	return poop_windows_grip(stage->windows, grip, x, y);
 }
 
 void poop_stage_prepare(struct poop_stage *stage) {
@@ -63,8 +69,10 @@ void poop_stage_prepare(struct poop_stage *stage) {
 		stage->display, stage->backend, stage->renderer, stage->scene));
 	assert_true(poop_capture_offer(stage->display));
 	assert_true(poop_gamma_offer(stage->display, stage->scene));
-	const struct poop_input_handler handler = {
-		.shortcut = handle_shortcut, .click = handle_click, .data = stage};
+	const struct poop_input_handler handler = {.shortcut = handle_shortcut,
+		.click = handle_click,
+		.grip = handle_grip,
+		.data = stage};
 	enum poop_error error = poop_input_create(&stage->input, stage->display,
 		stage->backend, stage->layout, stage->scene, &handler);
 	assert_int_equal(error, POOP_OK);

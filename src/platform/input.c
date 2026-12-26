@@ -20,6 +20,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 
 struct poop_input {
@@ -145,6 +146,27 @@ void poop_input_focus(struct poop_input *input, struct wlr_surface *surface) {
 	wlr_seat_pointer_end_grab(input->seat);
 	wlr_seat_keyboard_end_grab(input->seat);
 	poop_keyboards_focus(input->keyboards, surface);
+}
+
+bool poop_input_is_held(const struct poop_input *input,
+	const struct wl_client *client, uint32_t serial) {
+	struct wlr_seat *seat = input->seat;
+	const struct wlr_seat_client *holder = seat->pointer_state.focused_client;
+	return seat->drag == NULL && holder != NULL && holder->client == client &&
+		wlr_seat_validate_pointer_grab_serial(seat, NULL, serial);
+}
+
+void poop_input_grab(
+	struct poop_input *input, const struct poop_grab *grab, const char *shape) {
+	poop_pointers_grab(input->pointers, grab, shape);
+}
+
+void poop_input_end_grab(struct poop_input *input) {
+	poop_pointers_end_grab(input->pointers);
+}
+
+const struct wlr_cursor *poop_input_cursor(const struct poop_input *input) {
+	return poop_pointers_cursor(input->pointers);
 }
 
 void poop_input_look_again(struct poop_input *input) {
