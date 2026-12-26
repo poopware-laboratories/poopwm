@@ -26,9 +26,16 @@ POOP_TEST(shortcut_find, normal, knows_the_default_ones) {
 		poop_shortcut_find(RETURN, POOP_MODIFIER_LOGO), POOP_SHORTCUT_TERMINAL);
 	assert_int_equal(
 		poop_shortcut_find('q', POOP_MODIFIER_LOGO), POOP_SHORTCUT_CLOSE);
+}
+
+// As in Sway. Whoever is used to that must not lose every app with the keys
+// that close a window there.
+POOP_TEST(shortcut_find, normal, logging_out_is_far_from_closing) {
+	const unsigned both = POOP_MODIFIER_LOGO | POOP_MODIFIER_SHIFT;
+	assert_int_equal(poop_shortcut_find('e', both), POOP_SHORTCUT_QUIT);
+	assert_int_equal(poop_shortcut_find('q', both), POOP_SHORTCUT_CLOSE);
 	assert_int_equal(
-		poop_shortcut_find('q', POOP_MODIFIER_LOGO | POOP_MODIFIER_SHIFT),
-		POOP_SHORTCUT_QUIT);
+		poop_shortcut_find('e', POOP_MODIFIER_LOGO), POOP_SHORTCUT_NONE);
 }
 
 // What these keys do together with Super and more: left, down, up, right.
@@ -227,6 +234,39 @@ POOP_TEST(shortcut_find, failure, leaves_other_keys_to_apps) {
 		poop_shortcut_find(UINT32_MAX, POOP_MODIFIER_LOGO), POOP_SHORTCUT_NONE);
 }
 
+POOP_TEST(shortcut_is_meant, normal, logging_out_takes_two_presses) {
+	struct poop_shortcut_guard guard = {0};
+	assert_false(poop_shortcut_is_meant(&guard, POOP_SHORTCUT_QUIT, 5000));
+	assert_true(poop_shortcut_is_meant(&guard, POOP_SHORTCUT_QUIT, 5300));
+}
+
+POOP_TEST(shortcut_is_meant, normal, the_others_take_one) {
+	struct poop_shortcut_guard guard = {0};
+	assert_true(poop_shortcut_is_meant(&guard, POOP_SHORTCUT_CLOSE, 5000));
+	assert_true(poop_shortcut_is_meant(&guard, POOP_SHORTCUT_TERMINAL, 5000));
+	assert_true(poop_shortcut_is_meant(&guard, POOP_SHORTCUT_TTY_12, 5000));
+	assert_false(poop_shortcut_is_meant(&guard, POOP_SHORTCUT_QUIT, 5000));
+}
+
+// Right after the computer has started, the clock is close to 0.
+POOP_TEST(shortcut_is_meant, edge, two_seconds_are_the_limit) {
+	struct poop_shortcut_guard guard = {0};
+	assert_false(poop_shortcut_is_meant(&guard, POOP_SHORTCUT_QUIT, 0));
+	assert_true(poop_shortcut_is_meant(&guard, POOP_SHORTCUT_QUIT, 2000));
+	assert_false(poop_shortcut_is_meant(&guard, POOP_SHORTCUT_QUIT, 2001));
+	// Too late, so this is a first press again.
+	assert_false(poop_shortcut_is_meant(&guard, POOP_SHORTCUT_QUIT, 4002));
+	assert_true(poop_shortcut_is_meant(&guard, POOP_SHORTCUT_QUIT, 4003));
+}
+
+POOP_TEST(shortcut_is_meant, failure, another_one_in_between_starts_over) {
+	struct poop_shortcut_guard guard = {0};
+	assert_false(poop_shortcut_is_meant(&guard, POOP_SHORTCUT_QUIT, 5000));
+	assert_true(poop_shortcut_is_meant(&guard, POOP_SHORTCUT_CLOSE, 5100));
+	assert_false(poop_shortcut_is_meant(&guard, POOP_SHORTCUT_QUIT, 5200));
+	assert_true(poop_shortcut_is_meant(&guard, POOP_SHORTCUT_QUIT, 5300));
+}
+
 POOP_TEST(grip, normal, super_and_a_button_move_or_resize) {
 	assert_int_equal(poop_shortcut_find_grip(BUTTON_LEFT, POOP_MODIFIER_LOGO),
 		POOP_GRIP_MOVE);
@@ -263,6 +303,7 @@ POOP_TEST(grip, failure, leaves_other_clicks_to_apps) {
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(shortcut_find, normal, knows_the_default_ones),
+		POOP_CASE(shortcut_find, normal, logging_out_is_far_from_closing),
 		POOP_CASE(shortcut_find, normal, letters_are_directions),
 		POOP_CASE(shortcut_find, normal, chooses_where_the_next_window_goes),
 		POOP_CASE(shortcut_find, normal, space_is_about_floating_windows),
@@ -282,6 +323,11 @@ int main(void) {
 		POOP_CASE(shortcut_ttys, failure, leaves_the_others_to_apps),
 		POOP_CASE(shortcut_find, failure, leaves_letters_and_arrows_to_apps),
 		POOP_CASE(shortcut_find, failure, leaves_other_keys_to_apps),
+		POOP_CASE(shortcut_is_meant, normal, logging_out_takes_two_presses),
+		POOP_CASE(shortcut_is_meant, normal, the_others_take_one),
+		POOP_CASE(shortcut_is_meant, edge, two_seconds_are_the_limit),
+		POOP_CASE(
+			shortcut_is_meant, failure, another_one_in_between_starts_over),
 		POOP_CASE(grip, normal, super_and_a_button_move_or_resize),
 		POOP_CASE(grip, edge, only_with_super_alone),
 		POOP_CASE(grip, failure, leaves_other_clicks_to_apps),

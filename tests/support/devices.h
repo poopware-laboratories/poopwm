@@ -18,6 +18,7 @@ enum {
 	KEY_9 = 10,
 	KEY_0 = 11,
 	KEY_Q = 16,
+	KEY_E = 18,
 	KEY_ENTER = 28,
 	KEY_LEFTCTRL = 29,
 	KEY_A = 30,

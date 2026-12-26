@@ -767,11 +767,11 @@ POOP_TEST(shortcuts, normal, shift_makes_another_one) {
 	log_in();
 	poop_plug_keyboard(backend, 0);
 	poop_press(0, KEY_LEFTMETA);
-	poop_tap(0, KEY_Q);
-	assert_int_equal(last_shortcut, POOP_SHORTCUT_CLOSE);
+	poop_tap(0, KEY_H);
+	assert_int_equal(last_shortcut, POOP_SHORTCUT_FOCUS_LEFT);
 	poop_press(0, KEY_LEFTSHIFT);
-	poop_tap(0, KEY_Q);
-	assert_int_equal(last_shortcut, POOP_SHORTCUT_QUIT);
+	poop_tap(0, KEY_H);
+	assert_int_equal(last_shortcut, POOP_SHORTCUT_MOVE_LEFT);
 	assert_int_equal(shortcut_count, 2);
 	log_out();
 }

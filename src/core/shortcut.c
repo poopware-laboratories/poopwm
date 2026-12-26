@@ -1,5 +1,6 @@
 #include "poopwm/core/shortcut.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -105,6 +106,14 @@ enum poop_shortcut poop_shortcut_find(uint32_t symbol, unsigned modifiers) {
 		if (defaults[i].symbol == symbol && defaults[i].modifiers == modifiers)
 			return defaults[i].shortcut;
 	return POOP_SHORTCUT_NONE;
+}
+
+bool poop_shortcut_is_meant(struct poop_shortcut_guard *guard,
+	enum poop_shortcut shortcut, int64_t now_ms) {
+	(void)shortcut;
+	(void)now_ms;
+	guard->is_waiting = false;
+	return false;
 }
 
 enum poop_grip poop_shortcut_find_grip(uint32_t button, unsigned modifiers) {
