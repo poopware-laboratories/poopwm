@@ -668,6 +668,21 @@ bool poop_desk_takes_focus(const struct poop_desk *desk, poop_window window) {
 	return !belongs_to(space, focused_in(space), window);
 }
 
+bool poop_desk_cover_monitor(
+	struct poop_desk *desk, poop_window window, poop_monitor monitor) {
+	(void)monitor;
+	release(desk, window);
+	return false;
+}
+
+bool poop_desk_takes_focus_on(
+	const struct poop_desk *desk, poop_window window, poop_monitor monitor) {
+	(void)desk;
+	(void)window;
+	(void)monitor;
+	return false;
+}
+
 bool poop_desk_floats(const struct poop_desk *desk, poop_window window) {
 	const struct space *space = space_of(desk, window);
 	return space != NULL && find_floating(space, window) != NULL;

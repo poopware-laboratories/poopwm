@@ -99,7 +99,7 @@ foreach name : [
 	)
 endforeach
 
-foreach name : ['desk', 'drop', 'floating', 'fullscreen', 'layout', 'tiles', 'workspace']
+foreach name : ['desk', 'drop', 'floating', 'fullscreen', 'guest', 'layout', 'tiles', 'workspace']
 	test(
 		name,
 		executable(
