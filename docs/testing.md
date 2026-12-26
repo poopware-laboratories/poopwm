@@ -102,4 +102,10 @@ code existed. It can't judge:
 
 It prints each file in the last three groups as `review:`. Read those in review.
 
-No test covers GPU rendering or real displays.
+Tests draw in software, `tests/headless/colors_test.c` with Vulkan through Mesa's lavapipe.
+**No test covers a real GPU or a real display.** With a GPU, this one can try it, too:
+
+```sh
+env -u WAYLAND_DISPLAY -u DISPLAY WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=0 \
+	WLR_RENDERER=vulkan build/debug/tests/colors_test
+```

@@ -66,6 +66,7 @@ The environment decides about the rest, for example in `~/.profile`:
 |---|---|
 | `XKB_DEFAULT_LAYOUT` | The keyboard layout, such as `br` or `us,ru`. `XKB_DEFAULT_VARIANT` and `XKB_DEFAULT_OPTIONS` add to it, see `man xkeyboard-config` |
 | `XCURSOR_THEME`, `XCURSOR_SIZE` | How the cursor looks |
+| `WLR_RENDERER` | What PoopWM draws with: `vulkan`, `gles2` or `pixman`. Not set, it is Vulkan if that works. Only Vulkan can convert colors |
 
 ## Install
 

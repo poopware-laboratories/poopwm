@@ -308,7 +308,7 @@ Three parts work together:
 | `src/core/layout.c` | How the windows of one workspace share the monitor |
 
 - **What apps can draw with** is in `src/platform/surfaces.c`: pictures in shared memory or
-  on the GPU, in any size, areas of one color, and transparency.
+  on the GPU, in any size, areas of one color, transparency, and [color spaces](#colors).
 - **Each window** has a tile, or [floats](#floating-windows). A border of 2 pixels goes around it on the inside, and the app
   fills the rest. What it draws beyond that, such as a shadow, is cut off. If it draws
   less, a dark background shows.
@@ -323,6 +323,21 @@ Three parts work together:
 - **When a monitor goes,** its windows move to the closest one, and keep the numbers of their
   workspaces. Without any, they wait.
 - **Without memory for a window,** that app is disconnected. The others go on.
+
+### Colors
+
+`poopwm` draws with Vulkan if it can, see [the decision](decisions/0011-vulkan-first.md). Then
+apps can use these protocols, and `wlr_scene` does the conversion:
+
+- **`color-management-v1`:** an app says in which color space a picture is, sRGB or BT.2020,
+  and how its brightness is stored, such as the PQ curve of HDR videos. An app that says
+  nothing gets sRGB. It can also ask what suits the monitor. Without Vulkan, this is not
+  offered, so that no app relies on it.
+- **`color-representation-v1`:** a player hands over a video as it is, and says which matrix
+  and range it uses. Without Vulkan, only RGB is offered.
+
+**Missing:** every monitor is taken for sRGB. There is no HDR output yet, and wlroots does not
+read the ICC profiles that some apps send.
 
 ### Workspaces
 
