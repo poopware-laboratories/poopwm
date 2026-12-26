@@ -56,6 +56,8 @@ static void require_isolation(void) {
 		if (strstr(value, "/run/") != NULL || strstr(value, "/etc") != NULL)
 			fail_msg("%s=%s belongs to the real system", names[i], value);
 	}
+	// Any other value could take over the screen in front of whoever runs them.
+	assert_string_equal(poop_require_env("LIBSEAT_BACKEND"), "none");
 }
 
 struct poop_process poop_process_start(const char *binary,

@@ -26,10 +26,10 @@ POOP_TEST(error_string, normal, describes_every_error) {
 	}
 }
 
-POOP_TEST(error_string, normal, describes_a_bare_tty) {
+POOP_TEST(error_string, normal, describes_a_missing_screen) {
 	assert_string_equal(poop_error_string(POOP_ERR_NO_HOST),
-		"refusing to start on a bare TTY: real screens are not supported yet; "
-		"run inside a Wayland or X11 session, or set WLR_BACKENDS");
+		"this login has no screen, for example because it came over SSH; "
+		"log in on a TTY of the computer, or set WLR_BACKENDS");
 }
 
 POOP_TEST(error_string, normal, describes_a_lost_backend) {
@@ -76,7 +76,7 @@ POOP_TEST(error_string, failure, unknown_value) {
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(error_string, normal, describes_every_error),
-		POOP_CASE(error_string, normal, describes_a_bare_tty),
+		POOP_CASE(error_string, normal, describes_a_missing_screen),
 		POOP_CASE(error_string, normal, describes_a_lost_backend),
 		POOP_CASE(error_string, normal, describes_an_unusable_socket),
 		POOP_CASE(error_string, normal, describes_a_missing_keyboard_layout),
