@@ -148,15 +148,12 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
 
 - [ ] **GPUs that come, go or fail,** and choosing between several\
   C, wlroots, two GPUs to test with · needs real screens
-- [ ] **Variable refresh rate** while a window is fullscreen. The
-  [code](docs/architecture.md#monitors) is there, but nobody has tried it on a monitor yet\
-  C, wlroots, a monitor to test with · needs real screens
-- [ ] **Tearing** for games that ask for it. The [code](docs/architecture.md#monitors) is there, but
-  nobody has tried it on a monitor yet\
-  C, wlroots, a monitor to test with · needs real screens
-- [ ] **10-bit color,** where the monitor can show it. The
-  [code](docs/architecture.md#monitors) is there, but nobody has tried it on a monitor yet\
-  C, wlroots, a monitor to test with · needs real screens
+- [x] **Variable refresh rate** while a window is fullscreen\
+  [design](docs/architecture.md#monitors)
+- [x] **Tearing** for games that ask for it\
+  [design](docs/architecture.md#monitors)
+- [x] **10-bit color,** where the monitor can show it\
+  [design](docs/architecture.md#monitors)
 - [ ] **HDR on the monitor.** Colors are [converted](docs/architecture.md#colors) already, but every
   monitor is taken for sRGB\
   C, wlroots, a monitor to test with · needs real screens

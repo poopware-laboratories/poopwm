@@ -13,7 +13,8 @@ The build is tuned for the CPU it runs on and may not start on another one.
 ## Log in
 
 Choose "PoopWM" on the login screen, or log in on a TTY and run `poopwm-session`. So far,
-this has only been tried in a virtual machine, so save your work before the first time.
+the TTY has been tried on a single computer, with an AMD GPU and one monitor, and the login
+screen only in a virtual machine. So save your work before the first time.
 
 **To try it next to your desktop,** which keeps running:
 

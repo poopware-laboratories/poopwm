@@ -5,7 +5,7 @@ A Wayland compositor in strict C11, built on the development branch of
 
 **Status: early.** It shows the windows of apps side by side on every monitor, lets you
 copy and drag things from one to another, and restarts after a crash. You can log in to
-it, but so far that has only been tried in a virtual machine, and much is missing, such as
+it, but so far that has been tried on a single computer, and much is missing, such as
 a lock screen, bars and settings. The first release will be 0.1.0. See
 [versions](docs/decisions/0008-semantic-versioning.md).
 
