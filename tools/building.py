@@ -1,5 +1,7 @@
 """Building and testing with Meson. Shared by the tools/dev commands."""
 
+import contextlib
+import fcntl
 import filecmp
 import os
 import platform
@@ -174,8 +176,17 @@ def setup(build, source, options, quiet=False):
     return build
 
 
+@contextlib.contextmanager
+def alone_in(build):
+    """Waits until nobody else builds there. Two Ninjas in one folder delete each other's files."""
+    with (build / ".poop-lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def compile_all(build, quiet=False):
-    run(*POLITELY, "meson", "compile", "-C", build, "-j", JOBS, quiet=quiet)
+    with alone_in(build):
+        run(*POLITELY, "meson", "compile", "-C", build, "-j", JOBS, quiet=quiet)
 
 
 def run_tests(build, quiet=False, patience=1, **extra_env):
