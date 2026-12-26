@@ -32,6 +32,7 @@ core_dep = declare_dependency(
 		'core/sync.c',
 		'core/ticket.c',
 		'core/unit_name.c',
+		'core/x11_formats.c',
 		'core/x11_hints.c',
 		include_directories: poopwm_inc,
 	),

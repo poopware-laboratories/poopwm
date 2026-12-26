@@ -86,6 +86,7 @@ foreach name : [
 	'sync',
 	'ticket',
 	'unit_name',
+	'x11_formats',
 	'x11_hints',
 ]
 	test(
