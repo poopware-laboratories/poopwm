@@ -13,6 +13,12 @@ typedef uint64_t poop_monitor;
 // Each monitor has this many workspaces. Their numbers begin with 1.
 #define POOP_WORKSPACES 9
 
+// One workspace of one monitor.
+struct poop_workspace {
+	poop_monitor monitor;
+	int number;
+};
+
 // Where windows are on all monitors together, and which one has the focus. Each
 // monitor shows one of its workspaces, and hides the windows on the others.
 // Each of those has a layout of its own. Without any monitor, windows wait for
@@ -57,6 +63,24 @@ bool poop_desk_open_floating(struct poop_desk *desk, poop_window window,
 // Where poop_desk_open() would put a window now. Without a monitor, that is
 // empty.
 struct poop_rect poop_desk_next_place(const struct poop_desk *desk);
+
+// The same three for a workspace that the user may have left since. The window
+// opens there, but the focus stays where the user is. If its monitor is gone,
+// they do what those above do.
+bool poop_desk_open_on(
+	struct poop_desk *desk, poop_window window, struct poop_workspace where);
+bool poop_desk_open_floating_on(struct poop_desk *desk, poop_window window,
+	struct poop_workspace where, int width, int height);
+struct poop_rect poop_desk_next_place_on(
+	const struct poop_desk *desk, struct poop_workspace where);
+
+// The workspace where the user is. Its monitor is 0 if there is none.
+struct poop_workspace poop_desk_workspace(const struct poop_desk *desk);
+
+// The workspace where a window is. False if it is not there, or waits for a
+// monitor.
+bool poop_desk_find_workspace(const struct poop_desk *desk, poop_window window,
+	struct poop_workspace *workspace);
 
 // Forgets a window. If one that floats had the focus, that goes back to where
 // it was before on this monitor. False if the window is not there.

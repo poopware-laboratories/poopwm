@@ -1566,3 +1566,41 @@ bool poop_desk_split(struct poop_desk *desk, enum poop_split split) {
 		focused_floating(desk->current) == NULL &&
 		poop_layout_split(desk->current->layout, split);
 }
+
+bool poop_desk_open_on(
+	struct poop_desk *desk, poop_window window, struct poop_workspace where) {
+	(void)desk;
+	(void)window;
+	(void)where;
+	return false;
+}
+
+bool poop_desk_open_floating_on(struct poop_desk *desk, poop_window window,
+	struct poop_workspace where, int width, int height) {
+	(void)desk;
+	(void)window;
+	(void)where;
+	(void)width;
+	(void)height;
+	return false;
+}
+
+struct poop_rect poop_desk_next_place_on(
+	const struct poop_desk *desk, struct poop_workspace where) {
+	(void)desk;
+	(void)where;
+	return (struct poop_rect){0, 0, 0, 0};
+}
+
+struct poop_workspace poop_desk_workspace(const struct poop_desk *desk) {
+	(void)desk;
+	return (struct poop_workspace){0, 0};
+}
+
+bool poop_desk_find_workspace(const struct poop_desk *desk, poop_window window,
+	struct poop_workspace *workspace) {
+	(void)desk;
+	(void)window;
+	(void)workspace;
+	return false;
+}
