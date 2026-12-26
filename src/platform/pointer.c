@@ -235,10 +235,12 @@ static void handle_button(struct wl_listener *listener, void *data) {
 	}
 	wlr_seat_pointer_notify_button(
 		seat, event->time_msec, event->button, event->state);
-	if (is_press)
+	if (is_press) {
 		poop_press_give(pointers->press, seat->pointer_state.focused_client);
-	else
-		point(pointers, event->time_msec); // it may have been dragged out
+		return;
+	}
+	poop_drags_settle(pointers->drags);
+	point(pointers, event->time_msec); // it may have been dragged out
 }
 
 static void handle_axis(struct wl_listener *listener, void *data) {

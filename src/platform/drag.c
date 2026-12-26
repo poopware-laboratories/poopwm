@@ -153,6 +153,11 @@ void poop_drags_move(struct poop_drags *drags, double x, double y) {
 		wlr_scene_node_set_position(&drags->picture->node, (int)x, (int)y);
 }
 
+void poop_drags_settle(struct poop_drags *drags) {
+	if (drags->drag != NULL && drags->drag->dropped)
+		end_drag(drags->drag);
+}
+
 void poop_drags_destroy(struct poop_drags *drags) {
 	if (drags == NULL)
 		return;

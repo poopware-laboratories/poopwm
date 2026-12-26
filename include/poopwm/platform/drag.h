@@ -33,6 +33,10 @@ struct wlr_surface *poop_drags_find(
 // Tells where the cursor is, so that the picture is there, too.
 void poop_drags_move(struct poop_drags *drags, double x, double y);
 
+// Call this when a button was released. A drop ends the drag, but wlroots waits
+// until no other button is held either.
+void poop_drags_settle(struct poop_drags *drags);
+
 // Apps have to be gone. Call this before the seat and the scene are destroyed.
 // NULL is allowed.
 void poop_drags_destroy(struct poop_drags *drags);
