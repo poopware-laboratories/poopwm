@@ -404,6 +404,18 @@ POOP_TEST(x11_app_size, edge, is_free_before_it_opens) {
 	log_out();
 }
 
+// Every event has 32 bytes, but this one needs only 28. The others could be
+// anything from the memory of the helper.
+POOP_TEST(x11_app_size, failure, an_answer_tells_nothing_else) {
+	log_in();
+	open_red();
+	int places = red.places;
+	resize(&red, 100, 100);
+	assert_int_equal(red.places, places + 1);
+	assert_int_equal(red.rest, 0);
+	log_out();
+}
+
 POOP_TEST(x11_app_size, failure, owners_that_make_no_sense_count_as_none) {
 	log_in();
 	open_red();
@@ -915,6 +927,7 @@ int main(void) {
 		POOP_CASE(x11_app_size, normal, a_floating_window_can_change_it),
 		POOP_CASE(x11_app_size, edge, a_tile_hears_that_nothing_changes),
 		POOP_CASE(x11_app_size, edge, is_free_before_it_opens),
+		POOP_CASE(x11_app_size, failure, an_answer_tells_nothing_else),
 		POOP_CASE(
 			x11_app_size, failure, owners_that_make_no_sense_count_as_none),
 		POOP_CASE(x11_app_state, normal, fullscreen_covers_the_monitor),

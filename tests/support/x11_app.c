@@ -12,10 +12,13 @@
 #include <xcb/xcbext.h>
 #include <xcb/xproto.h>
 
-enum { ALL_BITS = 32, MAX_NUMBERS = 64 };
+enum {
+	ALL_BITS = 32,
+	MAX_NUMBERS = 64,
+	LAST_PAD = 6, // the end of every event
+};
 
-// The answer to a request, without keeping the compositor from its work.
-static void *wait_for(struct poop_x11_app *app, unsigned sequence) {
+void *poop_x11_app_wait(struct poop_x11_app *app, unsigned sequence) {
 	assert_true(xcb_flush(app->x11) > 0);
 	void *reply = NULL;
 	xcb_generic_error_t *error = NULL;
@@ -33,8 +36,8 @@ static struct poop_x11_app_window *find_window(
 	return window;
 }
 
-static void hear_place(
-	const struct poop_x11_app *app, const xcb_configure_notify_event_t *event) {
+static void hear_place(const struct poop_x11_app *app,
+	const xcb_configure_notify_event_t *event, uint32_t rest) {
 	struct poop_x11_app_window *window = find_window(app, event->window);
 	if (window == NULL)
 		return;
@@ -43,6 +46,7 @@ static void hear_place(
 	window->width = event->width;
 	window->height = event->height;
 	window->places++;
+	window->rest = rest;
 }
 
 static void hear_message(
@@ -61,7 +65,7 @@ static void hear(struct poop_x11_app *app, const xcb_generic_event_t *event) {
 	const void *any = event;
 	unsigned type = event->response_type & 0x7fU;
 	if (type == XCB_CONFIGURE_NOTIFY)
-		hear_place(app, any);
+		hear_place(app, any, event->pad[LAST_PAD]);
 	if (type == XCB_CLIENT_MESSAGE)
 		hear_message(app, any);
 	if (type != XCB_MAP_NOTIFY && type != XCB_UNMAP_NOTIFY)
@@ -205,7 +209,7 @@ xcb_atom_t poop_x11_app_atom(struct poop_x11_app *app, const char *name) {
 			return app->atoms[i].atom;
 	xcb_intern_atom_cookie_t cookie =
 		xcb_intern_atom(app->x11, 0, (uint16_t)strlen(name), name);
-	xcb_intern_atom_reply_t *reply = wait_for(app, cookie.sequence);
+	xcb_intern_atom_reply_t *reply = poop_x11_app_wait(app, cookie.sequence);
 	assert_non_null(reply);
 	xcb_atom_t atom = reply->atom;
 	free(reply);
@@ -236,7 +240,7 @@ size_t poop_x11_app_get(struct poop_x11_app *app, xcb_window_t id,
 	xcb_get_property_cookie_t cookie =
 		xcb_get_property(app->x11, 0, id, poop_x11_app_atom(app, property),
 			XCB_GET_PROPERTY_TYPE_ANY, 0, (uint32_t)size);
-	xcb_get_property_reply_t *reply = wait_for(app, cookie.sequence);
+	xcb_get_property_reply_t *reply = poop_x11_app_wait(app, cookie.sequence);
 	assert_non_null(reply);
 	size_t count = (size_t)xcb_get_property_value_length(reply) / 4;
 	if (count > size)
@@ -270,7 +274,8 @@ void poop_x11_app_ask(struct poop_x11_app_window *window, const char *message,
 
 xcb_window_t poop_x11_app_focused(struct poop_x11_app *app) {
 	xcb_get_input_focus_cookie_t cookie = xcb_get_input_focus(app->x11);
-	xcb_get_input_focus_reply_t *reply = wait_for(app, cookie.sequence);
+	xcb_get_input_focus_reply_t *reply =
+		poop_x11_app_wait(app, cookie.sequence);
 	assert_non_null(reply);
 	xcb_window_t focused = reply->focus;
 	free(reply);

@@ -32,6 +32,7 @@ core_dep = declare_dependency(
 		'core/sync.c',
 		'core/ticket.c',
 		'core/unit_name.c',
+		'core/x11_formats.c',
 		'core/x11_hints.c',
 		include_directories: poopwm_inc,
 	),
@@ -73,6 +74,13 @@ x11_client_protocol = custom_target(
 	command: [scanner, '--strict', 'client-header', '@INPUT@', '@OUTPUT@'],
 	input: x11_protocol,
 	output: 'poopwm-x11-v1-client-protocol.h',
+)
+# wlroots has the code of this one already, but only the header for a compositor.
+data_control_client_protocol = custom_target(
+	'ext-data-control-v1-client-protocol.h',
+	command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
+	input: protocol_dir / 'staging/ext-data-control/ext-data-control-v1.xml',
+	output: 'ext-data-control-v1-client-protocol.h',
 )
 protocols_dep = declare_dependency(
 	include_directories: include_directories('.', is_system: true),
@@ -181,9 +189,14 @@ if 'memory' not in get_option('b_sanitize')
 		'poopwm-x11',
 		'x11.c',
 		'x11/atoms.c',
+		'x11/clipboard.c',
+		'x11/from_x11.c',
 		'x11/helper.c',
 		'x11/manager.c',
+		'x11/send.c',
+		'x11/to_x11.c',
 		'x11/traits.c',
+		data_control_client_protocol,
 		x11_client_protocol,
 		c_args: session_c_args,
 		dependencies: [

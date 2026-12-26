@@ -86,6 +86,7 @@ foreach name : [
 	'sync',
 	'ticket',
 	'unit_name',
+	'x11_formats',
 	'x11_hints',
 ]
 	test(
@@ -136,7 +137,6 @@ foreach name, folder : {
 	'color-management-v1': 'staging/color-management',
 	'color-representation-v1': 'staging/color-representation',
 	'cursor-shape-v1': 'staging/cursor-shape',
-	'ext-data-control-v1': 'staging/ext-data-control',
 	'ext-idle-notify-v1': 'staging/ext-idle-notify',
 	'ext-image-capture-source-v1': 'staging/ext-image-capture-source',
 	'ext-image-copy-capture-v1': 'staging/ext-image-copy-capture',
@@ -164,7 +164,7 @@ foreach name, folder : {
 		output: name + '-client-protocol.h',
 	)
 endforeach
-app_headers += x11_client_protocol
+app_headers += [data_control_client_protocol, x11_client_protocol]
 # These come with wlroots, not with wayland-protocols.
 wlroots_headers = subproject('wlroots').get_variable('protocols_client_header')
 app_headers += [
@@ -334,27 +334,36 @@ endforeach
 if 'memory' not in get_option('b_sanitize')
 	x11_env = test_env
 	x11_env.set('POOPWM_X11_BINARY', x11_exe.full_path())
-	slow_x11_exe = executable(
-		'poopwm-x11-slow',
-		'support/slow_x11.c',
-		objects: x11_exe.extract_all_objects(recursive: true),
-		c_args: test_c_args,
-		link_args: ['-Wl,--wrap=xcb_flush'],
-		dependencies: [
-			platform_dep,
-			mimalloc_dep,
-			dependency('wayland-client').as_system(),
-			xcb_deps,
-		],
-	)
-	x11_env.set('POOPWM_X11_SLOW_BINARY', slow_x11_exe.full_path())
-	foreach name : ['x11_helper', 'x11_manager']
+	# The same with one function replaced, see there.
+	x11_variants = []
+	foreach name, replaced : {
+		'hasty': 'wl_event_source_timer_update',
+		'slow': 'xcb_flush',
+	}
+		variant = executable(
+			'poopwm-x11-' + name,
+			'support/' + name + '_x11.c',
+			objects: x11_exe.extract_all_objects(recursive: true),
+			c_args: test_c_args,
+			link_args: ['-Wl,--wrap=' + replaced],
+			dependencies: [
+				platform_dep,
+				mimalloc_dep,
+				dependency('wayland-client').as_system(),
+				xcb_deps,
+			],
+		)
+		x11_env.set('POOPWM_X11_' + name.to_upper() + '_BINARY', variant.full_path())
+		x11_variants += variant
+	endforeach
+	foreach name : ['x11_clipboard', 'x11_helper', 'x11_manager']
 		test(
 			name,
 			executable(
 				name + '_test',
 				'headless/' + name + '_test.c',
 				'support/app.c',
+				'support/clips.c',
 				'support/devices.c',
 				'support/exchange.c',
 				'support/extras.c',
@@ -375,7 +384,7 @@ if 'memory' not in get_option('b_sanitize')
 				],
 			),
 			env: x11_env,
-			depends: [x11_exe, slow_x11_exe],
+			depends: [x11_exe, x11_variants],
 			protocol: 'tap',
 		)
 	endforeach
