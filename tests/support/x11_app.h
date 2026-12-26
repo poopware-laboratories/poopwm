@@ -33,6 +33,7 @@ struct poop_x11_app_window {
 	int width;
 	int height;
 	int places; // how often it has heard so
+	uint32_t rest; // what came behind the last place, which is no part of it
 	int width_at_start; // when it appeared
 	bool is_mapped;
 	int close_requests;

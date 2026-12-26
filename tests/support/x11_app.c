@@ -12,7 +12,11 @@
 #include <xcb/xcbext.h>
 #include <xcb/xproto.h>
 
-enum { ALL_BITS = 32, MAX_NUMBERS = 64 };
+enum {
+	ALL_BITS = 32,
+	MAX_NUMBERS = 64,
+	LAST_PAD = 6, // the end of every event
+};
 
 // The answer to a request, without keeping the compositor from its work.
 static void *wait_for(struct poop_x11_app *app, unsigned sequence) {
@@ -33,8 +37,8 @@ static struct poop_x11_app_window *find_window(
 	return window;
 }
 
-static void hear_place(
-	const struct poop_x11_app *app, const xcb_configure_notify_event_t *event) {
+static void hear_place(const struct poop_x11_app *app,
+	const xcb_configure_notify_event_t *event, uint32_t rest) {
 	struct poop_x11_app_window *window = find_window(app, event->window);
 	if (window == NULL)
 		return;
@@ -43,6 +47,7 @@ static void hear_place(
 	window->width = event->width;
 	window->height = event->height;
 	window->places++;
+	window->rest = rest;
 }
 
 static void hear_message(
@@ -61,7 +66,7 @@ static void hear(struct poop_x11_app *app, const xcb_generic_event_t *event) {
 	const void *any = event;
 	unsigned type = event->response_type & 0x7fU;
 	if (type == XCB_CONFIGURE_NOTIFY)
-		hear_place(app, any);
+		hear_place(app, any, event->pad[LAST_PAD]);
 	if (type == XCB_CLIENT_MESSAGE)
 		hear_message(app, any);
 	if (type != XCB_MAP_NOTIFY && type != XCB_UNMAP_NOTIFY)
