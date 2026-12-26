@@ -22,6 +22,13 @@ enum poop_error poop_windows_create(struct poop_windows **out,
 	struct wl_display *display, struct wlr_scene *scene,
 	struct wlr_output_layout *layout, struct poop_input *input);
 
+// The user starts this program now. Its first window will open on the workspace
+// where they are, even if they go on to another one. Returns the token that it
+// needs for that, see activation.h. It is valid until the next call. NULL if
+// there is no randomness, and then the program opens where the user is.
+const char *poop_windows_note_start(
+	struct poop_windows *windows, const char *program);
+
 // Does what a shortcut stands for. False if that is not about windows.
 bool poop_windows_handle(
 	struct poop_windows *windows, enum poop_shortcut shortcut);

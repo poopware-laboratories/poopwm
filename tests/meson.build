@@ -287,6 +287,7 @@ foreach name, replaced : {
 	'mouse': [],
 	'power': ['calloc'],
 	'scaling': ['calloc'],
+	'starts': ['calloc', 'wl_client_get_credentials'],
 	'surfaces': ['calloc'],
 	'virtual_input': ['calloc'],
 	'windows': ['calloc'],

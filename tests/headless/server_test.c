@@ -740,6 +740,30 @@ POOP_TEST(server_shortcuts, normal, one_asks_for_a_terminal) {
 	close(ends[1]);
 }
 
+// So that its window opens where the user was.
+POOP_TEST(server_shortcuts, edge, each_terminal_has_its_own_token) {
+	int ends[2];
+	assert_true(poop_launcher_open(ends));
+	struct poop_server *server = start_server();
+	poop_server_set_launch_fd(server, ends[1]);
+	poop_plug_keyboard(last_backend, 0);
+	poop_press(0, KEY_LEFTMETA);
+	char first[sizeof(request.token)] = "";
+	for (int i = 0; i < 2; i++) {
+		poop_tap(0, KEY_ENTER);
+		assert_int_equal(
+			poop_launcher_receive(ends[0], &request), POOP_LAUNCHER_REQUEST);
+		assert_int_equal(strlen(request.token), 32);
+		assert_string_not_equal(request.token, first);
+		memcpy(first, request.token, sizeof(first));
+	}
+	poop_release(0, KEY_LEFTMETA);
+	poop_unplug_keyboard(0);
+	poop_server_destroy(server);
+	close(ends[0]);
+	close(ends[1]);
+}
+
 // Which signal ends the server after these presses together with Super and
 // Shift: SIGTERM if they log out, or SIGINT from the watchdog.
 static int press_and_run(unsigned key, int presses) {
@@ -1277,6 +1301,7 @@ int main(void) {
 		POOP_CASE(server_run, failure, stops_when_no_backend_is_left),
 		POOP_CASE(server_run, failure, connected_clients_do_not_block_shutdown),
 		POOP_CASE(server_shortcuts, normal, one_asks_for_a_terminal),
+		POOP_CASE(server_shortcuts, edge, each_terminal_has_its_own_token),
 		POOP_CASE(server_shortcuts, normal, two_presses_log_out),
 		POOP_CASE(server_shortcuts, edge, one_press_does_not_log_out),
 		POOP_CASE(server_shortcuts, edge, closing_with_shift_does_not_log_out),

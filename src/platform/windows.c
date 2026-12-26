@@ -1030,3 +1030,10 @@ bool poop_windows_tear(
 			windows->tearing, window->toplevel->base->surface) ==
 		WP_TEARING_CONTROL_V1_PRESENTATION_HINT_ASYNC;
 }
+
+const char *poop_windows_note_start(
+	struct poop_windows *windows, const char *program) {
+	(void)windows;
+	(void)program;
+	return NULL;
+}
