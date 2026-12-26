@@ -148,8 +148,6 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
   C, wlroots, a monitor to test with · needs real screens
 - [ ] **HDR, 10-bit color and color management**\
   C, wlroots, a monitor to test with · needs real screens
-- [ ] **Video memory for the focused app** first\
-  C, cgroups · needs app windows and both kinds of services
 
 ### Input
 
@@ -162,6 +160,69 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
   [design](docs/decisions/0008-semantic-versioning.md)
 - [ ] Options, config file and control socket can stay as they are\
   [design](docs/decisions/0008-semantic-versioning.md)
+
+## Features of our own
+
+What should make PoopWM more than another tiling compositor: useful things that we have not
+found in others, or only in part. They come one by one after real screens, in whichever
+release is next.
+
+### Windows and workspaces
+
+- [ ] **Undo:** Super+Z takes back what was done to windows, step by step: moved, resized,
+  floated or sent away\
+  C · needs workspaces
+- [ ] **Peek:** hold Super and a digit to look at a workspace, and let go to be back. A short
+  press switches, as now\
+  C · needs workspaces
+- [ ] **Keys you can see:** hold Super for a moment, and each window shows the key that leads
+  to it, and each digit what is on its workspace\
+  C, wlroots, drawing text · needs workspaces
+- [ ] **Watch a window:** mark one, and PoopWM tells when it goes quiet or starts to change,
+  such as a long build. A cursor that blinks doesn't count\
+  C, wlroots · needs a design
+- [ ] **Macros:** record actions on windows under a letter, and play them again, as in Vim\
+  C · needs a design
+- [ ] **At home with poopterm:** at least 80 columns where there is room, and a new terminal in
+  the same folder. An app started from a terminal takes its place, and gives it back\
+  C, protocol design · needs a design
+- [ ] **Panic key:** blurs all windows and turns the sound off, without locking. The same key
+  ends it\
+  C, wlroots, PipeWire · needs a design
+
+### Look inside
+
+- [ ] **Window inspector:** the processes, CPU, memory, frames per second, sandbox and
+  protocols behind a window. From there, limit, pause, end or restart it, or attach a
+  debugger\
+  C, cgroups · needs a design
+- [ ] **Latency meter:** the time from a key press to the new picture, for each app, with the
+  median and the worst 1 %\
+  C, wlroots · needs real screens
+- [ ] **Live protocol trace:** the Wayland messages of one running app, without restarting it\
+  C, Wayland · needs the control socket
+
+### Automate
+
+- [ ] **Changes that happen together or not at all:** a script sends several at once. It can
+  also ask where each window would end up, and nothing moves\
+  C, protocol design · needs the control socket
+- [ ] **Pipe a window:** hand its picture, or the text of a terminal, to any command\
+  C, wlroots · needs a design
+- [ ] **Projects as files:** a text file says which apps a workspace has, and where. One command
+  opens all of it, and another one writes the file from what is open\
+  C · needs the config file and the control socket
+
+### Resources
+
+- [ ] **Workspaces with an environment of their own:** a folder, variables and a network, such as
+  a VPN or none at all, for every app that is opened there\
+  C, network namespaces · needs a design
+- [ ] **CPU and video memory for the focused app first,** so that a build elsewhere does not slow
+  down typing\
+  C, cgroups · needs app windows and both kinds of services
+- [ ] **Frame limit** for windows without the focus, to save power\
+  C, wlroots · needs real screens
 
 ## Wayland protocols
 
