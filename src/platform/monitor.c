@@ -3,24 +3,41 @@
 #include "poopwm/core/mode.h"
 
 #include <wayland-util.h>
+#include <wlr/render/pixman.h>
 #include <wlr/types/wlr_output.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/util/log.h>
 
+#include <drm_fourcc.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 
+// NOLINTBEGIN(bugprone-signed-bitwise): macros of libdrm
+static const uint32_t eight_bits = DRM_FORMAT_XRGB8888;
+static const uint32_t ten_bits = DRM_FORMAT_XRGB2101010;
+// NOLINTEND(bugprone-signed-bitwise): macros of libdrm
+
 // Without a mode, the monitor keeps its size.
-static bool try_mode(struct wlr_output *output, struct wlr_output_mode *mode) {
+static bool try_format(
+	struct wlr_output *output, struct wlr_output_mode *mode, uint32_t format) {
 	struct wlr_output_state state;
 	wlr_output_state_init(&state);
 	wlr_output_state_set_enabled(&state, true);
+	wlr_output_state_set_render_format(&state, format);
 	if (mode != NULL)
 		wlr_output_state_set_mode(&state, mode);
 	bool has_worked = wlr_output_commit_state(output, &state);
 	wlr_output_state_finish(&state);
 	return has_worked;
+}
+
+// Drawing in software takes many times as long with ten bits.
+static bool try_mode(struct wlr_output *output, struct wlr_output_mode *mode) {
+	if (!wlr_renderer_is_pixman(output->renderer) &&
+		try_format(output, mode, ten_bits))
+		return true;
+	return try_format(output, mode, eight_bits);
 }
 
 static bool try_mode_at(struct wlr_output *output, int index) {
@@ -29,9 +46,11 @@ static bool try_mode_at(struct wlr_output *output, int index) {
 		if (index-- > 0)
 			continue;
 		bool has_worked = try_mode(output, mode);
+		const char *depth =
+			output->render_format == ten_bits ? ", 10 bits" : ", 8 bits";
 		wlr_log(WLR_INFO, "Output %s: %dx%d at %.3f Hz%s", output->name,
 			mode->width, mode->height, mode->refresh / 1000.0,
-			has_worked ? "" : " does not work");
+			has_worked ? depth : " does not work");
 		return has_worked;
 	}
 	return false;
@@ -40,7 +59,7 @@ static bool try_mode_at(struct wlr_output *output, int index) {
 bool poop_monitor_switch_on(struct wlr_output *output) {
 	int count = wl_list_length(&output->modes);
 	if (count == 0)
-		return try_mode(output, NULL);
+		return try_format(output, NULL, eight_bits);
 	struct poop_mode *modes = calloc((size_t)count, sizeof(*modes));
 	if (modes == NULL)
 		return false;

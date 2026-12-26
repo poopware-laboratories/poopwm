@@ -6,8 +6,9 @@
 struct wlr_output;
 struct wlr_scene_output;
 
-// Switches a new monitor on, with the best of its modes that works. It needs a
-// renderer. False if no mode works, or without memory.
+// Switches a new monitor on, with the best of its modes that works, and with 10
+// bits for each color if that works too. It needs a renderer. False if no mode
+// works, or without memory.
 bool poop_monitor_switch_on(struct wlr_output *output);
 
 // Shows what has changed in the scene, if anything has. If may_vary, the

@@ -12,6 +12,7 @@
 #include <wayland-util.h>
 #include <wlr/types/wlr_output.h>
 
+#include <drm_fourcc.h>
 #include <ext-image-capture-source-v1-client-protocol.h>
 #include <ext-image-copy-capture-v1-client-protocol.h>
 #include <stdbool.h>
@@ -28,6 +29,8 @@
 enum { RED = 0xcc2222, GREEN = 0x22cc22, CURSOR = 0xffffff };
 
 enum protocol { NEWER, OLDER, PROTOCOLS };
+
+enum { MOST_FORMATS = 8 };
 
 struct program {
 	struct poop_app app;
@@ -59,7 +62,9 @@ struct view {
 	enum protocol protocol;
 	int width; // that a picture has to have
 	int height;
-	uint32_t format;
+	uint32_t format; // of the next picture
+	uint32_t formats[MOST_FORMATS]; // that the program can choose from
+	int format_count;
 	struct part changes; // around all that is new in the last picture
 	bool has_cursor;
 	bool is_asked; // for a picture, which may not be there yet
@@ -136,6 +141,8 @@ static void handle_format(void *data,
 	struct ext_image_copy_capture_session_v1 *session, uint32_t format) {
 	(void)session;
 	struct view *view = data;
+	assert_int_in_range(view->format_count, 0, MOST_FORMATS - 1);
+	view->formats[view->format_count++] = format;
 	view->format = format;
 }
 
@@ -253,6 +260,8 @@ static void handle_older_buffer(void *data,
 	(void)frame;
 	assert_int_equal(stride, width * sizeof(uint32_t));
 	struct view *view = data;
+	view->formats[0] = format;
+	view->format_count = 1;
 	view->format = format;
 	view->width = (int)width;
 	view->height = (int)height;
@@ -830,6 +839,89 @@ POOP_TEST(screen_sharing, failure, the_monitor_is_switched_off) {
 	log_out();
 }
 
+// NOLINTBEGIN(bugprone-signed-bitwise): macros of libdrm
+static const uint32_t eight_bits = DRM_FORMAT_XRGB8888;
+static const uint32_t ten_bits = DRM_FORMAT_XRGB2101010;
+// NOLINTEND(bugprone-signed-bitwise): macros of libdrm
+
+// Changes how many bits the monitor has for each color.
+static void change_depth(struct wlr_output *of, uint32_t format) {
+	struct wlr_output_state state;
+	wlr_output_state_init(&state);
+	wlr_output_state_set_render_format(&state, format);
+	assert_true(wlr_output_commit_state(of, &state));
+	wlr_output_state_finish(&state);
+	assert_int_equal(of->render_format, format);
+	draw();
+}
+
+static bool has_8_bits(const struct view *view) {
+	for (int i = 0; i < view->format_count; i++)
+		if (view->formats[i] == WL_SHM_FORMAT_XRGB8888 ||
+			view->formats[i] == WL_SHM_FORMAT_ARGB8888)
+			return true;
+	return false;
+}
+
+// Many programs know no other pictures, such as browsers that share the screen.
+POOP_TEST(capture_depth, normal, ten_bits_can_be_had_as_eight) {
+	log_in();
+	change_depth(monitor, ten_bits);
+	for (enum protocol protocol = NEWER; protocol < PROTOCOLS; protocol++) {
+		struct view view;
+		aim(&view, &program, protocol, 0, false);
+		assert_true(has_8_bits(&view));
+		view.format = WL_SHM_FORMAT_XRGB8888;
+		get(&view, false);
+		assert_int_equal(color(&view, 100, 50), RED);
+		look_away(&view);
+	}
+	log_out();
+}
+
+// The first format is the one that loses nothing.
+POOP_TEST(capture_depth, edge, each_format_is_offered_once) {
+	log_in();
+	struct view view;
+	aim(&view, &program, NEWER, 0, false);
+	assert_int_equal(view.format_count, 1);
+	assert_true(has_8_bits(&view));
+	look_away(&view);
+	change_depth(monitor, ten_bits);
+	aim(&view, &program, NEWER, 0, false);
+	assert_int_equal(view.format_count, 2);
+	assert_int_equal(view.formats[0], WL_SHM_FORMAT_XRGB2101010);
+	assert_int_equal(view.formats[1], WL_SHM_FORMAT_XRGB8888);
+	look_away(&view);
+	log_out();
+}
+
+// Such as when the monitor refuses ten bits after a change of its mode.
+POOP_TEST(capture_depth, failure, sharing_survives_a_change_of_the_depth) {
+	log_in();
+	struct view view;
+	aim(&view, &program, NEWER, 0, false);
+	get(&view, true);
+	const uint32_t depths[] = {ten_bits, eight_bits};
+	for (size_t i = 0; i < sizeof(depths) / sizeof(depths[0]); i++) {
+		view.format_count = 0;
+		change_depth(monitor, depths[i]);
+		poop_app_sync(&program.app);
+		assert_false(view.is_over);
+		assert_true(has_8_bits(&view));
+		view.format = WL_SHM_FORMAT_XRGB8888;
+		ask(&view, true);
+		window.color = i == 0 ? GREEN : RED;
+		poop_app_draw(&window, window.width, window.height);
+		draw();
+		poop_app_sync(&program.app);
+		assert_true(view.is_ready);
+		assert_int_equal(color(&view, 100, 50), window.color);
+	}
+	look_away(&view);
+	log_out();
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(screenshot, normal, it_shows_one_monitor),
@@ -845,6 +937,10 @@ int main(void) {
 		POOP_CASE(screen_sharing, edge, several_programs_can_share_it),
 		POOP_CASE(screen_sharing, edge, the_monitor_gets_another_size),
 		POOP_CASE(screen_sharing, failure, the_monitor_is_switched_off),
+		POOP_CASE(capture_depth, normal, ten_bits_can_be_had_as_eight),
+		POOP_CASE(capture_depth, edge, each_format_is_offered_once),
+		POOP_CASE(
+			capture_depth, failure, sharing_survives_a_change_of_the_depth),
 	};
 	return POOP_RUN(cases);
 }

@@ -242,7 +242,8 @@ test(
 )
 
 # With the functions that a test replaces, so that they can fail.
-# Only Vulkan can convert colors. Mesa's lavapipe does that without a GPU.
+# Only Vulkan can convert colors, and drawing with 10 bits in software takes too long.
+# Mesa's lavapipe does both without a GPU.
 vulkan_env = test_env
 vulkan_env.set('WLR_RENDERER', 'vulkan')
 vulkan_env.set('WLR_RENDERER_FORCE_SOFTWARE', '1')
@@ -257,6 +258,7 @@ foreach name, replaced : {
 	'capture': ['calloc'],
 	'clipboard_manager': ['calloc'],
 	'colors': [],
+	'depth': [],
 	'dialogs': ['calloc'],
 	'exchange': ['calloc'],
 	'fullscreen_apps': [],
@@ -271,8 +273,9 @@ foreach name, replaced : {
 	'windows': ['calloc'],
 	'workspaces': ['calloc'],
 }
-	# That build has no Vulkan.
-	if name == 'colors' and 'memory' in get_option('b_sanitize')
+	needs_vulkan = name in ['colors', 'depth']
+	# That build has none.
+	if needs_vulkan and 'memory' in get_option('b_sanitize')
 		continue
 	endif
 	link_args = []
@@ -296,7 +299,7 @@ foreach name, replaced : {
 			dependencies: [platform_dep, mimalloc_dep, cmocka_dep, app_dep],
 			link_args: link_args,
 		),
-		env: name == 'colors' ? vulkan_env : test_env,
+		env: needs_vulkan ? vulkan_env : test_env,
 		protocol: 'tap',
 	)
 endforeach
