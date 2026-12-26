@@ -24,7 +24,7 @@
 #include <unistd.h>
 #include <xcb/xcb.h>
 
-enum { TURN_MS = 5, PATH_SIZE = 256 };
+enum { TURN_MS = 1, PATH_SIZE = 256 };
 
 static void join(
 	char out[static PATH_SIZE], const char *folder, const char *name) {

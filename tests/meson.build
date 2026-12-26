@@ -334,23 +334,37 @@ endforeach
 if 'memory' not in get_option('b_sanitize')
 	x11_env = test_env
 	x11_env.set('POOPWM_X11_BINARY', x11_exe.full_path())
-	test(
-		'x11_helper',
-		executable(
-			'x11_helper_test',
-			'headless/x11_helper_test.c',
-			'support/devices.c',
-			'support/helper.c',
-			'support/process.c',
-			'support/stage.c',
-			c_args: test_c_args,
-			include_directories: test_support_inc,
-			dependencies: [platform_dep, mimalloc_dep, cmocka_dep, test_client_dep, xcb_deps],
-		),
-		env: x11_env,
-		depends: x11_exe,
-		protocol: 'tap',
-	)
+	foreach name : ['x11_helper', 'x11_manager']
+		test(
+			name,
+			executable(
+				name + '_test',
+				'headless/' + name + '_test.c',
+				'support/app.c',
+				'support/devices.c',
+				'support/exchange.c',
+				'support/extras.c',
+				'support/helper.c',
+				'support/process.c',
+				'support/scaling.c',
+				'support/stage.c',
+				'support/x11_app.c',
+				c_args: test_c_args,
+				include_directories: test_support_inc,
+				dependencies: [
+					platform_dep,
+					mimalloc_dep,
+					cmocka_dep,
+					test_client_dep,
+					app_dep,
+					xcb_deps,
+				],
+			),
+			env: x11_env,
+			depends: x11_exe,
+			protocol: 'tap',
+		)
+	endforeach
 endif
 
 # The build for the memory sanitizer has no DRM backend.

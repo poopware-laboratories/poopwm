@@ -32,6 +32,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static void handle_shortcut(void *data, enum poop_shortcut shortcut) {
 	struct poop_stage *stage = data;
@@ -143,10 +144,14 @@ void poop_stage_scale_monitor(struct wlr_output *monitor, float scale) {
 }
 
 void poop_stage_draw(struct poop_stage *stage) {
+	struct timespec now;
+	assert_int_equal(clock_gettime(CLOCK_MONOTONIC, &now), 0);
 	struct wlr_scene_output *output = NULL;
 	wl_list_for_each(output, &stage->scene->outputs, link) {
-		if (output->output->enabled)
-			assert_true(wlr_scene_output_commit(output, NULL));
+		if (!output->output->enabled)
+			continue;
+		assert_true(wlr_scene_output_commit(output, NULL));
+		wlr_scene_output_send_frame_done(output, &now);
 	}
 	poop_input_look_again(stage->input);
 }

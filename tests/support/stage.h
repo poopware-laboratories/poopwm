@@ -51,7 +51,7 @@ void poop_stage_resize_monitor(
 void poop_stage_scale_monitor(struct wlr_output *monitor, float scale);
 
 // Shows what has changed on all monitors that are on, as the server does at
-// each frame.
+// each frame, and tells the apps that they can draw the next one.
 void poop_stage_draw(struct poop_stage *stage);
 
 // What can be seen on this monitor, without the cursor, row by row. The last
