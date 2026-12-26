@@ -246,6 +246,36 @@ POOP_TEST(drag_drop, edge, nowhere_is_no_target) {
 	log_out();
 }
 
+// Goes straight there. Then app also hears what the other one thinks of it.
+static void move_by(int x, int y) {
+	poop_move_mouse(0, x, y);
+	poop_end_frame(0);
+	sync_apps();
+	sync_apps();
+}
+
+// So its cursor can show whether it makes sense to let go.
+POOP_TEST(drag_drop, edge, the_app_knows_whether_it_is_welcome) {
+	log_in();
+	start_drag("hello", 0);
+	move_by(100, 0);
+	assert_ptr_equal(other.exchange.below, right.surface);
+	assert_true(app.exchange.is_wanted);
+	assert_int_equal(
+		app.exchange.action, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
+	move_by(0, -52); // to the border above
+	assert_null(other.exchange.below);
+	assert_false(app.exchange.is_wanted);
+	assert_int_equal(
+		app.exchange.action, WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE);
+	move_by(0, 52);
+	assert_true(app.exchange.is_wanted);
+	release();
+	assert_string_equal(poop_app_take(&other, &app), "hello");
+	assert_int_equal(app.exchange.refusals, 0);
+	log_out();
+}
+
 // It opens while something is dragged, and gets the keys afterwards.
 POOP_TEST(drag_drop, edge, a_new_window_does_not_end_it) {
 	log_in();
@@ -453,6 +483,7 @@ int main(void) {
 		POOP_CASE(drag_drop, normal, an_app_can_drag_for_itself),
 		POOP_CASE(drag_drop, edge, the_picture_may_go_early),
 		POOP_CASE(drag_drop, edge, nowhere_is_no_target),
+		POOP_CASE(drag_drop, edge, the_app_knows_whether_it_is_welcome),
 		POOP_CASE(drag_drop, edge, a_new_window_does_not_end_it),
 		POOP_CASE(drag_drop, edge, shortcuts_still_work),
 		POOP_CASE(drag_drop, edge, no_key_gets_stuck),
