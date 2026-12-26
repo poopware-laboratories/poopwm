@@ -18,8 +18,7 @@ enum {
 	LAST_PAD = 6, // the end of every event
 };
 
-// The answer to a request, without keeping the compositor from its work.
-static void *wait_for(struct poop_x11_app *app, unsigned sequence) {
+void *poop_x11_app_wait(struct poop_x11_app *app, unsigned sequence) {
 	assert_true(xcb_flush(app->x11) > 0);
 	void *reply = NULL;
 	xcb_generic_error_t *error = NULL;
@@ -210,7 +209,7 @@ xcb_atom_t poop_x11_app_atom(struct poop_x11_app *app, const char *name) {
 			return app->atoms[i].atom;
 	xcb_intern_atom_cookie_t cookie =
 		xcb_intern_atom(app->x11, 0, (uint16_t)strlen(name), name);
-	xcb_intern_atom_reply_t *reply = wait_for(app, cookie.sequence);
+	xcb_intern_atom_reply_t *reply = poop_x11_app_wait(app, cookie.sequence);
 	assert_non_null(reply);
 	xcb_atom_t atom = reply->atom;
 	free(reply);
@@ -241,7 +240,7 @@ size_t poop_x11_app_get(struct poop_x11_app *app, xcb_window_t id,
 	xcb_get_property_cookie_t cookie =
 		xcb_get_property(app->x11, 0, id, poop_x11_app_atom(app, property),
 			XCB_GET_PROPERTY_TYPE_ANY, 0, (uint32_t)size);
-	xcb_get_property_reply_t *reply = wait_for(app, cookie.sequence);
+	xcb_get_property_reply_t *reply = poop_x11_app_wait(app, cookie.sequence);
 	assert_non_null(reply);
 	size_t count = (size_t)xcb_get_property_value_length(reply) / 4;
 	if (count > size)
@@ -275,7 +274,8 @@ void poop_x11_app_ask(struct poop_x11_app_window *window, const char *message,
 
 xcb_window_t poop_x11_app_focused(struct poop_x11_app *app) {
 	xcb_get_input_focus_cookie_t cookie = xcb_get_input_focus(app->x11);
-	xcb_get_input_focus_reply_t *reply = wait_for(app, cookie.sequence);
+	xcb_get_input_focus_reply_t *reply =
+		poop_x11_app_wait(app, cookie.sequence);
 	assert_non_null(reply);
 	xcb_window_t focused = reply->focus;
 	free(reply);

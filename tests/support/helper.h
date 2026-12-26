@@ -12,6 +12,7 @@
 #include <stdbool.h>
 #include <sys/types.h>
 #include <xcb/xcb.h>
+#include <xcb/xproto.h>
 
 struct wl_client;
 struct wl_display;
@@ -23,6 +24,8 @@ struct poop_helper {
 	struct poop_x11_socket listener;
 	char folder[128]; // all files are here
 	int patience_ms; // before a test that waits for something fails
+	int break_ms; // that the compositor takes, again and again, for each app
+	xcb_window_t first_owner; // had the selected text when the last app came
 };
 
 // Starts it. Xwayland is replaced by a script that counts, and then becomes the

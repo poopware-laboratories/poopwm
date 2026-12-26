@@ -10,6 +10,7 @@
 #include <wayland-server-core.h>
 
 #include <fcntl.h>
+#include <poll.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -23,6 +24,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <xcb/xcb.h>
+#include <xcb/xproto.h>
 
 enum { TURN_MS = 1, PATH_SIZE = 256 };
 
@@ -178,12 +180,19 @@ pid_t poop_helper_xwayland(const struct poop_helper *helper) {
 struct connector {
 	int fd;
 	xcb_connection_t *x11;
+	xcb_window_t owner;
 	atomic_bool is_done;
 };
 
 static void *connect_app(void *data) {
 	struct connector *connector = data;
 	connector->x11 = xcb_connect_to_fd(connector->fd, NULL);
+	// At once, so that it is still as every app finds it.
+	xcb_get_selection_owner_reply_t *reply =
+		xcb_get_selection_owner_reply(connector->x11,
+			xcb_get_selection_owner(connector->x11, XCB_ATOM_PRIMARY), NULL);
+	connector->owner = reply != NULL ? reply->owner : XCB_WINDOW_NONE;
+	free(reply);
 	atomic_store(&connector->is_done, true);
 	return NULL;
 }
@@ -197,6 +206,7 @@ xcb_connection_t *poop_helper_connect(struct poop_helper *helper) {
 	pthread_t thread = 0;
 	assert_int_equal(pthread_create(&thread, NULL, connect_app, &connector), 0);
 	for (int turn = 0; !atomic_load(&connector.is_done); turn++) {
+		(void)poll(NULL, 0, helper->break_ms);
 		if (poop_helper_has_ended(helper) || turn > POOP_TIMEOUT_MS / TURN_MS)
 			(void)shutdown(connector.fd, SHUT_RDWR);
 		(void)wl_event_loop_dispatch(
@@ -204,6 +214,7 @@ xcb_connection_t *poop_helper_connect(struct poop_helper *helper) {
 		wl_display_flush_clients(helper->display);
 	}
 	assert_int_equal(pthread_join(thread, NULL), 0);
+	helper->first_owner = connector.owner;
 	if (xcb_connection_has_error(connector.x11) == 0)
 		return connector.x11;
 	xcb_disconnect(connector.x11);

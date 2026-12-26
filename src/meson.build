@@ -75,6 +75,13 @@ x11_client_protocol = custom_target(
 	input: x11_protocol,
 	output: 'poopwm-x11-v1-client-protocol.h',
 )
+# wlroots has the code of this one already, but only the header for a compositor.
+data_control_client_protocol = custom_target(
+	'ext-data-control-v1-client-protocol.h',
+	command: [scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
+	input: protocol_dir / 'staging/ext-data-control/ext-data-control-v1.xml',
+	output: 'ext-data-control-v1-client-protocol.h',
+)
 protocols_dep = declare_dependency(
 	include_directories: include_directories('.', is_system: true),
 	sources: protocol_headers,

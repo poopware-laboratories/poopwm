@@ -49,6 +49,10 @@ void poop_x11_app_stop(struct poop_x11_app *app);
 // has heard of the consequences.
 void poop_x11_app_sync(struct poop_x11_app *app);
 
+// The answer to the request with this number, or NULL if it has failed. Lets
+// the compositor work meanwhile. Whoever calls it frees the answer.
+void *poop_x11_app_wait(struct poop_x11_app *app, unsigned sequence);
+
 // Creates a window in one color, 0xRRGGBB, but doesn't show it.
 void poop_x11_app_create(struct poop_x11_app *app,
 	struct poop_x11_app_window *window, uint32_t color, int width, int height);
