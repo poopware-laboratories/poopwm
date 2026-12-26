@@ -140,6 +140,9 @@ int main(int argc, char *argv[]) {
 		stay(argc, argv);
 	if (strcmp(action, "slow") == 0)
 		poll(NULL, 0, 300);
+	// Before anybody hears from us, because the logout can follow at once.
+	services_log = getenv("SERVICES_LOG");
+	(void)signal(SIGTERM, end_on_signal);
 	bool wants_priority = strcmp(action, "ask for priority") == 0;
 	announce(argc, argv, wants_priority);
 	if (strcmp(action, "launch") == 0 || is_picky)
@@ -165,8 +168,6 @@ int main(int argc, char *argv[]) {
 		poll(NULL, 0, 400);
 		return EXIT_SUCCESS;
 	}
-	services_log = getenv("SERVICES_LOG");
-	(void)signal(SIGTERM, end_on_signal);
 	if (strcmp(action, "run") == 0 || strcmp(action, "slow") == 0 ||
 		strcmp(action, "launch") == 0 || is_picky || wants_priority)
 		stay(argc, argv);

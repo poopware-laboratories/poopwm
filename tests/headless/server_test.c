@@ -905,10 +905,9 @@ POOP_TEST(server_apps, edge, each_frame_looks_below_the_cursor) {
 	stop_with_app(server, &app);
 }
 
-// Until the server has drawn something. A frame may take its time on a busy
-// computer.
+// Until the server has drawn something. On a busy computer, that may take its
+// time, or be over already: set output_commits to 0 before a change, not after.
 static void wait_for_a_frame(struct poop_app *app) {
-	output_commits = 0;
 	for (int i = 0; i < 100 && output_commits == 0; i++) {
 		(void)wl_event_loop_dispatch(last_loop, 100);
 		poop_app_sync(app);
@@ -926,6 +925,8 @@ POOP_TEST(server_apps, edge, a_monitor_can_be_off_for_a_while) {
 	struct zwlr_output_power_v1 *power =
 		zwlr_output_power_manager_v1_get_output_power(
 			switches, app.extras.monitors[0]);
+	output_commits = 0;
+	poop_app_draw(&window, 196, 96);
 	wait_for_a_frame(&app);
 	zwlr_output_power_v1_set_mode(power, ZWLR_OUTPUT_POWER_V1_MODE_OFF);
 	poop_app_sync(&app);
