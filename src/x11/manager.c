@@ -782,16 +782,28 @@ static bool read_stale(struct poop_manager *manager) {
 	return has_read;
 }
 
+// Whether there were any.
+static bool handle_events(struct poop_manager *manager) {
+	bool has_any = false;
+	for (;;) {
+		xcb_generic_event_t *event = xcb_poll_for_event(manager->x11);
+		if (event == NULL)
+			return has_any;
+		handle_event(manager, event);
+		free(event);
+		has_any = true;
+	}
+}
+
+// Whenever xcb waits for an answer or writes, it also takes events from the
+// socket. The loop would never hear of those, so none may be left at the end.
 bool poop_manager_work(struct poop_manager *manager) {
 	do {
-		for (;;) {
-			xcb_generic_event_t *event = xcb_poll_for_event(manager->x11);
-			if (event == NULL)
-				break;
-			handle_event(manager, event);
-			free(event);
-		}
-	} while (read_stale(manager)); // more may have arrived with the answers
-	return xcb_flush(manager->x11) > 0 &&
-		xcb_connection_has_error(manager->x11) == 0;
+		do
+			(void)handle_events(manager);
+		while (read_stale(manager));
+		if (xcb_flush(manager->x11) <= 0)
+			return false;
+	} while (handle_events(manager));
+	return xcb_connection_has_error(manager->x11) == 0;
 }
