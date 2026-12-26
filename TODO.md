@@ -78,8 +78,11 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
 - [ ] **Fullscreen on a chosen monitor:** an app can name one, such as mpv with
   `--fs-screen`. Until then, it covers the one that it is on\
   C, wlroots
-- [ ] **Workspaces**\
-  C · needs the layout tree
+- [x] **Workspaces:** nine on each monitor, with a shortcut for each\
+  [design](docs/architecture.md#workspaces)
+- [ ] **Open where the app was started:** a window that takes long to open appears on the
+  workspace that is shown by then\
+  C, wlroots · needs workspaces
 - [ ] **X11 apps** through Xwayland. Without systemd, the session has to end it after the
   apps: wlroots detaches it, so it becomes a child of the session\
   C, X11, wlroots · needs app windows
