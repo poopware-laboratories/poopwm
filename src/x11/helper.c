@@ -141,7 +141,7 @@ static bool flush(struct wl_display *display) {
 static void manage(struct helper *helper, int fd) {
 	// Xwayland needs poopwm to get ready.
 	(void)flush(helper->poopwm);
-	helper->manager = poop_manager_create(fd);
+	helper->manager = poop_manager_create(fd, helper->server);
 	if (helper->manager != NULL)
 		helper->x11 =
 			wl_event_loop_add_fd(helper->loop, poop_manager_fd(helper->manager),

@@ -173,14 +173,16 @@ session_exe = executable(
 # Its helper for X11 apps. The build for the memory sanitizer has no libxcb that it can look into.
 if 'memory' not in get_option('b_sanitize')
 	xcb_deps = []
-	foreach name : ['xcb', 'xcb-composite', 'xcb-xfixes']
+	foreach name : ['xcb', 'xcb-composite', 'xcb-res', 'xcb-xfixes']
 		xcb_deps += dependency(name).as_system()
 	endforeach
 	x11_exe = executable(
 		'poopwm-x11',
 		'x11.c',
+		'x11/atoms.c',
 		'x11/helper.c',
 		'x11/manager.c',
+		'x11/traits.c',
 		x11_client_protocol,
 		c_args: session_c_args,
 		dependencies: [
