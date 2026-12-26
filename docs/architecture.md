@@ -203,6 +203,9 @@ lid switches are ignored so far.
   Digits also count where they need Shift, as on a French keyboard.
   Apps see neither the press nor the release of the key. Until there is a config file, a test
   makes sure that a 60 % keyboard has the keys for all of them.
+- **Logging out takes the same keys twice** within two seconds, because it ends every app and
+  a slip is easy. Another shortcut in between starts over. Nothing on the screen asks for the
+  second press yet, only the log.
 - **Pointers** move one cursor across all monitors. It is hidden while there is none. The
   app below it gets what they do, and decides how it looks there: with a picture, or with
   the name of a cursor from our theme. While a button is held, it keeps getting that,
