@@ -95,3 +95,36 @@ bool poop_session_options_parse(int argc, char *const argv[],
 	*bad = NULL;
 	return true;
 }
+
+// Such as ":0".
+static bool is_display(const char *name) {
+	int number = 0;
+	return name[0] == ':' && poop_number_parse(name + 1, 0, INT_MAX, &number);
+}
+
+bool poop_x11_options_parse(int argc, char *const argv[],
+	struct poop_x11_options *out, const char **bad) {
+	*out = (struct poop_x11_options){.listen_fd = -1};
+	for (int i = 1; i < argc; i++) {
+		*bad = argv[i];
+		if (strcmp(argv[i], "--version") == 0) {
+			out->version = true;
+			continue;
+		}
+		bool is_name = strcmp(argv[i], "--display") == 0;
+		if (!is_name && strcmp(argv[i], "--listen-fd") != 0)
+			return false;
+		if (++i == argc)
+			return false;
+		*bad = argv[i];
+		int *fd = &out->listen_fd;
+		if (is_name)
+			out->display = argv[i];
+		if (is_name && !is_display(argv[i]))
+			return false;
+		if (!is_name && !poop_number_parse(argv[i], FIRST_FD, INT_MAX, fd))
+			return false;
+	}
+	*bad = NULL;
+	return true;
+}

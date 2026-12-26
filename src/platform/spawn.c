@@ -121,6 +121,25 @@ int poop_spawn_app(char *const argv[], const char *directory,
 	return error;
 }
 
+int poop_spawn_service(const char *program, char *const argv[],
+	const struct poop_announcement *changes, int fd, pid_t *pid) {
+	extern char **environ;
+	char **environment = NULL;
+	if (poop_environment_create(environ, changes, &environment) != POOP_OK)
+		return ENOMEM;
+	posix_spawn_file_actions_t actions;
+	int error = posix_spawn_file_actions_init(&actions);
+	if (error == 0) {
+		error = keep_open(&actions, &fd, 1);
+		if (error == 0)
+			error =
+				spawn_with(&actions, program, argv, environment, false, pid);
+		posix_spawn_file_actions_destroy(&actions);
+	}
+	free((void *)environment);
+	return error;
+}
+
 bool poop_spawn_may_work_later(int error) {
 	return error == EAGAIN || error == ENOMEM || error == EMFILE ||
 		error == ENFILE;

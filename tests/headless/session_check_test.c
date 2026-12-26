@@ -5,6 +5,7 @@
 #include "process.h"
 #include "services.h"
 #include "session.h"
+#include "x11_home.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -187,6 +188,43 @@ POOP_TEST(check_command, failure, silent_services_do_not_stop_it) {
 	stop_computer(&computer);
 }
 
+// What it says when compositor is the one to start.
+static void expect_x11(
+	const char *compositor, const char *level, const char *part) {
+	char fake[256];
+	(void)snprintf(
+		fake, sizeof(fake), "%s", poop_require_env("FAKE_COMPOSITOR"));
+	setenv("FAKE_COMPOSITOR", compositor, 1);
+	const char *text = check_without(0, inherited);
+	setenv("FAKE_COMPOSITOR", fake, 1);
+	expect(text, level, "X11 apps");
+	expect(text, level, part);
+}
+
+POOP_TEST(x11_check_command, normal, finds_both_programs) {
+	struct poop_x11_home home;
+	poop_x11_home_create(&home, poop_require_env("FAKE_COMPOSITOR"));
+	expect_x11(home.compositor, "ok", "Xwayland starts when");
+	poop_x11_home_destroy(&home);
+}
+
+// One from another version could be somewhere else in PATH.
+POOP_TEST(x11_check_command, edge, only_the_helper_next_to_poopwm_counts) {
+	struct poop_x11_home home;
+	poop_x11_home_create(&home, poop_require_env("FAKE_COMPOSITOR"));
+	expect_x11(
+		poop_require_env("FAKE_COMPOSITOR"), "note", "poopwm-x11 is missing");
+	poop_x11_home_destroy(&home);
+}
+
+POOP_TEST(x11_check_command, failure, names_xwayland) {
+	struct poop_x11_home home;
+	poop_x11_home_create(&home, poop_require_env("FAKE_COMPOSITOR"));
+	poop_x11_home_forget(&home, "Xwayland");
+	expect_x11(home.compositor, "note", "Xwayland is not installed");
+	poop_x11_home_destroy(&home);
+}
+
 int main(void) {
 	(void)snprintf(
 		nowhere, sizeof(nowhere), "%s", getenv("DBUS_SYSTEM_BUS_ADDRESS"));
@@ -200,6 +238,10 @@ int main(void) {
 		POOP_CASE(check_command, edge, works_without_a_bus),
 		POOP_CASE(check_command, failure, says_why_no_session_can_start),
 		POOP_CASE(check_command, failure, silent_services_do_not_stop_it),
+		POOP_CASE(x11_check_command, normal, finds_both_programs),
+		POOP_CASE(
+			x11_check_command, edge, only_the_helper_next_to_poopwm_counts),
+		POOP_CASE(x11_check_command, failure, names_xwayland),
 	};
 	int failed = POOP_RUN(cases);
 	poop_session_tests_end();

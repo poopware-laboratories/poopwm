@@ -15,6 +15,7 @@ libdrm-dev
 libinput-dev
 libliftoff-dev
 libseat-dev
+libxcb-dev
 libxkbcommon-dev
 lld
 llvm
@@ -34,5 +35,6 @@ wayland-protocols
 xcb-util-errors-dev
 xcb-util-renderutil-dev
 xcb-util-wm-dev
+xwayland
 xwayland-dev
 zstd

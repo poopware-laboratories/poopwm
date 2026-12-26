@@ -54,7 +54,7 @@ it notes that desktop as another session.
 
 | File | Place |
 |---|---|
-| `poopwm`, `poopwm-session` | `/usr/local/bin` |
+| `poopwm`, `poopwm-session`, `poopwm-x11` | `/usr/local/bin` |
 | Units that start and stop autostart apps | `/usr/local/lib/systemd/user/poopwm-session*.target` |
 | Which portal does what | `/usr/local/share/xdg-desktop-portal/poopwm-portals.conf` |
 | Entry for the login screen | `/usr/share/wayland-sessions/poopwm.desktop` |

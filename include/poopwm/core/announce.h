@@ -6,7 +6,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-enum { POOP_ANNOUNCE_MAX = 5 };
+// One more than the plan needs, for what only one app gets.
+enum { POOP_ANNOUNCE_MAX = 6 };
 
 // Variables for the programs that the message bus and systemd start. They don't
 // inherit ours.
@@ -17,8 +18,9 @@ struct poop_announcement {
 	size_t unset_count;
 };
 
-// env is ours after poop_session_env_plan. socket is the name of our Wayland
-// socket. The result points to the same strings.
+// env is ours after poop_session_env_plan, but with the X11 display that we
+// offer ourselves, if any. socket is the name of our Wayland socket. The result
+// points to the same strings.
 struct poop_announcement poop_announce_plan(
 	const struct poop_session_env *env, const char *socket);
 

@@ -32,6 +32,7 @@ core_dep = declare_dependency(
 		'core/sync.c',
 		'core/ticket.c',
 		'core/unit_name.c',
+		'core/x11_hints.c',
 		include_directories: poopwm_inc,
 	),
 	include_directories: poopwm_inc,
@@ -66,6 +67,12 @@ protocol_headers += custom_target(
 	command: [scanner, '--strict', 'server-header', '@INPUT@', '@OUTPUT@'],
 	input: x11_protocol,
 	output: 'poopwm-x11-v1-protocol.h',
+)
+x11_client_protocol = custom_target(
+	'poopwm-x11-v1-client-protocol.h',
+	command: [scanner, '--strict', 'client-header', '@INPUT@', '@OUTPUT@'],
+	input: x11_protocol,
+	output: 'poopwm-x11-v1-client-protocol.h',
 )
 protocols_dep = declare_dependency(
 	include_directories: include_directories('.', is_system: true),
@@ -118,6 +125,8 @@ platform_dep = declare_dependency(
 		'platform/virtual_input.c',
 		'platform/windows.c',
 		'platform/x11_search.c',
+		'platform/x11_service.c',
+		'platform/x11_socket.c',
 		'platform/x11_windows.c',
 		'platform/xdg_windows.c',
 		'platform/xwayland.c',
@@ -161,3 +170,29 @@ session_exe = executable(
 	dependencies: [platform_dep, mimalloc_dep, version_dep],
 	install: true,
 )
+
+# Its helper for X11 apps. The build for the memory sanitizer has no libxcb that it can look into.
+if 'memory' not in get_option('b_sanitize')
+	xcb_deps = []
+	foreach name : ['xcb', 'xcb-composite', 'xcb-res', 'xcb-xfixes']
+		xcb_deps += dependency(name).as_system()
+	endforeach
+	x11_exe = executable(
+		'poopwm-x11',
+		'x11.c',
+		'x11/atoms.c',
+		'x11/helper.c',
+		'x11/manager.c',
+		'x11/traits.c',
+		x11_client_protocol,
+		c_args: session_c_args,
+		dependencies: [
+			platform_dep,
+			mimalloc_dep,
+			version_dep,
+			dependency('wayland-client').as_system(),
+			xcb_deps,
+		],
+		install: true,
+	)
+endif

@@ -136,7 +136,7 @@ void poop_expect_semantic_version(const char *binary) {
 	char text[128];
 	poop_read_text(process.out, text, sizeof(text), true);
 	assert_int_equal(poop_process_finish(&process), 0);
-	const char *version = "^[a-z-]+ " RELEASE PRERELEASE METADATA "\n?$";
+	const char *version = "^[a-z0-9-]+ " RELEASE PRERELEASE METADATA "\n?$";
 	regex_t pattern;
 	int error = regcomp(&pattern, version, REG_EXTENDED | REG_NOSUB);
 	assert_int_equal(error, 0);

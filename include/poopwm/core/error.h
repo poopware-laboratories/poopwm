@@ -25,6 +25,8 @@ enum poop_error {
 	POOP_ERR_BUS,
 	POOP_ERR_NO_DBUS,
 	POOP_ERR_DESKTOP_ENTRY,
+	POOP_ERR_NO_POOPWM,
+	POOP_ERR_XWAYLAND,
 };
 
 // Describes an error for the user. Never returns NULL.

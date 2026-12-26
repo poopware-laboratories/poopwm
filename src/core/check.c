@@ -24,6 +24,8 @@ static const char no_units[] =
 static const char no_priority[] =
 	"neither your limits nor rtkit allow a higher one, so a busy system can "
 	"delay what you see";
+static const char no_x11_helper[] =
+	"they don't start, because poopwm-x11 is missing; 'make install' adds it";
 
 static line describe_runtime_dir(const struct poop_check_facts *facts) {
 	line folder = {POOP_CHECK_GOOD, "Runtime directory",
@@ -119,6 +121,19 @@ static line describe_terminal(const struct poop_check_facts *facts) {
 	return terminal;
 }
 
+static line describe_x11(const struct poop_check_facts *facts) {
+	line x11 = {
+		POOP_CHECK_GOOD, "X11 apps", "Xwayland starts when one needs it"};
+	if (facts->x11 == POOP_CHECK_NO_XWAYLAND) {
+		x11.level = POOP_CHECK_GAP;
+		x11.text = "they don't start, because Xwayland is not installed";
+	} else if (facts->x11 == POOP_CHECK_NO_X11_HELPER) {
+		x11.level = POOP_CHECK_GAP;
+		x11.text = no_x11_helper;
+	}
+	return x11;
+}
+
 bool poop_check_describe(const struct poop_check_facts *facts,
 	struct poop_check_line lines[POOP_CHECK_LINES]) {
 	// What prevents a session comes first.
@@ -132,6 +147,7 @@ bool poop_check_describe(const struct poop_check_facts *facts,
 		describe_autostart,
 		describe_priority,
 		describe_terminal,
+		describe_x11,
 	};
 	bool can_start = true;
 	for (size_t i = 0; i < POOP_CHECK_LINES; i++) {

@@ -20,6 +20,11 @@ int poop_spawn_program(const char *program, char *const argv[], const int *keep,
 int poop_spawn_app(char *const argv[], const char *directory,
 	const struct poop_announcement *changes, pid_t *pid);
 
+// Starts a part of the session itself with these changes to our environment. Of
+// our files, it gets the standard streams and fd. Returns 0 or an errno value.
+int poop_spawn_service(const char *program, char *const argv[],
+	const struct poop_announcement *changes, int fd, pid_t *pid);
+
 // Whether an errno value means a shortage. Others will not pass.
 bool poop_spawn_may_work_later(int error);
 

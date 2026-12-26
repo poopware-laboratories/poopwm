@@ -10,6 +10,7 @@ struct poop_announcement poop_announce_plan(
 	const struct poop_session_env *env, const char *socket) {
 	const struct poop_assignment all[] = {
 		{"WAYLAND_DISPLAY", socket},
+		{"DISPLAY", env->x11_display},
 		{"XDG_CURRENT_DESKTOP", env->current_desktop},
 		{"XDG_SESSION_DESKTOP", env->session_desktop},
 		{"XDG_SESSION_TYPE", env->session_type},
@@ -18,7 +19,9 @@ struct poop_announcement poop_announce_plan(
 	for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++)
 		if (all[i].value != NULL && all[i].value[0] != '\0')
 			plan.set[plan.set_count++] = all[i];
-	plan.unset[plan.unset_count++] = "DISPLAY";
+	// One from an earlier session would send apps to a dead X server.
+	if (env->x11_display == NULL || env->x11_display[0] == '\0')
+		plan.unset[plan.unset_count++] = "DISPLAY";
 	return plan;
 }
 

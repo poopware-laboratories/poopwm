@@ -3,6 +3,9 @@
 ```
 src/session.c       poopwm-session: options, reports errors
 src/main.c          poopwm: options, environment, reports errors
+src/x11.c           poopwm-x11: options, reports errors
+   |
+src/x11/            everything that speaks X11, only for poopwm-x11
    |
 src/platform/       the system, Wayland and wlroots: session, server, input, windows
    |
@@ -11,7 +14,7 @@ src/core/           pure logic: errors, desk, layout, when to restart, later con
 
 Dependencies point down only. `core` knows nothing about the layers above it.
 
-## Two programs
+## Three programs
 
 A login manager starts `poopwm-session`. It owns the Wayland socket and runs `poopwm`,
 the compositor, as its direct child:
@@ -21,6 +24,9 @@ poopwm-session      owns the socket, restarts poopwm, ends the session
    |  --socket-fd, --ready-fd, --parent-fd, --launch-fd, --safe
 poopwm              the compositor: everything on screen
 ```
+
+The third one, `poopwm-x11`, is a child of the session, too. It is there for
+[X11 apps](#x11-apps), and `poopwm` works without it.
 
 The session program does little, so that it has little to crash on. When `poopwm`
 fails:
@@ -58,10 +64,10 @@ starts `dbus-daemon`, and ends it at logout. Nothing waits for a bus for longer 
 seconds, and the session goes on without one.
 
 Programs that the bus or systemd start don't inherit our environment. So once `poopwm`
-is ready, the session tells both about `WAYLAND_DISPLAY` and the `XDG_` variables. At
-logout, systemd forgets them again, each only if it still has our value. **A bus has no
-way to do that,** so one that outlives the session keeps them until the next session
-replaces them.
+is ready, the session tells both about `WAYLAND_DISPLAY`, `DISPLAY` and the `XDG_`
+variables. At logout, systemd forgets them again, each only if it still has our value. **A
+bus has no way to do that,** so one that outlives the session keeps them until the next
+session replaces them.
 
 The sessions of a user usually share the bus and systemd. If there is another one, we
 leave both alone, and programs they start keep opening there. Signs of one are an
@@ -378,17 +384,29 @@ Five parts work together:
 
 ### X11 apps
 
-**Not finished:** `poopwm` can show their windows, but the helper that tells it about them does
-not exist yet. So X11 apps don't start so far. See
+They need an X server and a window manager for it. See
 [the decision](decisions/0012-x11-helper.md) for why it is made this way.
 
 | Part | Does |
 |---|---|
 | Xwayland | Is the X server. It hands the pictures of all X11 apps to `poopwm`, and passes on keys and clicks |
-| The helper | Is the window manager there. It says which windows there are, and tells the apps where those are |
+| `poopwm-x11`, the helper | Is the window manager there. It says which windows there are, and tells the apps where those are |
+| `src/platform/x11_service.c` | Opens the display for the session, and keeps the helper running |
+| `src/x11/helper.c` | Starts Xwayland, and notices when it ends |
+| `src/x11/manager.c` | Reacts to what apps do. `traits.c` reads what they say about a window, and `src/core/x11_hints.c` knows what that means |
 | `src/platform/xwayland.c` | Takes the pictures, with `xwayland-shell-v1` |
 | `src/platform/x11_windows.c` | Brings pictures and windows together, with [a protocol of ours](../protocols/poopwm-x11-v1.xml) |
 
+- **The session owns the display,** such as `:0`. It is there from login to logout, whatever
+  crashes meanwhile. Only the user can connect.
+- **Xwayland starts with the first X11 app,** and ends ten seconds after the last one. So it
+  costs nothing as long as nobody needs it.
+- **The helper starts again** after 1, 2, 4 and 8 seconds if it or Xwayland crashes. After the
+  fifth crash within a minute, the display goes away, so that apps fail at once instead of
+  waiting for nobody.
+- **At logout,** the helper ends after all apps, so that they can still save their work.
+- **The keys** are only for the window that has the focus in `poopwm`. If an app gives them to
+  itself, the helper takes them back. It can ask for them, which turns its border orange.
 - **A serial** belongs to each picture. Xwayland tells it to us, and the X server to the
   helper. The two have connections of their own, so the picture or the window can come first.
 - **The place comes before the picture.** The helper asks where a window goes, and only then
@@ -404,6 +422,10 @@ not exist yet. So X11 apps don't start so far. See
   Another app could otherwise pass off its own picture as one of an X11 app.
 - **If Xwayland ends,** its windows disappear. If the helper ends, we disconnect Xwayland,
   because nobody could place or close its windows any more.
+
+**Missing:** the clipboard and drag and drop between X11 and Wayland apps, sharp text on
+monitors with a scale, an X server of its own for each Flatpak app, and games that switch the
+monitor to another resolution.
 
 ### Colors
 

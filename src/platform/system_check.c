@@ -12,6 +12,7 @@
 #include "poopwm/platform/realtime.h"
 #include "poopwm/platform/session_bus.h"
 #include "poopwm/platform/x11_search.h"
+#include "poopwm/platform/x11_service.h"
 
 #include <poll.h>
 #include <stdbool.h>
@@ -140,12 +141,17 @@ bool poop_system_check(const char *compositor) {
 		.has_compositor = has_program(compositor),
 		.has_screen = poop_host_allows_start(&host),
 		.inside_another = poop_session_env_is_nested(&env),
-		.has_neighbor = poop_neighbor_answers(NULL) || has_x11_session(),
+		.has_neighbor = poop_neighbor_answers(NULL, NULL) || has_x11_session(),
 		.bus = POOP_CHECK_NO_BUS,
 		.systemd = POOP_CHECK_NO_SYSTEMD,
 		.priority = POOP_CHECK_NO_PRIORITY,
 		.has_terminal = has_program("poopterm"),
+		.x11 = POOP_CHECK_NO_X11_HELPER,
 	};
+	char helper[POOP_X11_HELPER_SIZE];
+	if (poop_x11_helper_find(compositor, helper, sizeof(helper)))
+		facts.x11 = has_program("Xwayland") ? POOP_CHECK_HAS_X11
+											: POOP_CHECK_NO_XWAYLAND;
 	look_for_bus(&facts);
 	// As poopwm does. It only counts for this process, which is about to end.
 	if (poop_realtime_enter())

@@ -41,6 +41,39 @@ POOP_TEST(announcement, edge, removes_the_x11_display) {
 	assert_string_equal(plan.unset[0], "DISPLAY");
 }
 
+POOP_TEST(x11_announcement, normal, names_our_display) {
+	struct poop_session_env env = usual;
+	env.x11_display = ":0";
+	struct poop_announcement plan = poop_announce_plan(&env, "wayland-0");
+	assert_int_equal(plan.set_count, 5);
+	expect_set(&plan, "DISPLAY", ":0");
+	expect_set(&plan, "WAYLAND_DISPLAY", "wayland-0");
+	assert_int_equal(plan.unset_count, 0);
+}
+
+// Those of the others have a display of their own, or none.
+POOP_TEST(x11_announcement, edge, is_taken_back_in_every_case) {
+	struct poop_session_env env = usual;
+	env.x11_display = ":1";
+	const struct poop_announcement plan = poop_announce_plan(&env, "wayland-0");
+	for (int others = 0; others < 2; others++) {
+		struct poop_announcement back =
+			poop_announce_take_back(&plan, others != 0);
+		expect_set(&back, "DISPLAY", ":1");
+	}
+}
+
+POOP_TEST(x11_announcement, failure, an_empty_name_is_none) {
+	struct poop_session_env env = usual;
+	env.x11_display = ":0";
+	assert_int_equal(poop_announce_plan(&env, "wayland-0").unset_count, 0);
+	env.x11_display = "";
+	struct poop_announcement plan = poop_announce_plan(&env, "wayland-0");
+	assert_int_equal(plan.set_count, 4);
+	assert_int_equal(plan.unset_count, 1);
+	assert_string_equal(plan.unset[0], "DISPLAY");
+}
+
 POOP_TEST(announcement, failure, leaves_out_what_is_missing) {
 	const struct poop_session_env partial = {
 		.current_desktop = "",
@@ -89,6 +122,9 @@ int main(void) {
 		POOP_CASE(announcement, normal, describes_the_session),
 		POOP_CASE(announcement, edge, removes_the_x11_display),
 		POOP_CASE(announcement, failure, leaves_out_what_is_missing),
+		POOP_CASE(x11_announcement, normal, names_our_display),
+		POOP_CASE(x11_announcement, edge, is_taken_back_in_every_case),
+		POOP_CASE(x11_announcement, failure, an_empty_name_is_none),
 		POOP_CASE(taking_back, normal, removes_all_if_we_were_alone),
 		POOP_CASE(taking_back, edge, leaves_others_the_session_type),
 		POOP_CASE(taking_back, failure, copes_with_missing_values),
