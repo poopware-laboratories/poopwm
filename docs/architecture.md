@@ -446,9 +446,17 @@ same for any window. There is at most one on each workspace: the next one replac
 
 - **It keeps its place** in the layout, or its size if it floats, and goes back there. The
   others learn at once if their size changes behind it, so they are ready afterwards.
+- **An app can name another monitor,** such as the TV for a film. The window then belongs to
+  the workspace shown there, with its dialogs, so everything else here holds for it. The
+  others use its space meanwhile. The desk remembers how the old workspace was arranged and
+  restores that. If it has changed, the window goes next to an old neighbor.
+- **It comes back** however that ends: by the app, a shortcut, another window that covers the
+  TV, or because that is unplugged. A dialog goes to its window instead. If the user moves
+  the window or its old monitor is gone, it stays.
 - **An app in the background** can't cover the window with the focus, or it would get what
   the user types. Its border changes color instead. It can if the last click or key went to
-  the same app, such as for the slides of a talk after a click in the notes.
+  the same app, such as for the slides of a talk after a click in the notes. What counts is
+  the monitor that it would cover.
 - **Only its own dialogs** can be seen above it. Other windows open behind it, and don't get
   the focus.
 - **The focus** is never on a window that is covered. If it goes to one all the same, such
