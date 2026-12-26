@@ -154,6 +154,7 @@ foreach name, folder : {
 	'xdg-decoration-unstable-v1': 'unstable/xdg-decoration',
 	'xdg-output-unstable-v1': 'unstable/xdg-output',
 	'xdg-shell': 'stable/xdg-shell',
+	'xwayland-shell-v1': 'staging/xwayland-shell',
 }
 	app_headers += custom_target(
 		name + '-client-protocol.h',
@@ -162,6 +163,12 @@ foreach name, folder : {
 		output: name + '-client-protocol.h',
 	)
 endforeach
+app_headers += custom_target(
+	'poopwm-x11-v1-client-protocol.h',
+	command: [scanner, '--strict', 'client-header', '@INPUT@', '@OUTPUT@'],
+	input: x11_protocol,
+	output: 'poopwm-x11-v1-client-protocol.h',
+)
 # These come with wlroots, not with wayland-protocols.
 wlroots_headers = subproject('wlroots').get_variable('protocols_client_header')
 app_headers += [
@@ -230,6 +237,7 @@ test(
 		'support/exchange.c',
 		'support/extras.c',
 		'support/scaling.c',
+		'support/x11.c',
 		c_args: test_c_args,
 		include_directories: test_support_inc,
 		dependencies: [platform_dep, mimalloc_dep, cmocka_dep, app_dep],
@@ -292,6 +300,7 @@ foreach name, replaced : {
 	'virtual_input': ['calloc'],
 	'windows': ['calloc'],
 	'workspaces': ['calloc'],
+	'x11_windows': ['calloc'],
 }
 	needs_vulkan = name in ['colors', 'depth']
 	# That build has none.
@@ -314,6 +323,7 @@ foreach name, replaced : {
 			'support/scaling.c',
 			'support/screen.c',
 			'support/stage.c',
+			'support/x11.c',
 			c_args: test_c_args,
 			include_directories: test_support_inc,
 			dependencies: [platform_dep, mimalloc_dep, cmocka_dep, app_dep],

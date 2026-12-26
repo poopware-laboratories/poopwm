@@ -346,14 +346,19 @@ program may use those, except in a sandbox: there, an app has to ask through a p
 
 ### Windows
 
-Three parts work together:
+Five parts work together:
 
 | Part | Knows |
 |---|---|
-| `src/platform/windows.c` | The apps' windows. It asks the desk what to do and draws the answer |
+| `src/platform/xdg_windows.c` | How Wayland apps talk about their windows, with `xdg-shell` |
+| `src/platform/x11_windows.c` | The same for [X11 apps](#x11-apps), through a helper |
+| `src/platform/windows.c` | All windows, whatever protocol they come from. It asks the desk what to do and draws the answer |
 | `src/core/desk.c` | Which window is on which monitor and [workspace](#workspaces), which ones float, and which one has the focus |
 | `src/core/layout.c` | How the windows of one workspace share the monitor |
 
+- **Between these two and the rest** is `include/poopwm/platform/view.h`. A protocol fills in what an
+  app wants, and gets told where its window is. So another kind of app needs a file of its
+  own, but no change to focus, tiles or workspaces.
 - **What apps can draw with** is in `src/platform/surfaces.c`: pictures in shared memory or
   on the GPU, in any size, areas of one color, transparency, and [color spaces](#colors).
 - **Each window** has a tile, or [floats](#floating-windows). A border of 2 pixels goes around it on the inside, and the app
@@ -370,6 +375,35 @@ Three parts work together:
 - **When a monitor goes,** its windows move to the closest one, and keep the numbers of their
   workspaces. Without any, they wait.
 - **Without memory for a window,** that app is disconnected. The others go on.
+
+### X11 apps
+
+**Not finished:** `poopwm` can show their windows, but the helper that tells it about them does
+not exist yet. So X11 apps don't start so far. See
+[the decision](decisions/0012-x11-helper.md) for why it is made this way.
+
+| Part | Does |
+|---|---|
+| Xwayland | Is the X server. It hands the pictures of all X11 apps to `poopwm`, and passes on keys and clicks |
+| The helper | Is the window manager there. It says which windows there are, and tells the apps where those are |
+| `src/platform/xwayland.c` | Takes the pictures, with `xwayland-shell-v1` |
+| `src/platform/x11_windows.c` | Brings pictures and windows together, with [a protocol of ours](../protocols/poopwm-x11-v1.xml) |
+
+- **A serial** belongs to each picture. Xwayland tells it to us, and the X server to the
+  helper. The two have connections of their own, so the picture or the window can come first.
+- **The place comes before the picture.** The helper asks where a window goes, and only then
+  lets the app draw. So nothing flashes up in a wrong size.
+- **A window that is hidden and shown again** is a new one for us, as in X11.
+- **Menus and tooltips** are where the app puts them, and we don't touch them. They get
+  clicks, but the keys stay with the window. They are gone while their window is on a
+  workspace that nobody sees.
+- **All X11 apps share the connection of Xwayland.** So the process tells them apart: for
+  [where they open](#where-a-window-opens), and for whether an app may take the focus. If we
+  don't know its process, its border turns orange instead.
+- **`xwayland-shell-v1` is hidden** from all but X servers that the helper has connected.
+  Another app could otherwise pass off its own picture as one of an X11 app.
+- **If Xwayland ends,** its windows disappear. If the helper ends, we disconnect Xwayland,
+  because nobody could place or close its windows any more.
 
 ### Colors
 

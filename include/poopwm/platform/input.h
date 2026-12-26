@@ -58,6 +58,11 @@ void poop_input_focus(struct poop_input *input, struct wlr_surface *surface);
 bool poop_input_is_held(const struct poop_input *input,
 	const struct wl_client *client, uint32_t serial);
 
+// The same for apps that don't know such serials. The button is held in this
+// surface.
+bool poop_input_is_pressed(
+	const struct poop_input *input, const struct wlr_surface *surface);
+
 // As poop_pointers_grab(), poop_pointers_end_grab() and poop_pointers_cursor().
 void poop_input_grab(
 	struct poop_input *input, const struct poop_grab *grab, const char *shape);

@@ -3,6 +3,7 @@
 
 #include "app.h"
 #include "poop_test.h"
+#include "x11.h"
 
 #include "poopwm/core/error.h"
 #include "poopwm/platform/server.h"
@@ -189,6 +190,7 @@ static const char *const powerful[] = {
 	"ext_idle_notifier_v1",
 	"ext_image_copy_capture_manager_v1",
 	"ext_output_image_capture_source_manager_v1",
+	"poopwm_x11_v1",
 	"wp_security_context_manager_v1",
 	"zwlr_data_control_manager_v1",
 	"zwlr_export_dmabuf_manager_v1",
@@ -235,6 +237,27 @@ POOP_TEST(sandbox, normal, an_app_inside_gets_a_window) {
 	poop_app_sync(&inside);
 	assert_false(inside.is_broken);
 	assert_true(window.is_active);
+	log_out();
+}
+
+// Everybody else could take the pictures of X11 apps for their own.
+POOP_TEST(sandbox, normal, only_an_x_server_learns_about_its_protocol) {
+	log_in();
+	struct poop_x11 x11;
+	poop_x11_start(&x11, display);
+	struct poop_app *const others[] = {&outside, &inside, &x11.helper};
+	for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) {
+		struct offers offers;
+		look(others[i], &offers);
+		assert_int_not_equal(find(&offers, "wl_compositor"), 0);
+		assert_int_equal(find(&offers, "xwayland_shell_v1"), 0);
+		wl_registry_destroy(offers.registry);
+	}
+	struct offers offers;
+	look(&x11.xwayland, &offers);
+	assert_int_not_equal(find(&offers, "xwayland_shell_v1"), 0);
+	wl_registry_destroy(offers.registry);
+	poop_x11_stop(&x11);
 	log_out();
 }
 
@@ -319,6 +342,7 @@ int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(sandbox, normal, only_powerful_protocols_are_hidden),
 		POOP_CASE(sandbox, normal, an_app_inside_gets_a_window),
+		POOP_CASE(sandbox, normal, only_an_x_server_learns_about_its_protocol),
 		POOP_CASE(sandbox, edge, it_outlives_its_maker),
 		POOP_CASE(
 			sandbox, edge, an_unknown_protocol_that_comes_later_is_hidden),

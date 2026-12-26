@@ -83,9 +83,10 @@ see or operate also has to follow [ACCESSIBILITY.md](ACCESSIBILITY.md).
 - [x] **Open where the app was started:** a window that takes long to open waits on the
   workspace where the user was, and does not disturb them\
   [design](docs/architecture.md#where-a-window-opens)
-- [ ] **X11 apps** through Xwayland. Without systemd, the session has to end it after the
-  apps: wlroots detaches it, so it becomes a child of the session\
-  C, X11, wlroots · needs app windows
+- [ ] **X11 apps** through Xwayland and a helper of our own. `poopwm` can show their windows.
+  What is missing: the helper itself, its start by the session, the clipboard, sharp text on
+  monitors with a scale, and an X server of its own for each Flatpak app\
+  C, X11, wlroots · [design](docs/architecture.md#x11-apps)
 - [ ] **Bars, launchers and wallpapers** as programs of their own\
   C, wlroots · needs monitors · [design](docs/decisions/0006-processes-and-threads.md)
 
@@ -306,7 +307,7 @@ and devices. All of it takes C and wlroots.
 - [ ] `content-type-v1`: whether a window shows a game, a video or a photo
 - [x] `tearing-control-v1`: tearing for games
 - [ ] `ext-background-effect-v1`: blur behind a window. The effect itself is up to us
-- [ ] `xwayland-shell-v1`: windows of X11 apps
+- [x] `xwayland-shell-v1`: windows of X11 apps. Only Xwayland sees it
 
 ### Input
 

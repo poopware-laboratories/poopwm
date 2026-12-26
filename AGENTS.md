@@ -32,6 +32,7 @@ short names for people, and passes them on.
 | `src/platform/`, `include/poopwm/platform/` | Everything that touches Wayland or wlroots |
 | `src/main.c`, `src/session.c` | The programs `poopwm` and `poopwm-session` |
 | `tests/unit/`, `tests/headless/` | Tests without and with a running compositor |
+| `protocols/` | Wayland protocols of our own |
 | `data/` | What gets installed besides the programs |
 | `tools/` | `dev` and its helpers |
 | `subprojects/` | Pinned wlroots and mimalloc, and libraries for the memory sanitizer |
