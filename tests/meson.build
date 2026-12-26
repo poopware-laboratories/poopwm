@@ -371,18 +371,20 @@ if 'memory' not in get_option('b_sanitize')
 	)
 endif
 
-test(
-	'listen_socket',
-	executable(
-		'listen_socket_test',
-		'headless/listen_socket_test.c',
-		c_args: test_c_args,
-		include_directories: test_support_inc,
-		dependencies: [platform_dep, mimalloc_dep, cmocka_dep, test_client_dep],
-	),
-	env: test_env,
-	protocol: 'tap',
-)
+foreach name : ['listen_socket', 'x11_socket']
+	test(
+		name,
+		executable(
+			name + '_test',
+			'headless/' + name + '_test.c',
+			c_args: test_c_args,
+			include_directories: test_support_inc,
+			dependencies: [platform_dep, mimalloc_dep, cmocka_dep, test_client_dep],
+		),
+		env: test_env,
+		protocol: 'tap',
+	)
+endforeach
 
 test(
 	'probe',

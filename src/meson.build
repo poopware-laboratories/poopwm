@@ -119,6 +119,7 @@ platform_dep = declare_dependency(
 		'platform/virtual_input.c',
 		'platform/windows.c',
 		'platform/x11_search.c',
+		'platform/x11_socket.c',
 		'platform/x11_windows.c',
 		'platform/xdg_windows.c',
 		'platform/xwayland.c',
