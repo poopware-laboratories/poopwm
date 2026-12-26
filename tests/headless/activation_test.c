@@ -49,6 +49,13 @@ ssize_t __wrap_read(int file, void *data, size_t size);
 ssize_t __wrap_read(int file, void *data, size_t size) {
 	return __real_read(file, data, has_no_randomness ? 1 : size);
 }
+
+// What glibc makes of it in release builds, where it knows the space for data.
+ssize_t __wrap___read_chk(int file, void *data, size_t size, size_t space);
+ssize_t __wrap___read_chk(int file, void *data, size_t size, size_t space) {
+	assert_true(size <= space);
+	return __wrap_read(file, data, size);
+}
 // NOLINTEND(bugprone-reserved-identifier): ld --wrap dictates these names
 
 static void sync_apps(void) {
