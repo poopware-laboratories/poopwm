@@ -4,9 +4,11 @@
 #include "poopwm/core/error.h"
 #include "poopwm/core/frame.h"
 #include "poopwm/core/layout.h"
+#include "poopwm/core/pull.h"
 #include "poopwm/core/shortcut.h"
 #include "poopwm/platform/activation.h"
 #include "poopwm/platform/input.h"
+#include "poopwm/platform/pointer.h"
 #include "poopwm/platform/popup.h"
 #include "poopwm/platform/press.h"
 #include "poopwm/platform/surfaces.h"
@@ -14,6 +16,7 @@
 #include <wayland-server-core.h>
 #include <wayland-util.h>
 #include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_cursor.h>
 #include <wlr/types/wlr_output_layout.h>
 #include <wlr/types/wlr_scene.h>
 #include <wlr/types/wlr_xdg_dialog_v1.h>
@@ -24,7 +27,9 @@
 #include <wlr/util/box.h>
 #include <wlr/util/edges.h>
 #include <wlr/util/log.h>
+#include <wlr/xcursor.h>
 
+#include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -62,6 +67,7 @@ struct poop_windows {
 	struct wl_list windows; // window.link
 	struct wl_list monitors; // monitor.link
 	struct window *focused; // or NULL
+	struct window *held; // follows the mouse, or NULL
 	struct poop_activation *activation;
 	struct wlr_xdg_shell *shell; // NULL before the listeners exist
 	struct wl_listener layout_change;
@@ -85,12 +91,15 @@ struct window {
 	struct wlr_scene_tree *content;
 	struct wlr_scene_tree *popups;
 	bool wants_attention; // until it has the focus
+	unsigned pulled; // sides that the user moves, until the app has drawn that
 	struct poop_rect inside; // of the border, in the layout of all monitors
 	struct wl_listener map;
 	struct wl_listener unmap;
 	struct wl_listener commit;
 	struct wl_listener request_maximize;
 	struct wl_listener request_fullscreen;
+	struct wl_listener request_move;
+	struct wl_listener request_resize;
 	struct wl_listener new_popup;
 	struct wl_listener destroy;
 };
@@ -107,17 +116,34 @@ static bool is_fullscreen(const struct window *window) {
 	return poop_desk_is_fullscreen(window->windows->desk, window->id);
 }
 
+// Moves a length that the app has drawn to the end of its space. Cuts what is
+// before that, or takes the rest of the space away.
+static void align_to_end(int *place, int *space, int *drawn, int length) {
+	int rest = *space - length;
+	*place += rest;
+	if (rest < 0)
+		*drawn -= rest;
+	else
+		*space = length;
+}
+
 // Puts what the app has drawn into its place. Hides what is outside of that,
 // such as a shadow, or because it can't get that small. If a fullscreen window
-// is smaller than the monitor, it is in the middle.
+// is smaller than the monitor, it is in the middle. While the user pulls the
+// left or the upper side, the picture in the old size stays at the other one.
 static void place_content(struct window *window) {
 	const struct wlr_box *geometry = &window->toplevel->base->geometry;
 	struct poop_rect place = window->inside;
-	const struct wlr_box box = {
-		geometry->x, geometry->y, place.width, place.height};
-	wlr_scene_subsurface_tree_set_clip(&window->content->node, &box);
-	if (is_fullscreen(window))
+	struct wlr_box box = {geometry->x, geometry->y, place.width, place.height};
+	if (is_fullscreen(window)) {
 		place = poop_frame_center(place, geometry->width, geometry->height);
+	} else {
+		if ((window->pulled & POOP_SIDE_LEFT) != 0)
+			align_to_end(&place.x, &box.width, &box.x, geometry->width);
+		if ((window->pulled & POOP_SIDE_TOP) != 0)
+			align_to_end(&place.y, &box.height, &box.y, geometry->height);
+	}
+	wlr_scene_subsurface_tree_set_clip(&window->content->node, &box);
 	wlr_scene_node_set_position(&window->content->node, place.x, place.y);
 	wlr_scene_node_set_position(&window->popups->node, place.x, place.y);
 }
@@ -196,8 +222,20 @@ static void stack(const struct poop_windows *windows) {
 	}
 }
 
+static void let_go(struct poop_windows *windows) {
+	struct wlr_xdg_toplevel *toplevel = windows->held->toplevel;
+	windows->held = NULL;
+	poop_desk_let_go(windows->desk);
+	if (toplevel->scheduled.resizing)
+		wlr_xdg_toplevel_set_resizing(toplevel, false);
+}
+
 // Brings the screen in line with the desk.
 static void update(struct poop_windows *windows) {
+	if (windows->held != NULL && poop_desk_held(windows->desk) == 0) {
+		let_go(windows);
+		poop_input_end_grab(windows->input);
+	}
 	update_focus(windows);
 	struct window *window = NULL;
 	wl_list_for_each(window, &windows->windows, link) {
@@ -254,6 +292,7 @@ static void handle_map(struct wl_listener *listener, void *data) {
 		wl_resource_post_no_memory(window->toplevel->resource);
 		return;
 	}
+	window->pulled = 0;
 	if (window->toplevel->requested.fullscreen)
 		(void)poop_desk_set_fullscreen(windows->desk, window->id, true);
 	update(windows);
@@ -314,14 +353,18 @@ static void welcome(const struct window *window) {
 // A window that floats has the size in which the app draws it, but the app has
 // to know what we want before. Otherwise its last picture in the old size would
 // undo what the user does.
-static void follow_size(const struct window *window) {
+static void follow_size(struct window *window) {
 	const struct wlr_xdg_surface *base = window->toplevel->base;
 	const struct wlr_box *geometry = &base->geometry;
-	bool is_same = geometry->width == window->inside.width &&
-		geometry->height == window->inside.height;
-	if (is_same || base->current.configure_serial != base->scheduled_serial)
+	if (base->current.configure_serial != base->scheduled_serial)
 		return;
-	if (poop_desk_resize(window->windows->desk, window->id, 0,
+	unsigned sides = window->pulled;
+	if (window != window->windows->held)
+		window->pulled = 0;
+	if (geometry->width == window->inside.width &&
+		geometry->height == window->inside.height)
+		return;
+	if (poop_desk_resize(window->windows->desk, window->id, sides,
 			poop_frame_length(geometry->width, BORDER),
 			poop_frame_length(geometry->height, BORDER)))
 		update(window->windows);
@@ -380,6 +423,120 @@ static void handle_request_fullscreen(
 	answer(window);
 }
 
+// The dialog that has to be answered before this window can be used, or NULL.
+// If there are several, it is the newest one.
+static const struct window *blocker_of(const struct window *window) {
+	const struct window *dialog = NULL;
+	wl_list_for_each(dialog, &window->windows->windows, link) {
+		struct wlr_xdg_toplevel *toplevel = dialog->toplevel;
+		if (toplevel->parent != window->toplevel ||
+			!toplevel->base->surface->mapped)
+			continue;
+		const struct wlr_xdg_dialog_v1 *hint =
+			wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(toplevel);
+		if (hint != NULL && hint->modal)
+			return dialog;
+	}
+	return NULL;
+}
+
+// The one that has to be answered first, because dialogs can have dialogs. The
+// window itself if nothing blocks it. wlroots makes sure that no window belongs
+// to itself in the end.
+static const struct window *last_blocker_of(const struct window *window) {
+	const struct window *dialog = blocker_of(window);
+	while (dialog != NULL) {
+		window = dialog;
+		dialog = blocker_of(window);
+	}
+	return window;
+}
+
+static struct monitor *find_monitor(
+	const struct poop_windows *windows, const struct wlr_output *output) {
+	struct monitor *monitor = NULL;
+	wl_list_for_each(monitor, &windows->monitors,
+		link) if (monitor->output == output) return monitor;
+	return NULL;
+}
+
+// The mouse is there now.
+static void handle_drag(void *data, double x, double y) {
+	struct poop_windows *windows = data;
+	const struct monitor *monitor = find_monitor(
+		windows, wlr_output_layout_output_at(windows->layout, x, y));
+	if (monitor == NULL)
+		return;
+	poop_desk_drag(windows->desk, monitor->id, (int)floor(x), (int)floor(y));
+	update(windows);
+}
+
+static void handle_drag_end(void *data) {
+	struct poop_windows *windows = data;
+	let_go(windows);
+	update(windows);
+}
+
+// Such a length with the border. 0 stays 0, which means that there is none.
+static int limit_with_border(int length) {
+	return length > 0 ? poop_frame_length(length, BORDER) : 0;
+}
+
+// Lets a window follow the mouse while the button is held, or only these sides
+// of it. It gets the focus, or what blocks it. False if it does not float.
+static bool take(struct window *window, unsigned sides) {
+	struct poop_windows *windows = window->windows;
+	struct poop_desk *desk = windows->desk;
+	const struct wlr_xdg_toplevel_state *state = &window->toplevel->current;
+	const struct poop_limits limits = {
+		.min_width = limit_with_border(state->min_width),
+		.min_height = limit_with_border(state->min_height),
+		.max_width = limit_with_border(state->max_width),
+		.max_height = limit_with_border(state->max_height),
+	};
+	const struct wlr_cursor *cursor = poop_input_cursor(windows->input);
+	int x = (int)floor(cursor->x);
+	int y = (int)floor(cursor->y);
+	if (sides == 0
+			? !poop_desk_hold(desk, window->id, x, y)
+			: !poop_desk_hold_sides(desk, window->id, sides, &limits, x, y))
+		return false;
+	windows->held = window;
+	(void)poop_desk_focus(desk, last_blocker_of(window)->id);
+	if (sides != 0) {
+		window->pulled = sides;
+		wlr_xdg_toplevel_set_resizing(window->toplevel, true);
+	}
+	update(windows);
+	const struct poop_grab grab = {
+		.move = handle_drag, .end = handle_drag_end, .data = windows};
+	poop_input_grab(windows->input, &grab,
+		sides != 0 ? wlr_xcursor_get_resize_name(sides) : "grabbing");
+	return true;
+}
+
+// The same because the app asks for it, such as after a press on its title bar.
+static void take_for_app(
+	struct window *window, uint32_t serial, unsigned sides) {
+	const struct wlr_xdg_toplevel *toplevel = window->toplevel;
+	if (poop_input_is_held(window->windows->input,
+			wl_resource_get_client(toplevel->resource), serial))
+		(void)take(window, sides);
+}
+
+static void handle_request_move(struct wl_listener *listener, void *data) {
+	struct window *window = wl_container_of(listener, window, request_move);
+	const struct wlr_xdg_toplevel_move_event *event = data;
+	take_for_app(window, event->serial, 0);
+}
+
+static void handle_request_resize(struct wl_listener *listener, void *data) {
+	struct window *window = wl_container_of(listener, window, request_resize);
+	const struct wlr_xdg_toplevel_resize_event *event = data;
+	if (event->edges != WLR_EDGE_NONE)
+		take_for_app(window, event->serial, event->edges);
+}
+
 static void handle_new_popup(struct wl_listener *listener, void *data) {
 	struct window *window = wl_container_of(listener, window, new_popup);
 	poop_popup_show(data, window->popups, window->windows->layout);
@@ -394,6 +551,8 @@ static void handle_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&window->commit.link);
 	wl_list_remove(&window->request_maximize.link);
 	wl_list_remove(&window->request_fullscreen.link);
+	wl_list_remove(&window->request_move.link);
+	wl_list_remove(&window->request_resize.link);
 	wl_list_remove(&window->new_popup.link);
 	wl_list_remove(&window->destroy.link);
 	wl_list_remove(&window->link);
@@ -460,6 +619,10 @@ static void handle_new_toplevel(struct wl_listener *listener, void *data) {
 	window->request_fullscreen.notify = handle_request_fullscreen;
 	wl_signal_add(
 		&toplevel->events.request_fullscreen, &window->request_fullscreen);
+	window->request_move.notify = handle_request_move;
+	wl_signal_add(&toplevel->events.request_move, &window->request_move);
+	window->request_resize.notify = handle_request_resize;
+	wl_signal_add(&toplevel->events.request_resize, &window->request_resize);
 	window->new_popup.notify = handle_new_popup;
 	wl_signal_add(&base->events.new_popup, &window->new_popup);
 	window->destroy.notify = handle_destroy;
@@ -483,14 +646,6 @@ static void handle_activation(
 		update(windows);
 		return;
 	}
-}
-
-static struct monitor *find_monitor(
-	const struct poop_windows *windows, const struct wlr_output *output) {
-	struct monitor *monitor = NULL;
-	wl_list_for_each(monitor, &windows->monitors,
-		link) if (monitor->output == output) return monitor;
-	return NULL;
 }
 
 static void forget_monitor(struct monitor *monitor) {
@@ -684,40 +839,18 @@ static struct window *owner_of(const struct wlr_scene_node *node) {
 	return node != NULL ? node->data : NULL;
 }
 
-// The dialog that has to be answered before this window can be used, or NULL.
-// If there are several, it is the newest one.
-static const struct window *blocker_of(const struct window *window) {
-	const struct window *dialog = NULL;
-	wl_list_for_each(dialog, &window->windows->windows, link) {
-		struct wlr_xdg_toplevel *toplevel = dialog->toplevel;
-		if (toplevel->parent != window->toplevel ||
-			!toplevel->base->surface->mapped)
-			continue;
-		const struct wlr_xdg_dialog_v1 *hint =
-			wlr_xdg_dialog_v1_try_from_wlr_xdg_toplevel(toplevel);
-		if (hint != NULL && hint->modal)
-			return dialog;
-	}
-	return NULL;
-}
-
-// The one that has to be answered first, because dialogs can have dialogs. The
-// window itself if nothing blocks it. wlroots makes sure that no window belongs
-// to itself in the end.
-static const struct window *last_blocker_of(const struct window *window) {
-	const struct window *dialog = blocker_of(window);
-	while (dialog != NULL) {
-		window = dialog;
-		dialog = blocker_of(window);
-	}
-	return window;
+// The window at this point, also if it is one of its menus. NULL if there is
+// none.
+static struct window *window_at(
+	const struct poop_windows *windows, double x, double y) {
+	double inner_x = 0;
+	double inner_y = 0;
+	return owner_of(wlr_scene_node_at(
+		&windows->scene->tree.node, x, y, &inner_x, &inner_y));
 }
 
 void poop_windows_click(struct poop_windows *windows, double x, double y) {
-	double inner_x = 0;
-	double inner_y = 0;
-	const struct window *window = owner_of(wlr_scene_node_at(
-		&windows->scene->tree.node, x, y, &inner_x, &inner_y));
+	const struct window *window = window_at(windows, x, y);
 	if (window != NULL) {
 		(void)poop_desk_focus(windows->desk, last_blocker_of(window)->id);
 	} else {
@@ -731,11 +864,14 @@ void poop_windows_click(struct poop_windows *windows, double x, double y) {
 
 bool poop_windows_grip(
 	struct poop_windows *windows, enum poop_grip grip, double x, double y) {
-	(void)windows;
-	(void)grip;
-	(void)x;
-	(void)y;
-	return false;
+	struct window *window = window_at(windows, x, y);
+	struct poop_rect place = {0, 0, 0, 0};
+	if (window == NULL || !poop_desk_find(windows->desk, window->id, &place))
+		return false;
+	unsigned sides = 0;
+	if (grip == POOP_GRIP_RESIZE)
+		sides = poop_pull_sides(place, (int)floor(x), (int)floor(y));
+	return take(window, sides);
 }
 
 void poop_windows_destroy(struct poop_windows *windows) {

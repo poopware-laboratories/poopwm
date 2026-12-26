@@ -5,10 +5,14 @@
 #include "poopwm/core/shortcut.h"
 
 #include <stdbool.h>
+#include <stdint.h>
 
+struct poop_grab;
 struct poop_press;
+struct wl_client;
 struct wl_display;
 struct wlr_backend;
+struct wlr_cursor;
 struct wlr_output_layout;
 struct wlr_scene;
 struct wlr_seat;
@@ -48,6 +52,17 @@ const struct poop_press *poop_input_press(const struct poop_input *input);
 // open elsewhere close. While something is dragged, the app has to wait. Call
 // this again before surface is destroyed.
 void poop_input_focus(struct poop_input *input, struct wlr_surface *surface);
+
+// Whether the user holds a button that they have pressed in this app, and the
+// event with this serial was about that. Then it may ask for the mouse.
+bool poop_input_is_held(const struct poop_input *input,
+	const struct wl_client *client, uint32_t serial);
+
+// As poop_pointers_grab(), poop_pointers_end_grab() and poop_pointers_cursor().
+void poop_input_grab(
+	struct poop_input *input, const struct poop_grab *grab, const char *shape);
+void poop_input_end_grab(struct poop_input *input);
+const struct wlr_cursor *poop_input_cursor(const struct poop_input *input);
 
 // Call this when something else may be below the cursor now, although nobody
 // has moved it, or when a video may have been covered.

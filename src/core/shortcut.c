@@ -12,6 +12,12 @@ enum {
 	ARROW_DOWN = 0xff54,
 };
 
+// As in linux/input-event-codes.h, which other systems lack.
+enum {
+	BUTTON_LEFT = 0x110,
+	BUTTON_RIGHT = 0x111,
+};
+
 // What a key does with Super alone, with Shift as well, or with Ctrl as well.
 #define POOP_DIRECTION_KEY(symbol, side) \
 	{symbol, POOP_MODIFIER_LOGO, POOP_SHORTCUT_FOCUS_##side}, \
@@ -54,7 +60,9 @@ enum poop_shortcut poop_shortcut_find(uint32_t symbol, unsigned modifiers) {
 }
 
 enum poop_grip poop_shortcut_find_grip(uint32_t button, unsigned modifiers) {
-	(void)button;
-	(void)modifiers;
-	return POOP_GRIP_NONE;
+	if (modifiers != POOP_MODIFIER_LOGO)
+		return POOP_GRIP_NONE;
+	if (button == BUTTON_LEFT)
+		return POOP_GRIP_MOVE;
+	return button == BUTTON_RIGHT ? POOP_GRIP_RESIZE : POOP_GRIP_NONE;
 }
