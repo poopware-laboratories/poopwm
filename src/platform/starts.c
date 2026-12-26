@@ -35,6 +35,7 @@ struct poop_starts {
 struct client {
 	struct wl_list link;
 	struct wl_client *client;
+	pid_t pid;
 	struct wl_listener destroy;
 };
 
@@ -118,14 +119,17 @@ static void handle_client_destroy(struct wl_listener *listener, void *data) {
 }
 
 bool poop_starts_is_first(
-	struct poop_starts *starts, struct wl_client *wl_client) {
+	struct poop_starts *starts, struct wl_client *wl_client, pid_t pid) {
 	struct client *client = NULL;
-	wl_list_for_each(client, &starts->clients,
-		link) if (client->client == wl_client) return false;
+	wl_list_for_each(client, &starts->clients, link) {
+		if (client->client == wl_client && client->pid == pid)
+			return false;
+	}
 	client = calloc(1, sizeof(*client));
 	if (client == NULL)
 		return false;
 	client->client = wl_client;
+	client->pid = pid;
 	client->destroy.notify = handle_client_destroy;
 	wl_client_add_destroy_listener(wl_client, &client->destroy);
 	wl_list_insert(&starts->clients, &client->link);
@@ -148,9 +152,8 @@ static bool read_stat(pid_t pid, struct poop_proc_stat *stat) {
 	return poop_proc_stat_parse(text, stat);
 }
 
-bool poop_starts_trace(struct poop_starts *starts, struct wl_client *client,
-	struct poop_workspace *place) {
-	pid_t pid = pid_of(client);
+bool poop_starts_trace(
+	struct poop_starts *starts, pid_t pid, struct poop_workspace *place) {
 	// It has another connection with windows.
 	if (starts->find_home(starts->data, pid, place))
 		return false;

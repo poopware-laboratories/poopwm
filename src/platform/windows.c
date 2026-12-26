@@ -14,6 +14,7 @@
 #include "poopwm/platform/starts.h"
 #include "poopwm/platform/surfaces.h"
 #include "poopwm/platform/view.h"
+#include "poopwm/platform/x11_windows.h"
 #include "poopwm/platform/xdg_windows.h"
 
 #include <wayland-protocols/tearing-control-v1-enum.h>
@@ -85,6 +86,7 @@ struct poop_windows {
 	uint64_t focus_count; // how often it has moved
 	struct wlr_tearing_control_manager_v1 *tearing; // goes with the display
 	struct poop_xdg_windows *xdg;
+	struct poop_x11_windows *x11;
 	struct wl_listener layout_change;
 };
 
@@ -218,13 +220,14 @@ static void update_focus(struct poop_windows *windows) {
 	if (focused == before)
 		return;
 	windows->focused = focused;
-	if (before != NULL)
-		before->view->calls->set_focus(before->view, false);
+	// In this order, X11 apps never see a moment without any focus.
 	if (focused != NULL) {
 		focused->view->calls->set_focus(focused->view, true);
 		focused->wants_attention = false;
 		focused->focused_at = ++windows->focus_count;
 	}
+	if (before != NULL)
+		before->view->calls->set_focus(before->view, false);
 	poop_input_focus(
 		windows->input, focused != NULL ? focused->view->surface : NULL);
 }
@@ -310,7 +313,7 @@ static bool is_fixed(int least, int most) { return least > 0 && least == most; }
 static bool wants_to_float(const struct window *window) {
 	const struct poop_view_wishes wishes = ask(window);
 	const struct poop_limits *limits = &wishes.limits;
-	return wishes.owner != NULL ||
+	return wishes.floats || wishes.owner != NULL ||
 		is_fixed(limits->min_width, limits->max_width) ||
 		is_fixed(limits->min_height, limits->max_height);
 }
@@ -349,6 +352,17 @@ static bool waits_elsewhere(const struct window *window) {
 		(there.monitor != here.monitor || there.number != here.number);
 }
 
+// Whether the user has pressed a key or a button in this app last.
+static bool is_in_use(const struct window *window) {
+	const struct poop_windows *windows = window->windows;
+	const struct poop_view *view = window->view;
+	if (!poop_press_was_in(poop_input_press(windows->input), view->client))
+		return false;
+	const struct window *focused = windows->focused;
+	return !view->has_company ||
+		(view->pid != 0 && focused != NULL && focused->view->pid == view->pid);
+}
+
 // Whether an app can cover its monitor now. Otherwise, one in the background
 // could take the keys while the user types.
 static bool may_cover(const struct window *window) {
@@ -357,19 +371,15 @@ static bool may_cover(const struct window *window) {
 	bool takes_focus = named != NULL
 		? poop_desk_takes_focus_on(windows->desk, window->id, named->id)
 		: poop_desk_takes_focus(windows->desk, window->id);
-	return !takes_focus ||
-		poop_press_was_in(
-			poop_input_press(windows->input), window->view->client);
+	return !takes_focus || is_in_use(window);
 }
 
-void poop_view_open(struct poop_view *view) {
+bool poop_view_open(struct poop_view *view) {
 	struct window *window = view->window;
 	struct poop_windows *windows = window->windows;
+	if (!open_window(window))
+		return false;
 	window->is_open = true;
-	if (!open_window(window)) {
-		view->calls->give_up(view);
-		return;
-	}
 	window->pulled = 0;
 	window->has_start = false; // for the first time only
 	bool is_elsewhere = waits_elsewhere(window);
@@ -378,6 +388,7 @@ void poop_view_open(struct poop_view *view) {
 	if (ask(window).wants_fullscreen && (!is_elsewhere || may_cover(window)))
 		cover_monitor(window);
 	update(windows);
+	return true;
 }
 
 void poop_view_close(struct poop_view *view) {
@@ -391,9 +402,10 @@ void poop_view_close(struct poop_view *view) {
 void poop_view_expect(struct poop_view *view) {
 	struct window *window = view->window;
 	struct poop_starts *starts = window->windows->starts;
-	if (poop_starts_is_first(starts, view->client) && !window->has_start)
+	if (poop_starts_is_first(starts, view->client, view->pid) &&
+		!window->has_start)
 		window->has_start =
-			poop_starts_trace(starts, view->client, &window->start);
+			poop_starts_trace(starts, view->pid, &window->start);
 }
 
 struct poop_view_plan poop_view_make_plan(const struct poop_view *view) {
@@ -544,8 +556,34 @@ static bool take(struct window *window, unsigned sides) {
 
 void poop_view_take(struct poop_view *view, uint32_t serial, unsigned sides) {
 	struct window *window = view->window;
-	if (poop_input_is_held(window->windows->input, view->client, serial))
+	const struct poop_input *input = window->windows->input;
+	bool is_held = poop_input_is_held(input, view->client, serial);
+	if (view->has_company)
+		is_held = poop_input_is_pressed(input, view->surface);
+	if (is_held)
 		(void)take(window, sides);
+}
+
+void poop_view_resize(struct poop_view *view, int width, int height) {
+	const struct window *window = view->window;
+	if (poop_desk_resize(window->windows->desk, window->id, 0,
+			poop_frame_length(width, BORDER),
+			poop_frame_length(height, BORDER)))
+		update(window->windows);
+}
+
+// Gives it the focus, or only marks it.
+static void call_for_user(struct window *window, bool gets_focus) {
+	struct poop_windows *windows = window->windows;
+	if (gets_focus)
+		(void)poop_desk_focus(windows->desk, window->id);
+	else
+		window->wants_attention = window != windows->focused;
+	update(windows);
+}
+
+void poop_view_ask_for_focus(struct poop_view *view) {
+	call_for_user(view->window, is_in_use(view->window));
 }
 
 // Creates what a window consists of on the screen. update() gives it a place.
@@ -594,6 +632,10 @@ bool poop_windows_add(struct poop_windows *windows, struct poop_view *view) {
 	return true;
 }
 
+struct wlr_scene_tree *poop_windows_popups(const struct poop_windows *windows) {
+	return windows->popups;
+}
+
 void poop_windows_remove(struct poop_view *view) {
 	wl_list_remove(&view->window->link);
 	destroy_scene(view->window);
@@ -632,11 +674,7 @@ static void handle_activation(void *data, struct wlr_surface *surface,
 		// A shell can pass on the one of its terminal, so it counts once.
 		if (ticket != NULL)
 			ticket->is_used = true;
-		if (is_wanted)
-			(void)poop_desk_focus(windows->desk, window->id);
-		else
-			window->wants_attention = window != windows->focused;
-		update(windows);
+		call_for_user(window, is_wanted);
 		return;
 	}
 }
@@ -738,7 +776,9 @@ enum poop_error poop_windows_create(struct poop_windows **out,
 			wlr_tearing_control_manager_v1_create(display, TEARING_VERSION);
 	if (windows->tearing != NULL)
 		windows->xdg = poop_xdg_windows_create(display, windows, layout);
-	if (windows->xdg == NULL) {
+	if (windows->xdg != NULL)
+		windows->x11 = poop_x11_windows_create(display, windows);
+	if (windows->x11 == NULL) {
 		poop_windows_destroy(windows);
 		return POOP_ERR_MEMORY;
 	}
@@ -923,6 +963,7 @@ void poop_windows_destroy(struct poop_windows *windows) {
 	if (windows == NULL)
 		return;
 	wl_list_remove(&windows->layout_change.link);
+	poop_x11_windows_destroy(windows->x11);
 	poop_xdg_windows_destroy(windows->xdg);
 	struct monitor *monitor = NULL;
 	struct monitor *next = NULL;

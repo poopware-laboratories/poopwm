@@ -41,13 +41,15 @@ const char *poop_starts_note_from(
 struct poop_ticket *poop_starts_find(
 	struct poop_starts *starts, const char *text);
 
-// Whether this is the first window of the app. Call it once for each.
-bool poop_starts_is_first(struct poop_starts *starts, struct wl_client *client);
+// Whether this is the first window of the process that talks through this
+// client. Call it once for each.
+bool poop_starts_is_first(
+	struct poop_starts *starts, struct wl_client *client, pid_t pid);
 
 // Finds out where an app without a ticket was started: on the workspace of the
 // terminal, for example. Or else it can be one that we have started. False if
 // nothing is known.
-bool poop_starts_trace(struct poop_starts *starts, struct wl_client *client,
-	struct poop_workspace *place);
+bool poop_starts_trace(
+	struct poop_starts *starts, pid_t pid, struct poop_workspace *place);
 
 #endif

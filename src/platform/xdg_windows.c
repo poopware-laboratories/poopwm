@@ -99,23 +99,19 @@ static void send_close(struct poop_view *view) {
 	wlr_xdg_toplevel_send_close(toplevel_of(view));
 }
 
-static void give_up(struct poop_view *view) {
-	wl_resource_post_no_memory(toplevel_of(view)->resource);
-}
-
 static const struct poop_view_calls calls = {
 	.ask = ask,
 	.place = place,
 	.set_focus = set_focus,
 	.set_resizing = set_resizing,
 	.close = send_close,
-	.give_up = give_up,
 };
 
 static void handle_map(struct wl_listener *listener, void *data) {
 	(void)data;
 	struct xdg_window *window = wl_container_of(listener, window, map);
-	poop_view_open(&window->view);
+	if (!poop_view_open(&window->view))
+		wl_resource_post_no_memory(window->toplevel->resource);
 }
 
 static void handle_unmap(struct wl_listener *listener, void *data) {

@@ -23,6 +23,7 @@ struct poop_view;
 struct poop_view_wishes {
 	struct poop_rect picture; // the part of its surface that is the window
 	struct poop_limits limits; // of its size, without our border. 0 for none
+	bool floats; // it is made for a size of its own, whatever the limits are
 	const struct poop_view *owner; // which it is a dialog of, or NULL
 	bool blocks_owner; // until somebody has answered it
 	bool wants_fullscreen;
@@ -40,15 +41,14 @@ struct poop_view_calls {
 	// The user pulls at its sides, so it can draw something simpler.
 	void (*set_resizing)(struct poop_view *view, bool is_resizing);
 	void (*close)(struct poop_view *view);
-	// There is no memory for it, so it has to end.
-	void (*give_up)(struct poop_view *view);
 };
 
 struct poop_view {
 	// To fill in before poop_windows_add().
 	const struct poop_view_calls *calls;
 	struct wl_client *client;
-	pid_t pid;
+	pid_t pid; // of the app, or 0 if nobody knows
+	bool has_company; // other apps talk through this client, too
 	struct wlr_surface *surface; // or NULL as long as it is not open
 	// What the app draws, in the tree below, or NULL. Its origin is that of the
 	// surface.
@@ -70,6 +70,10 @@ struct poop_view_plan {
 // The window has no place until it opens. False without memory.
 bool poop_windows_add(struct poop_windows *windows, struct poop_view *view);
 
+// Above all windows, for menus that belong to none. Its origin is that of the
+// layout.
+struct wlr_scene_tree *poop_windows_popups(const struct poop_windows *windows);
+
 // It has to be closed before. What is left in its trees goes with it.
 void poop_windows_remove(struct poop_view *view);
 
@@ -79,8 +83,8 @@ void poop_view_expect(struct poop_view *view);
 // Also tells the surface at which scale to draw, if there is one.
 struct poop_view_plan poop_view_make_plan(const struct poop_view *view);
 
-// It has its first picture.
-void poop_view_open(struct poop_view *view);
+// It has its first picture. False without memory, and then it stays closed.
+bool poop_view_open(struct poop_view *view);
 
 // It can open again later.
 void poop_view_close(struct poop_view *view);
@@ -91,9 +95,16 @@ void poop_view_drawn(struct poop_view *view);
 // It wants to be fullscreen now, or not any more, while it is open.
 void poop_view_change_fullscreen(struct poop_view *view);
 
+// The app wants another size, while it is open. A tile stays as it is.
+void poop_view_resize(struct poop_view *view, int width, int height);
+
+// The app wants the focus, while it is open. It only gets that if the user is
+// busy with this app. Otherwise it could take the keys while they type.
+void poop_view_ask_for_focus(struct poop_view *view);
+
 // The app wants the mouse to move it, or to resize it if there are sides. It
 // can only have that if the user holds a button in it, and if the serial is
-// from that.
+// from that. Clients with several apps have no serials.
 void poop_view_take(struct poop_view *view, uint32_t serial, unsigned sides);
 
 #endif

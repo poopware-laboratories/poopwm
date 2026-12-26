@@ -156,6 +156,13 @@ bool poop_input_is_held(const struct poop_input *input,
 		wlr_seat_validate_pointer_grab_serial(seat, NULL, serial);
 }
 
+bool poop_input_is_pressed(
+	const struct poop_input *input, const struct wlr_surface *surface) {
+	const struct wlr_seat *seat = input->seat;
+	return seat->drag == NULL && seat->pointer_state.button_count > 0 &&
+		seat->pointer_state.focused_surface == surface;
+}
+
 void poop_input_grab(
 	struct poop_input *input, const struct poop_grab *grab, const char *shape) {
 	poop_pointers_grab(input->pointers, grab, shape);
