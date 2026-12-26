@@ -25,10 +25,10 @@ import wrap
 from building import (
     DEBUG,
     JOBS,
+    MORE_PATIENCE,
     POLITELY,
     ROOT,
     SANITIZER_GROUPS,
-    SANITIZER_PATIENCE,
     SANITIZERS,
     CommandFailed,
     build_env,
@@ -88,6 +88,20 @@ def share_subprojects(tree):
     return is_outdated
 
 
+def read_results(log):
+    """Returns the result of each test, and which programs were ended because of the time limit.
+
+    What such a program has not run yet has no result."""
+    results, late = {}, []
+    if log.exists():
+        for line in log.read_text().splitlines():
+            program = json.loads(line)
+            results.update(tdd.parse_tap(program.get("stdout", "")))
+            if program.get("result") == "TIMEOUT":
+                late.append(program["name"])
+    return results, late
+
+
 def replay_run(tree):
     """Builds another checkout and returns the result of each of its tests."""
     build = tree.parent / "build"
@@ -102,11 +116,10 @@ def replay_run(tree):
     log.unlink(missing_ok=True)
     # Red commits fail on purpose. The log says which tests did.
     with contextlib.suppress(CommandFailed):
-        run_tests(build, quiet=True)
-    results = {}
-    if log.exists():
-        for line in log.read_text().splitlines():
-            results.update(tdd.parse_tap(json.loads(line).get("stdout", "")))
+        run_tests(build, quiet=True, patience=MORE_PATIENCE)
+    results, late = read_results(log)
+    if late:
+        print(f"tdd: ended after the time limit: {', '.join(late)}", file=sys.stderr)
     return results
 
 
@@ -269,7 +282,7 @@ def cmd_sanitize(args):
         compile_all(build, quiet=True)
         run_tests(
             build,
-            patience=SANITIZER_PATIENCE,
+            patience=MORE_PATIENCE,
             ASAN_OPTIONS="detect_leaks=1",
             UBSAN_OPTIONS=f"halt_on_error=1:print_stacktrace=1:suppressions={UBSAN_EXCEPTIONS}",
             TSAN_OPTIONS=f"halt_on_error=1:suppressions={TSAN_EXCEPTIONS}",

@@ -63,9 +63,9 @@ JOBS = available_cores()
 POLITELY = ("nice", "-n", "15")
 # The long tests wait for most of their time, so there can be more of them than cores.
 TESTS_AT_ONCE = 3 * JOBS
-# Tests compute several times as much with a sanitizer. A limit is there to end a test that
-# hangs, not one that is slow.
-SANITIZER_PATIENCE = 4
+# Tests compute several times as much with a sanitizer, and a replay runs whole suites at once.
+# A limit is there to end a test that hangs, not one that is slow.
+MORE_PATIENCE = 4
 
 
 class CommandFailed(Exception):

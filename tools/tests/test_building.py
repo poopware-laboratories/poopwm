@@ -1,5 +1,6 @@
 """Tests for tools/building.py, and for how tools/dev uses it."""
 
+import json
 import os
 import shutil
 import subprocess
@@ -127,6 +128,38 @@ class ShareSubprojectsTest(unittest.TestCase):
         self.link.mkdir()
         self.assertTrue(dev.share_subprojects(self.tree))
         self.assertTrue(self.link.is_symlink())
+
+
+class ReadResultsTest(unittest.TestCase):
+    """Tests without a result have to be explained, or somebody looks for a crash."""
+
+    def read(self, *programs):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "testlog.json"
+            log.write_text("".join(json.dumps(program) + "\n" for program in programs))
+            return dev.read_results(log)
+
+    def test_collects_those_of_all_programs(self):
+        results, late = self.read(
+            {"name": "one", "result": "OK", "stdout": "ok 1 - a__normal__b\n"},
+            {"name": "two", "result": "FAIL", "stdout": "not ok 1 - a__edge__c\n"},
+        )
+        self.assertEqual(results, {"a__normal__b": "pass", "a__edge__c": "fail"})
+        self.assertEqual(late, [])
+
+    def test_a_program_without_output_has_none(self):
+        self.assertEqual(self.read({"name": "one", "result": "OK"}), ({}, []))
+
+    def test_names_programs_that_ran_out_of_time(self):
+        results, late = self.read(
+            {"name": "one", "result": "TIMEOUT", "stdout": "ok 1 - a__normal__b\n"},
+            {"name": "two", "result": "OK", "stdout": ""},
+        )
+        self.assertEqual(results, {"a__normal__b": "pass"})
+        self.assertEqual(late, ["one"])
+
+    def test_a_build_without_tests_has_none(self):
+        self.assertEqual(dev.read_results(Path("/nonexistent/testlog.json")), ({}, []))
 
 
 if __name__ == "__main__":
