@@ -48,6 +48,15 @@ work on a 60 % keyboard.
 A click also focuses a window, and the app gets it, too. Moving the mouse alone doesn't.
 Dialogs, and windows that can't be resized, float from the start.
 
+The mouse arranges windows that float:
+
+| Hold | Does |
+|---|---|
+| Super and the left button | Move the window. It stays on the monitor where the mouse is |
+| Super and the right button | Resize it. The closest corner or side follows the mouse |
+
+Title bars and edges that an app draws itself work as well.
+
 The environment decides about the rest, for example in `~/.profile`:
 
 | Variable | Sets |
