@@ -179,6 +179,8 @@ if 'memory' not in get_option('b_sanitize')
 	x11_exe = executable(
 		'poopwm-x11',
 		'x11.c',
+		'x11/helper.c',
+		'x11/manager.c',
 		x11_client_protocol,
 		c_args: session_c_args,
 		dependencies: [
