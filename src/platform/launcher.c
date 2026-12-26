@@ -26,6 +26,12 @@ bool poop_launcher_send(int fd, const char *const argv[]) {
 		send(fd, data, length, MSG_NOSIGNAL) == (ssize_t)length;
 }
 
+bool poop_launcher_send_token(int fd, const char *token) {
+	(void)fd;
+	(void)token;
+	return false;
+}
+
 enum poop_launcher_answer poop_launcher_receive(
 	int fd, struct poop_launcher_request *request) {
 	ssize_t length = recv(fd, request->data, sizeof(request->data), 0);

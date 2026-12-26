@@ -63,12 +63,63 @@ POOP_TEST(launch, failure, refuses_what_starts_nothing) {
 	assert_false(poop_launch_decode(unfinished, sizeof(unfinished), argv));
 }
 
+POOP_TEST(launch_token, normal, arrives_as_it_was) {
+	char data[16];
+	size_t length = poop_launch_encode_token("abc", data, sizeof(data));
+	assert_int_equal(length, 5);
+	assert_memory_equal(data, "\0abc", 5);
+	const char *token = poop_launch_decode_token(data, length);
+	assert_non_null(token);
+	assert_string_equal(token, "abc");
+}
+
+POOP_TEST(launch_token, edge, has_a_limit) {
+	char token[POOP_LAUNCH_TOKEN_SIZE + 1];
+	memset(token, 'a', sizeof(token) - 1);
+	token[sizeof(token) - 1] = '\0';
+	char data[POOP_LAUNCH_TOKEN_SIZE + 8];
+	assert_int_equal(poop_launch_encode_token(token, data, sizeof(data)), 0);
+	const char *longest = token + 1;
+	size_t length = poop_launch_encode_token(longest, data, sizeof(data));
+	assert_int_equal(length, POOP_LAUNCH_TOKEN_SIZE + 1);
+	assert_string_equal(poop_launch_decode_token(data, length), longest);
+	assert_int_equal(poop_launch_encode_token(longest, data, length - 1), 0);
+	memset(data + length - 1, 'a', 2);
+	data[length] = '\0';
+	assert_null(poop_launch_decode_token(data, length + 1));
+}
+
+// A session from before an update knows only requests.
+POOP_TEST(launch_token, edge, is_no_request) {
+	char data[16];
+	size_t length = poop_launch_encode_token("abc", data, sizeof(data));
+	assert_int_equal(length, 5);
+	char *argv[POOP_LAUNCH_ARGUMENTS + 1];
+	assert_false(poop_launch_decode(data, length, argv));
+}
+
+POOP_TEST(launch_token, failure, refuses_anything_else) {
+	char data[16];
+	assert_int_equal(poop_launch_encode_token("a", data, sizeof(data)), 3);
+	assert_non_null(poop_launch_decode_token(data, 3));
+	assert_int_equal(poop_launch_encode_token("", data, sizeof(data)), 0);
+	assert_null(poop_launch_decode_token("\0a", 2));
+	assert_null(poop_launch_decode_token("\0\0", 2));
+	assert_null(poop_launch_decode_token("\0a\0b", 5));
+	assert_null(poop_launch_decode_token("foot", 5));
+	assert_null(poop_launch_decode_token("", 0));
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(launch, normal, arguments_arrive_as_they_were),
 		POOP_CASE(launch, edge, takes_as_many_as_allowed),
 		POOP_CASE(launch, edge, fills_the_message_to_the_last_byte),
 		POOP_CASE(launch, failure, refuses_what_starts_nothing),
+		POOP_CASE(launch_token, normal, arrives_as_it_was),
+		POOP_CASE(launch_token, edge, has_a_limit),
+		POOP_CASE(launch_token, edge, is_no_request),
+		POOP_CASE(launch_token, failure, refuses_anything_else),
 	};
 	return POOP_RUN(cases);
 }

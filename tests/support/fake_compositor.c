@@ -65,7 +65,7 @@ static void announce(int argc, char *argv[], bool wants_priority) {
 }
 
 // Asks for the app in $FAKE_LAUNCH, with a "|" after each argument but the
-// last.
+// last. $FAKE_TOKEN is for that app only, so another one follows without it.
 static void ask_for_app(int argc, char *argv[]) {
 	const char *request = getenv("FAKE_LAUNCH");
 	int fd = descriptor(argc, argv, "--launch-fd");
@@ -77,6 +77,13 @@ static void ask_for_app(int argc, char *argv[]) {
 	for (size_t i = 0; i < length; i++)
 		if (data[i] == '|')
 			data[i] = '\0';
+	const char *token = getenv("FAKE_TOKEN");
+	if (token != NULL) {
+		char message[64] = "";
+		(void)snprintf(message + 1, sizeof(message) - 1, "%s", token);
+		(void)!send(fd, message, strlen(token) + 2, 0);
+		(void)!send(fd, data, length, 0);
+	}
 	(void)!send(fd, data, length, 0);
 }
 

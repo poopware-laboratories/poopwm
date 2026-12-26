@@ -32,3 +32,16 @@ bool poop_launch_decode(
 	argv[count] = NULL;
 	return true;
 }
+
+size_t poop_launch_encode_token(const char *token, char *out, size_t size) {
+	(void)token;
+	(void)out;
+	(void)size;
+	return 0;
+}
+
+const char *poop_launch_decode_token(const char *data, size_t length) {
+	(void)data;
+	(void)length;
+	return NULL;
+}
