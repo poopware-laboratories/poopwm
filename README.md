@@ -13,19 +13,20 @@ can log in to and use. See [versions](docs/decisions/0008-semantic-versioning.md
 You need the packages listed in [CONTRIBUTING.md](CONTRIBUTING.md#set-up).
 
 ```sh
-tools/dev build
-WLR_BACKENDS=headless build/debug/src/poopwm
+make run
 ```
 
-To see it recover from crashes, run it in a session:
+This builds PoopWM and opens it in a window of your Wayland or X11 desktop, until Ctrl+C.
+Nothing gets installed. It prints the name of its socket, so
+`WAYLAND_DISPLAY=wayland-1 foot` opens an app in it, with the name that you see.
 
-```sh
-WLR_BACKENDS=headless build/debug/src/poopwm-session --compositor build/debug/src/poopwm
-```
+**Shortcuts of your desktop come first,** so those that it has on Super too don't reach
+PoopWM. Turn them off meanwhile, for example with a `mode` of its own in Sway.
 
-It prints the socket name for clients and runs until Ctrl+C. Without
-`WLR_BACKENDS` it connects to your current Wayland or X11 session and opens in a
-window. It refuses to start on a bare TTY, because it can't switch to another one yet.
+`WLR_BACKENDS=headless make run` needs no desktop and draws nothing. On a bare TTY, PoopWM
+refuses to start, because it can't switch to another one yet.
+
+`make` lists what else there is.
 
 ## Shortcuts
 

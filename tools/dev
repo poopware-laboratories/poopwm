@@ -16,6 +16,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 
+import clean
 import commits
 import install
 import release
@@ -110,6 +111,28 @@ def replay_run(tree):
 
 def cmd_build(_args):
     compile_all(configure("debug", DEBUG))
+
+
+def cmd_run(_args):
+    build = configure("debug", DEBUG)
+    compile_all(build)
+    session, compositor = build / "src" / "poopwm-session", build / "src" / "poopwm"
+    # It takes our place, so that it gets Ctrl+C and gives the exit status.
+    command = [str(session), "--compositor", str(compositor)]
+    os.execv(session, command)  # noqa: S606, no shell is needed
+
+
+def cmd_clean(args):
+    size = clean.remove_builds(ROOT)
+    kept = []
+    if args.downloads:
+        downloaded, kept = clean.remove_downloads(ROOT)
+        size += downloaded
+    print(f"clean: removed {clean.readable(size)}")
+    for path, reason in kept:
+        print(f"clean: kept {path.relative_to(ROOT)}, because it {reason}")
+    if kept:
+        print("clean: delete it yourself if you don't need that")
 
 
 def cmd_test(args):
@@ -374,10 +397,17 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
     for name, function, text in (
         ("build", cmd_build, "build for debugging into build/debug"),
+        ("run", cmd_run, "build, then run a session in a window of your desktop"),
         ("lint", cmd_lint, "check the format and quality of C, Python, Meson, shell and workflows"),
         ("format", cmd_format, "fix the format of C, Python, Meson and shell files"),
     ):
         commands.add_parser(name, help=text, description=text).set_defaults(function=function)
+    text = "remove everything that was built"
+    command = commands.add_parser("clean", help=text, description=text)
+    command.add_argument(
+        "--downloads", action="store_true", help="also remove the downloaded libraries"
+    )
+    command.set_defaults(function=cmd_clean)
     text = "build, then run all tests"
     command = commands.add_parser("test", help=text, description=text)
     command.add_argument("--no-dbus", action="store_true", help="build without D-Bus support")
