@@ -346,14 +346,18 @@ program may use those, except in a sandbox: there, an app has to ask through a p
 
 ### Windows
 
-Three parts work together:
+Four parts work together:
 
 | Part | Knows |
 |---|---|
-| `src/platform/windows.c` | The apps' windows. It asks the desk what to do and draws the answer |
+| `src/platform/xdg_windows.c` | How Wayland apps talk about their windows, with `xdg-shell` |
+| `src/platform/windows.c` | All windows, whatever protocol they come from. It asks the desk what to do and draws the answer |
 | `src/core/desk.c` | Which window is on which monitor and [workspace](#workspaces), which ones float, and which one has the focus |
 | `src/core/layout.c` | How the windows of one workspace share the monitor |
 
+- **Between the first two** is `include/poopwm/platform/view.h`. A protocol fills in what an
+  app wants, and gets told where its window is. So another kind of app needs a file of its
+  own, but no change to focus, tiles or workspaces.
 - **What apps can draw with** is in `src/platform/surfaces.c`: pictures in shared memory or
   on the GPU, in any size, areas of one color, transparency, and [color spaces](#colors).
 - **Each window** has a tile, or [floats](#floating-windows). A border of 2 pixels goes around it on the inside, and the app
