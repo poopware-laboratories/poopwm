@@ -3,6 +3,7 @@
 #include "poopwm/core/error.h"
 
 #include <wayland-server-core.h>
+#include <wayland-server-protocol.h>
 #include <wayland-util.h>
 #include <wlr/types/wlr_data_device.h>
 #include <wlr/types/wlr_scene.h>
@@ -28,6 +29,7 @@ struct poop_drags {
 	struct wl_listener destroy;
 	struct wl_listener app_destroy;
 	struct wl_listener grab_begin;
+	struct wl_listener focus;
 };
 
 static void show_picture(struct poop_drags *drags) {
@@ -46,6 +48,7 @@ static void handle_destroy(struct wl_listener *listener, void *data) {
 	wl_list_remove(&drags->destroy.link);
 	wl_list_remove(&drags->app_destroy.link);
 	wl_list_remove(&drags->grab_begin.link);
+	wl_list_remove(&drags->focus.link);
 	drags->ended(drags->data);
 }
 
@@ -72,6 +75,20 @@ static void handle_grab_begin(struct wl_listener *listener, void *data) {
 		end_drag(drags->drag);
 }
 
+// Whoever is below the cursor now has not answered yet. wlroots takes that into
+// account, but doesn't tell the app that drags.
+static void handle_focus(struct wl_listener *listener, void *data) {
+	(void)data;
+	const struct poop_drags *drags = wl_container_of(listener, drags, focus);
+	const struct wlr_drag *drag = drags->drag;
+	if (drag->source == NULL || drag->cancelling) // or dropped
+		return;
+	wlr_data_source_accept(drag->source, 0, NULL);
+	if (drag->focus == NULL)
+		wlr_data_source_dnd_action(
+			drag->source, WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE);
+}
+
 static void handle_request_start(struct wl_listener *listener, void *data) {
 	struct poop_drags *drags = wl_container_of(listener, drags, request_start);
 	const struct wlr_seat_request_start_drag_event *event = data;
@@ -92,6 +109,8 @@ static void handle_request_start(struct wl_listener *listener, void *data) {
 	wl_signal_add(&drag->seat_client->events.destroy, &drags->app_destroy);
 	drags->grab_begin.notify = handle_grab_begin;
 	wl_signal_add(&drags->seat->events.pointer_grab_begin, &drags->grab_begin);
+	drags->focus.notify = handle_focus;
+	wl_signal_add(&drag->events.focus, &drags->focus);
 	if (drag->icon != NULL)
 		show_picture(drags);
 	wlr_seat_start_pointer_drag(drags->seat, drag, event->serial);
