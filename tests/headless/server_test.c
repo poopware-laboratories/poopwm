@@ -5,6 +5,7 @@
 #include "devices.h"
 #include "extras.h"
 #include "poop_test.h"
+#include "screen.h"
 
 #include "poopwm/core/error.h"
 #include "poopwm/core/sync.h"
@@ -352,6 +353,20 @@ POOP_TEST(server_outputs, normal, a_new_output_is_switched_on_and_drawn) {
 	output_commits = 0;
 	wl_signal_emit_mutable(&output->events.frame, output);
 	assert_int_equal(output_commits, 1);
+	poop_server_destroy(server);
+}
+
+POOP_TEST(server_outputs, normal, a_monitor_is_as_fast_as_it_can_be) {
+	struct poop_server *server = start_with_monitors();
+	struct poop_screen screen;
+	poop_screen_init(&screen, only_backend(), last_loop);
+	poop_screen_add_mode(&screen, 640, 360, 60000)->preferred = true;
+	poop_screen_add_mode(&screen, 640, 360, 180000);
+	wl_signal_emit_mutable(&last_backend->events.new_output, &screen.output);
+	assert_true(screen.output.enabled);
+	assert_int_equal(screen.output.refresh, 180000);
+	assert_non_null(wlr_scene_get_scene_output(last_scene, &screen.output));
+	wlr_output_destroy(&screen.output);
 	poop_server_destroy(server);
 }
 
@@ -1005,6 +1020,7 @@ int main(void) {
 		POOP_CASE(server_sync, failure, server_works_without_the_global),
 		POOP_CASE(
 			server_outputs, normal, a_new_output_is_switched_on_and_drawn),
+		POOP_CASE(server_outputs, normal, a_monitor_is_as_fast_as_it_can_be),
 		POOP_CASE(server_outputs, edge, each_output_gets_its_own_place),
 		POOP_CASE(server_outputs, edge, a_requested_state_is_applied),
 		POOP_CASE(server_outputs, edge, a_removed_output_is_forgotten),

@@ -1,0 +1,27 @@
+// A pretended monitor that has modes, as real ones do. Those of the headless
+// backend have none.
+// NOLINTNEXTLINE(llvm-header-guard): it wants the path of the checkout
+#ifndef POOP_SCREEN_H
+#define POOP_SCREEN_H
+
+#include <wlr/types/wlr_output.h>
+
+struct wl_event_loop;
+struct wlr_backend;
+
+struct poop_screen {
+	struct wlr_output output;
+	struct wlr_output_mode modes[8];
+	int mode_count;
+	int limit; // in mHz: the cable is too poor for anything faster
+	int refusals; // how often that was a problem
+};
+
+// It works with every mode at first. The caller destroys its output.
+void poop_screen_init(struct poop_screen *screen, struct wlr_backend *backend,
+	struct wl_event_loop *loop);
+
+struct wlr_output_mode *poop_screen_add_mode(
+	struct poop_screen *screen, int width, int height, int refresh);
+
+#endif
