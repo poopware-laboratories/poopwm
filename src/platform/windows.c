@@ -880,6 +880,9 @@ bool poop_windows_handle(
 	case POOP_SHORTCUT_WORKSPACE_7:
 	case POOP_SHORTCUT_WORKSPACE_8:
 	case POOP_SHORTCUT_WORKSPACE_9:
+		(void)poop_desk_show_workspace(
+			desk, (int)(shortcut - POOP_SHORTCUT_WORKSPACE_1) + 1);
+		break;
 	case POOP_SHORTCUT_SEND_1:
 	case POOP_SHORTCUT_SEND_2:
 	case POOP_SHORTCUT_SEND_3:
@@ -889,6 +892,9 @@ bool poop_windows_handle(
 	case POOP_SHORTCUT_SEND_7:
 	case POOP_SHORTCUT_SEND_8:
 	case POOP_SHORTCUT_SEND_9:
+		(void)poop_desk_send_to_workspace(
+			desk, (int)(shortcut - POOP_SHORTCUT_SEND_1) + 1);
+		break;
 	case POOP_SHORTCUT_NONE:
 	case POOP_SHORTCUT_TERMINAL:
 	case POOP_SHORTCUT_QUIT:

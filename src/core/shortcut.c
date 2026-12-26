@@ -28,6 +28,13 @@ enum {
 			POOP_SHORTCUT_PUSH_##side \
 	}
 
+// Super shows a workspace, and with Shift, the window goes there.
+#define POOP_WORKSPACE_KEY(number) \
+	{'0' + (number), POOP_MODIFIER_LOGO, POOP_SHORTCUT_WORKSPACE_##number}, { \
+		'0' + (number), POOP_MODIFIER_LOGO | POOP_MODIFIER_SHIFT, \
+			POOP_SHORTCUT_SEND_##number \
+	}
+
 static const struct {
 	uint32_t symbol;
 	unsigned modifiers;
@@ -50,6 +57,15 @@ static const struct {
 		POOP_SHORTCUT_TOGGLE_FLOATING},
 	{' ', POOP_MODIFIER_LOGO, POOP_SHORTCUT_SWITCH_FOCUS},
 	{'f', POOP_MODIFIER_LOGO, POOP_SHORTCUT_TOGGLE_FULLSCREEN},
+	POOP_WORKSPACE_KEY(1),
+	POOP_WORKSPACE_KEY(2),
+	POOP_WORKSPACE_KEY(3),
+	POOP_WORKSPACE_KEY(4),
+	POOP_WORKSPACE_KEY(5),
+	POOP_WORKSPACE_KEY(6),
+	POOP_WORKSPACE_KEY(7),
+	POOP_WORKSPACE_KEY(8),
+	POOP_WORKSPACE_KEY(9),
 };
 
 enum poop_shortcut poop_shortcut_find(uint32_t symbol, unsigned modifiers) {
