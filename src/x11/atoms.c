@@ -36,6 +36,18 @@ static const char *const names[POOP_ATOM_COUNT] = {
 	[POOP_ATOM_WM_S0] = "WM_S0",
 	[POOP_ATOM_WM_STATE] = "WM_STATE",
 	[POOP_ATOM_WM_TAKE_FOCUS] = "WM_TAKE_FOCUS",
+	[POOP_ATOM_XDND_ACTION_ASK] = "XdndActionAsk",
+	[POOP_ATOM_XDND_ACTION_COPY] = "XdndActionCopy",
+	[POOP_ATOM_XDND_ACTION_MOVE] = "XdndActionMove",
+	[POOP_ATOM_XDND_AWARE] = "XdndAware",
+	[POOP_ATOM_XDND_DROP] = "XdndDrop",
+	[POOP_ATOM_XDND_ENTER] = "XdndEnter",
+	[POOP_ATOM_XDND_FINISHED] = "XdndFinished",
+	[POOP_ATOM_XDND_LEAVE] = "XdndLeave",
+	[POOP_ATOM_XDND_POSITION] = "XdndPosition",
+	[POOP_ATOM_XDND_SELECTION] = "XdndSelection",
+	[POOP_ATOM_XDND_STATUS] = "XdndStatus",
+	[POOP_ATOM_XDND_TYPE_LIST] = "XdndTypeList",
 };
 
 bool poop_atoms_learn(xcb_connection_t *x11, struct poop_atoms *atoms) {

@@ -101,7 +101,8 @@ static void point(struct poop_pointers *pointers, uint32_t time) {
 	if (!is_held(seat)) {
 		double x = 0;
 		double y = 0;
-		struct wlr_surface *surface = find_surface(pointers, &x, &y);
+		struct wlr_surface *surface =
+			poop_drags_find(pointers->drags, find_surface(pointers, &x, &y));
 		if (surface == NULL) {
 			show_usual_cursor(pointers);
 			wlr_seat_pointer_notify_clear_focus(seat);

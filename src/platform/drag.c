@@ -17,6 +17,8 @@ struct poop_drags {
 	struct wlr_scene *scene;
 	void (*ended)(void *data);
 	void *data;
+	poop_drop_finder *find; // or NULL
+	void *find_data;
 	double x; // of the cursor
 	double y;
 	struct wlr_drag *drag; // or NULL
@@ -110,6 +112,19 @@ enum poop_error poop_drags_create(struct poop_drags **out,
 	wl_signal_add(&seat->events.request_start_drag, &drags->request_start);
 	*out = drags;
 	return POOP_OK;
+}
+
+void poop_drags_set_finder(
+	struct poop_drags *drags, poop_drop_finder *find, void *data) {
+	drags->find = find;
+	drags->find_data = data;
+}
+
+struct wlr_surface *poop_drags_find(
+	const struct poop_drags *drags, struct wlr_surface *surface) {
+	if (drags->drag == NULL || drags->find == NULL || surface == NULL)
+		return surface;
+	return drags->find(drags->find_data, surface);
 }
 
 void poop_drags_move(struct poop_drags *drags, double x, double y) {

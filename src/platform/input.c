@@ -163,6 +163,11 @@ bool poop_input_is_pressed(
 		seat->pointer_state.focused_surface == surface;
 }
 
+void poop_input_set_drop_finder(
+	struct poop_input *input, poop_drop_finder *find, void *data) {
+	poop_drags_set_finder(input->drags, find, data);
+}
+
 void poop_input_grab(
 	struct poop_input *input, const struct poop_grab *grab, const char *shape) {
 	poop_pointers_grab(input->pointers, grab, shape);
