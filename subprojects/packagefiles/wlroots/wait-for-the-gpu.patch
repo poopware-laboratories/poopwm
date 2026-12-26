@@ -1,0 +1,122 @@
+logind announces that a session is active before it makes it the DRM master. If wlroots
+looks for monitors in between, the kernel refuses every mode, and the monitor gets a wrong
+one or stays dark. Now wlroots asks until it is the master, for a second at most.
+
+diff --git a/backend/drm/backend.c b/backend/drm/backend.c
+index 8f00fc31..0d350ae6 100644
+--- a/backend/drm/backend.c
++++ b/backend/drm/backend.c
+@@ -13,6 +13,9 @@
+ #include "backend/drm/fb.h"
+ #include "render/drm_format_set.h"
+ 
++#define MASTER_RETRY_MS 2
++#define MASTER_RETRIES 500
++
+ struct wlr_drm_backend *get_drm_backend_from_backend(
+ 		struct wlr_backend *wlr_backend) {
+ 	assert(wlr_backend_is_drm(wlr_backend));
+@@ -66,6 +69,7 @@ static void backend_destroy(struct wlr_backend *backend) {
+ 
+ 	free(drm->name);
+ 	wlr_session_close_file(drm->session, drm->dev);
++	wl_event_source_remove(drm->master_timer);
+ 	wl_event_source_remove(drm->drm_event);
+ 	free(drm);
+ }
+@@ -104,6 +108,25 @@ struct wlr_backend *wlr_drm_backend_get_parent(struct wlr_backend *backend) {
+ 	return drm->parent ? &drm->parent->backend : NULL;
+ }
+ 
++// logind announces that the session is active before it makes us the DRM master.
++// Until then, the kernel refuses every modeset, as if no mode would work.
++static int scan_once_master(void *data) {
++	struct wlr_drm_backend *drm = data;
++
++	if (!drmIsMaster(drm->fd)) {
++		if (drm->master_retries > 0) {
++			drm->master_retries--;
++			wl_event_source_timer_update(drm->master_timer, MASTER_RETRY_MS);
++			return 0;
++		}
++		wlr_log(WLR_ERROR, "Still not the DRM master of %s", drm->name);
++	}
++
++	drm->waits_for_master = false;
++	scan_drm_connectors(drm, NULL);
++	return 0;
++}
++
+ static void handle_session_active(struct wl_listener *listener, void *data) {
+ 	struct wlr_drm_backend *drm =
+ 		wl_container_of(listener, drm, session_active);
+@@ -112,6 +135,9 @@ static void handle_session_active(struct wl_listener *listener, void *data) {
+ 	wlr_log(WLR_INFO, "DRM FD %s", session->active ? "resumed" : "paused");
+ 
+ 	if (!session->active) {
++		drm->waits_for_master = false;
++		wl_event_source_timer_update(drm->master_timer, 0);
++
+ 		// Disconnect any active connectors so that the client will modeset and
+ 		// rerender when the session is activated again.
+ 		struct wlr_drm_connector *conn;
+@@ -123,7 +149,9 @@ static void handle_session_active(struct wl_listener *listener, void *data) {
+ 		return;
+ 	}
+ 
+-	scan_drm_connectors(drm, NULL);
++	drm->waits_for_master = true;
++	drm->master_retries = MASTER_RETRIES;
++	scan_once_master(drm);
+ }
+ 
+ static void handle_dev_change(struct wl_listener *listener, void *data) {
+@@ -136,6 +164,9 @@ static void handle_dev_change(struct wl_listener *listener, void *data) {
+ 
+ 	switch (change->type) {
+ 	case WLR_DEVICE_HOTPLUG:
++		if (drm->waits_for_master) {
++			break; // the scan is still to come
++		}
+ 		wlr_log(WLR_DEBUG, "Received hotplug event for %s", drm->name);
+ 		scan_drm_connectors(drm, &change->hotplug);
+ 		break;
+@@ -267,6 +298,14 @@ struct wlr_backend *wlr_drm_backend_create(struct wlr_session *session,
+ 		goto error_fd;
+ 	}
+ 
++	drm->master_timer = wl_event_loop_add_timer(session->event_loop,
++		scan_once_master, drm);
++	if (!drm->master_timer) {
++		wlr_log(WLR_ERROR, "Failed to create DRM master timer");
++		wl_event_source_remove(drm->drm_event);
++		goto error_fd;
++	}
++
+ 	drm->session_active.notify = handle_session_active;
+ 	wl_signal_add(&session->events.active, &drm->session_active);
+ 
+@@ -292,6 +331,7 @@ error_mgpu_renderer:
+ 	finish_drm_resources(drm);
+ error_event:
+ 	wl_list_remove(&drm->session_active.link);
++	wl_event_source_remove(drm->master_timer);
+ 	wl_event_source_remove(drm->drm_event);
+ error_fd:
+ 	wl_list_remove(&drm->dev_remove.link);
+diff --git a/include/backend/drm/drm.h b/include/backend/drm/drm.h
+index 62a44a5e..be82d17b 100644
+--- a/include/backend/drm/drm.h
++++ b/include/backend/drm/drm.h
+@@ -108,6 +108,11 @@ struct wlr_drm_backend {
+ 
+ 	struct wl_event_source *drm_event;
+ 
++	// Until logind lets us control the GPU again after a VT switch
++	struct wl_event_source *master_timer;
++	int master_retries;
++	bool waits_for_master;
++
+ 	struct wl_listener session_destroy;
+ 	struct wl_listener session_active;
+ 	struct wl_listener parent_destroy;
