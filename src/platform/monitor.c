@@ -58,3 +58,9 @@ bool poop_monitor_switch_on(struct wlr_output *output) {
 	free(modes);
 	return index >= 0;
 }
+
+bool poop_monitor_draw(struct wlr_scene_output *scene_output, bool may_vary) {
+	(void)scene_output;
+	(void)may_vary;
+	return false;
+}

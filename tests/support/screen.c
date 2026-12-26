@@ -10,21 +10,45 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+static bool has(const struct wlr_output_state *state, uint32_t field) {
+	return (state->committed & field) != 0;
+}
+
+// wlroots asks several times about the same mode, to find a buffer that fits.
 static bool test_state(
 	struct wlr_output *output, const struct wlr_output_state *state) {
 	struct poop_screen *screen = wl_container_of(output, screen, output);
-	if ((state->committed & (uint32_t)WLR_OUTPUT_STATE_MODE) == 0)
-		return true;
-	assert_int_equal(state->mode_type, WLR_OUTPUT_STATE_MODE_FIXED);
-	if (state->mode->refresh <= screen->limit)
-		return true;
-	screen->refusals++;
-	return false;
+	if (has(state, WLR_OUTPUT_STATE_MODE)) {
+		assert_int_equal(state->mode_type, WLR_OUTPUT_STATE_MODE_FIXED);
+		if (state->mode->refresh > screen->limit) {
+			if (screen->refused != state->mode)
+				screen->refusals++;
+			screen->refused = state->mode;
+			return false;
+		}
+	}
+	bool varies = has(state, WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED) &&
+		state->adaptive_sync_enabled;
+	return !varies ||
+		(output->adaptive_sync_supported && !screen->refuses_to_vary);
+}
+
+static bool commit_state(
+	struct wlr_output *output, const struct wlr_output_state *state) {
+	struct poop_screen *screen = wl_container_of(output, screen, output);
+	if (has(state, WLR_OUTPUT_STATE_ADAPTIVE_SYNC_ENABLED))
+		output->adaptive_sync_status = state->adaptive_sync_enabled
+			? WLR_OUTPUT_ADAPTIVE_SYNC_ENABLED
+			: WLR_OUTPUT_ADAPTIVE_SYNC_DISABLED;
+	if (has(state, WLR_OUTPUT_STATE_BUFFER))
+		screen->pictures++;
+	return true;
 }
 
 static const struct wlr_output_impl implementation = {
 	.destroy = wlr_output_finish,
-	.commit = test_state,
+	.test = test_state,
+	.commit = commit_state,
 };
 
 void poop_screen_init(struct poop_screen *screen, struct wlr_backend *backend,

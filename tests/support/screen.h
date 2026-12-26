@@ -6,6 +6,8 @@
 
 #include <wlr/types/wlr_output.h>
 
+#include <stdbool.h>
+
 struct wl_event_loop;
 struct wlr_backend;
 
@@ -14,7 +16,10 @@ struct poop_screen {
 	struct wlr_output_mode modes[8];
 	int mode_count;
 	int limit; // in mHz: the cable is too poor for anything faster
-	int refusals; // how often that was a problem
+	const struct wlr_output_mode *refused; // the last one because of that
+	int refusals; // how many there were
+	bool refuses_to_vary; // its refresh rate, whatever it says
+	int pictures; // how many it got
 };
 
 // It works with every mode at first. The caller destroys its output.
