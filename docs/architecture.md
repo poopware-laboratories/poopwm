@@ -395,6 +395,7 @@ They need an X server and a window manager for it. See
 | `src/x11/helper.c` | Starts Xwayland, and notices when it ends |
 | `src/x11/manager.c` | Reacts to what apps do. `traits.c` reads what they say about a window, and `src/core/x11_hints.c` knows what that means |
 | `src/x11/clipboard.c` | Connects the clipboard of X11 apps with that of all others. `from_x11.c` and `to_x11.c` carry the data |
+| `src/x11/drops.c` | Passes on what is dragged from a Wayland app over an X11 app, with the drag and drop protocol of X11, XDND |
 | `src/platform/xwayland.c` | Takes the pictures, with `xwayland-shell-v1` |
 | `src/platform/x11_windows.c` | Brings pictures and windows together, with [a protocol of ours](../protocols/poopwm-x11-v1.xml) |
 
@@ -427,13 +428,19 @@ They need an X server and a window manager for it. See
   the windows of other apps go on meanwhile.
 - **X11 apps can paste without the focus,** as clipboard managers can. Many are used that
   way, such as `xclip` in a script. In an X server, every app sees all others anyway.
+- **Something dragged over an X11 app** goes to the helper, because Xwayland takes no part in
+  that. For each window, the helper has an invisible surface. During a drag, we act as if that
+  was below the cursor instead of the picture. To the Wayland app, the helper is a target like
+  any other, and to the X11 app a source like any other.
+- **A slow X11 app** only hears of the last place, not of all on the way there. If the user
+  lets go before it has answered, the drop waits for that.
 - **`xwayland-shell-v1` is hidden** from all but X servers that the helper has connected.
   Another app could otherwise pass off its own picture as one of an X11 app.
 - **If Xwayland ends,** its windows disappear. If the helper ends, we disconnect Xwayland,
   because nobody could place or close its windows any more.
 
-**Missing:** drag and drop between X11 and Wayland apps, sharp text on monitors with a scale,
-an X server of its own for each Flatpak app, and games that switch the monitor to another
+**Missing:** drag and drop from X11 to Wayland apps, sharp text on monitors with a scale, an X
+server of its own for each Flatpak app, and games that switch the monitor to another
 resolution. Until then, an X11 app from Flatpak can read the clipboard like any other one.
 
 ### Colors
