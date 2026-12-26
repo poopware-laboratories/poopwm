@@ -27,6 +27,7 @@ from building import (
     POLITELY,
     ROOT,
     SANITIZER_GROUPS,
+    SANITIZER_PATIENCE,
     SANITIZERS,
     CommandFailed,
     build_env,
@@ -236,6 +237,7 @@ def cmd_sanitize(args):
         compile_all(build, quiet=True)
         run_tests(
             build,
+            patience=SANITIZER_PATIENCE,
             ASAN_OPTIONS="detect_leaks=1",
             UBSAN_OPTIONS=f"halt_on_error=1:print_stacktrace=1:suppressions={UBSAN_EXCEPTIONS}",
             TSAN_OPTIONS="halt_on_error=1",
