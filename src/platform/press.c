@@ -55,6 +55,13 @@ uint64_t poop_press_count(const struct poop_press *press) {
 	return press->count;
 }
 
+bool poop_press_was_in(
+	const struct poop_press *press, const struct wl_client *client) {
+	(void)press;
+	(void)client;
+	return false;
+}
+
 bool poop_press_reached(const struct poop_press *press,
 	const struct wl_client *client, uint32_t serial) {
 	// Serials start again at 0 some day, so there is no simple order.

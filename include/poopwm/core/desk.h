@@ -71,6 +71,10 @@ bool poop_desk_set_fullscreen(
 
 bool poop_desk_is_fullscreen(const struct poop_desk *desk, poop_window window);
 
+// Whether it would take the focus from another window if it became fullscreen,
+// because it would cover that.
+bool poop_desk_takes_focus(const struct poop_desk *desk, poop_window window);
+
 // Whether it is a floating window.
 bool poop_desk_floats(const struct poop_desk *desk, poop_window window);
 

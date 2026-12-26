@@ -474,6 +474,12 @@ bool poop_desk_set_fullscreen(
 	return true;
 }
 
+bool poop_desk_takes_focus(const struct poop_desk *desk, poop_window window) {
+	(void)desk;
+	(void)window;
+	return false;
+}
+
 bool poop_desk_floats(const struct poop_desk *desk, poop_window window) {
 	const struct space *space = space_of(desk, window);
 	return space != NULL && find_floating(space, window) != NULL;

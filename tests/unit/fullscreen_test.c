@@ -502,6 +502,51 @@ POOP_TEST(fullscreen_monitors, failure, a_shortage_changes_nothing) {
 	poop_desk_destroy(desk);
 }
 
+POOP_TEST(fullscreen_takes_focus, normal, from_a_window_that_it_would_cover) {
+	set_up();
+	assert_true(poop_desk_takes_focus(desk, FILM));
+	assert_false(poop_desk_takes_focus(desk, TILE)); // it has the focus
+	assert_true(poop_desk_focus(desk, FILM));
+	assert_false(poop_desk_takes_focus(desk, FILM));
+	assert_true(poop_desk_takes_focus(desk, TILE));
+	cover(FILM);
+	assert_true(poop_desk_takes_focus(desk, TILE));
+	poop_desk_destroy(desk);
+}
+
+POOP_TEST(fullscreen_takes_focus, edge, not_from_its_own_dialogs) {
+	set_up();
+	assert_true(poop_desk_open_floating(desk, DIALOG, FILM, 40, 20));
+	assert_true(poop_desk_open_floating(desk, SECOND, DIALOG, 20, 10));
+	assert_int_equal(poop_desk_focused(desk), SECOND);
+	assert_false(poop_desk_takes_focus(desk, FILM));
+	assert_false(poop_desk_takes_focus(desk, DIALOG));
+	assert_true(poop_desk_takes_focus(desk, TILE));
+	assert_true(poop_desk_focus(desk, FILM));
+	assert_true(poop_desk_takes_focus(desk, DIALOG)); // but from its owner
+	poop_desk_destroy(desk);
+}
+
+POOP_TEST(fullscreen_takes_focus, edge, not_from_another_monitor) {
+	set_up();
+	assert_true(poop_desk_takes_focus(desk, FILM));
+	assert_true(poop_desk_focus_monitor(desk, RIGHT_MONITOR));
+	assert_false(poop_desk_takes_focus(desk, FILM));
+	assert_true(poop_desk_open(desk, OTHER_TILE));
+	assert_false(poop_desk_takes_focus(desk, FILM));
+	poop_desk_destroy(desk);
+}
+
+POOP_TEST(fullscreen_takes_focus, failure, not_if_it_is_not_there) {
+	set_up();
+	assert_true(poop_desk_takes_focus(desk, FILM));
+	assert_false(poop_desk_takes_focus(desk, OTHER_TILE));
+	assert_false(poop_desk_takes_focus(desk, 0));
+	assert_true(poop_desk_close(desk, FILM));
+	assert_false(poop_desk_takes_focus(desk, FILM));
+	poop_desk_destroy(desk);
+}
+
 int main(void) {
 	const struct CMUnitTest cases[] = {
 		POOP_CASE(fullscreen, normal, covers_its_monitor),
@@ -539,6 +584,11 @@ int main(void) {
 			fullscreen_monitors, edge, covers_windows_of_an_unplugged_one),
 		POOP_CASE(fullscreen_monitors, edge, waits_for_the_next_one),
 		POOP_CASE(fullscreen_monitors, failure, a_shortage_changes_nothing),
+		POOP_CASE(
+			fullscreen_takes_focus, normal, from_a_window_that_it_would_cover),
+		POOP_CASE(fullscreen_takes_focus, edge, not_from_its_own_dialogs),
+		POOP_CASE(fullscreen_takes_focus, edge, not_from_another_monitor),
+		POOP_CASE(fullscreen_takes_focus, failure, not_if_it_is_not_there),
 	};
 	return POOP_RUN(cases);
 }

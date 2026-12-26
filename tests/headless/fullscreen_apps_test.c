@@ -61,6 +61,20 @@ static void follow(struct poop_app_window *window) {
 	poop_app_draw(window, window->width, window->height);
 }
 
+static void click(int x, int y) {
+	poop_move_mouse_home(0);
+	poop_move_mouse(0, x, y);
+	poop_press_button(0);
+	poop_release_button(0);
+	poop_app_sync(&app);
+}
+
+// Whether the border at the left side calls for the user.
+static bool is_left_border_loud(void) {
+	uint32_t color = color_at(0, 50);
+	return color >> 16U > 0xc0 && (color & 0xffU) < 0x40;
+}
+
 static void use_shortcut(uint32_t key) {
 	poop_press(0, KEY_LEFTMETA);
 	poop_tap(0, key);
@@ -74,6 +88,7 @@ POOP_TEST(fullscreen_app, normal, covers_the_monitor_without_a_border) {
 	struct poop_app_window other;
 	poop_app_open(&app, &film, RED);
 	poop_app_open(&app, &other, GREEN);
+	click(50, 50); // on the film
 	poop_app_set_fullscreen(&film, true);
 	assert_true(film.is_fullscreen);
 	expect_size(&film, WIDTH, HEIGHT);
@@ -92,6 +107,7 @@ POOP_TEST(fullscreen_app, normal, goes_back_to_its_place) {
 	struct poop_app_window other;
 	poop_app_open(&app, &film, RED);
 	poop_app_open(&app, &other, GREEN);
+	click(50, 50); // on the film
 	poop_app_set_fullscreen(&film, true);
 	follow(&film);
 	poop_app_set_fullscreen(&film, false);
@@ -235,10 +251,7 @@ POOP_TEST(fullscreen_app, edge, other_monitors_stay_as_they_are) {
 	struct wlr_output *second = poop_stage_add_monitor(&stage, 200, 100);
 	struct poop_app_window film;
 	poop_app_open(&app, &film, RED);
-	poop_move_mouse_home(0);
-	poop_move_mouse(0, 300, 50);
-	poop_press_button(0);
-	poop_release_button(0);
+	click(300, 50);
 	struct poop_app_window other;
 	poop_app_open(&app, &other, GREEN);
 	assert_int_equal(poop_stage_color(&stage, second, 100, 50), GREEN);
@@ -299,6 +312,95 @@ POOP_TEST(fullscreen_app, failure, waits_for_a_monitor) {
 	expect_size(&film, WIDTH, HEIGHT);
 	follow(&film);
 	expect_all(RED);
+	log_out();
+}
+
+// Otherwise, a film that has loaded at last would get what the user types.
+POOP_TEST(fullscreen_request, normal, only_marks_one_in_the_background) {
+	log_in();
+	struct poop_app player;
+	poop_app_start(&player, stage.display);
+	struct poop_app_window film;
+	struct poop_app_window text;
+	poop_app_open(&player, &film, RED);
+	poop_app_open(&app, &text, GREEN);
+	poop_app_set_fullscreen(&film, true);
+	poop_app_sync(&app);
+	assert_false(film.is_fullscreen);
+	expect_size(&film, 96, 96);
+	assert_int_equal(color_at(150, 50), GREEN);
+	assert_ptr_equal(app.focused, text.surface);
+	assert_true(is_left_border_loud());
+	click(50, 50); // on the film
+	assert_false(is_left_border_loud());
+	assert_false(film.is_fullscreen);
+	poop_app_set_fullscreen(&film, true);
+	assert_true(film.is_fullscreen);
+	poop_app_draw(&film, WIDTH, HEIGHT);
+	expect_all(RED);
+	poop_app_stop(&player);
+	log_out();
+}
+
+// Such as the slides of a talk, after a click in the window with the notes.
+POOP_TEST(fullscreen_request, edge, a_press_in_another_window_of_the_app) {
+	log_in();
+	struct poop_app_window slides;
+	struct poop_app_window notes;
+	poop_app_open(&app, &slides, RED);
+	poop_app_open(&app, &notes, GREEN);
+	poop_app_set_fullscreen(&slides, true);
+	assert_false(slides.is_fullscreen);
+	poop_tap(0, KEY_A);
+	poop_app_sync(&app);
+	assert_ptr_equal(app.focused, notes.surface);
+	poop_app_set_fullscreen(&slides, true);
+	assert_true(slides.is_fullscreen);
+	follow(&slides);
+	expect_all(RED);
+	assert_ptr_equal(app.focused, slides.surface);
+	log_out();
+}
+
+// The user has done something else since then.
+POOP_TEST(fullscreen_request, edge, a_shortcut_is_no_press_in_the_app) {
+	log_in();
+	struct poop_app_window film;
+	struct poop_app_window text;
+	poop_app_open(&app, &film, RED);
+	poop_app_open(&app, &text, GREEN);
+	click(50, 50);
+	assert_ptr_equal(app.focused, film.surface);
+	poop_press(0, KEY_LEFTMETA);
+	poop_press(0, KEY_L);
+	poop_app_sync(&app);
+	assert_ptr_equal(app.focused, text.surface);
+	poop_app_set_fullscreen(&film, true);
+	assert_false(film.is_fullscreen);
+	assert_true(is_left_border_loud());
+	poop_release(0, KEY_L);
+	poop_release(0, KEY_LEFTMETA);
+	log_out();
+}
+
+// The protocol wants one each time.
+POOP_TEST(fullscreen_request, failure, still_gets_an_answer) {
+	log_in();
+	struct poop_app_window film;
+	struct poop_app_window text;
+	poop_app_open(&app, &film, RED);
+	poop_app_open(&app, &text, GREEN);
+	int configures = film.configures;
+	poop_app_set_fullscreen(&film, true);
+	assert_int_equal(film.configures, ++configures);
+	assert_false(film.is_fullscreen);
+	poop_app_set_fullscreen(&film, true);
+	assert_int_equal(film.configures, ++configures);
+	assert_false(film.is_fullscreen);
+	poop_app_set_fullscreen(&film, false);
+	assert_int_equal(film.configures, ++configures);
+	assert_false(film.is_fullscreen);
+	expect_size(&film, 96, 96);
 	log_out();
 }
 
@@ -364,6 +466,11 @@ int main(void) {
 		POOP_CASE(fullscreen_app, failure, always_gets_an_answer),
 		POOP_CASE(fullscreen_app, failure, a_crash_shows_the_others_again),
 		POOP_CASE(fullscreen_app, failure, waits_for_a_monitor),
+		POOP_CASE(fullscreen_request, normal, only_marks_one_in_the_background),
+		POOP_CASE(
+			fullscreen_request, edge, a_press_in_another_window_of_the_app),
+		POOP_CASE(fullscreen_request, edge, a_shortcut_is_no_press_in_the_app),
+		POOP_CASE(fullscreen_request, failure, still_gets_an_answer),
 		POOP_CASE(
 			fullscreen_shortcut, normal, covers_the_monitor_and_ends_that),
 		POOP_CASE(fullscreen_shortcut, edge, ends_what_an_app_has_asked_for),

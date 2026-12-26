@@ -24,6 +24,10 @@ void poop_press_give(struct poop_press *press, struct wlr_seat_client *client);
 // How many there were.
 uint64_t poop_press_count(const struct poop_press *press);
 
+// Whether the last one went to this app.
+bool poop_press_was_in(
+	const struct poop_press *press, const struct wl_client *client);
+
 // Whether the last one went to this app, and the event with this serial came
 // from it or later.
 bool poop_press_reached(const struct poop_press *press,
