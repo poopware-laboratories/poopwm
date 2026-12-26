@@ -17,6 +17,7 @@ struct wl_compositor;
 struct wl_display;
 struct wl_interface;
 struct wl_keyboard;
+struct wl_output;
 struct wl_pointer;
 struct wl_proxy;
 struct wl_registry;
@@ -199,6 +200,11 @@ void poop_app_set_fullscreen(
 // Creates a window that asks for that from the start.
 void poop_app_open_fullscreen(
 	struct poop_app *app, struct poop_app_window *window, uint32_t color);
+
+// The same as the two above, but for the monitor that the app names.
+void poop_app_cover(struct poop_app_window *window, struct wl_output *monitor);
+void poop_app_open_covering(struct poop_app *app,
+	struct poop_app_window *window, uint32_t color, struct wl_output *monitor);
 
 // Draws nothing any more, so that the window disappears.
 void poop_app_hide(struct poop_app_window *window);

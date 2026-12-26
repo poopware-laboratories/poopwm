@@ -820,8 +820,18 @@ void poop_app_set_fullscreen(
 
 void poop_app_open_fullscreen(
 	struct poop_app *app, struct poop_app_window *window, uint32_t color) {
+	poop_app_open_covering(app, window, color, NULL);
+}
+
+void poop_app_cover(struct poop_app_window *window, struct wl_output *monitor) {
+	xdg_toplevel_set_fullscreen(window->toplevel, monitor);
+	poop_app_sync(window->app);
+}
+
+void poop_app_open_covering(struct poop_app *app,
+	struct poop_app_window *window, uint32_t color, struct wl_output *monitor) {
 	create_toplevel(app, window);
-	xdg_toplevel_set_fullscreen(window->toplevel, NULL);
+	xdg_toplevel_set_fullscreen(window->toplevel, monitor);
 	show_first_picture(window, color, 100, 100);
 }
 
